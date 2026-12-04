@@ -19,11 +19,11 @@
   "body": { "width": 21, "height": 16, "jiggle": { "freq": 5.8, "damping": 0.2 } },
   "face": { "eyeSpacing": 9, "y": 0.48 },
   "accessories": [
-    { "id": "bolt", "anchor": "top", "offset": [1, 1], "stamps": { "center": "bolt_c", "left": "bolt_l", "right": "bolt_r" }, "spring": { "stiffness": 200, "damping": 8, "max": 3, "tilt": 0.45 } }
+    { "id": "bolt", "label": "閃電", "anchor": "top", "offset": [1, 1], "stamps": { "center": "bolt_c", "left": "bolt_l", "right": "bolt_r" }, "spring": { "stiffness": 200, "damping": 8, "max": 3, "tilt": 0.45 } }
   ],
   "effects": {
-    "zap": { "frames": ["zap_1", "zap_2", "zap_3"], "frameTime": 0.06, "life": 0.3, "anchor": "center", "spread": [13, 8], "count": 1 },
-    "zap_trail": { "frames": ["zap_2", "zap_1", "zap_3"], "frameTime": 0.05, "life": 0.35, "anchor": "center", "offset": [-12, 0], "spread": [2, 6], "world": true, "count": 2 }
+    "zap": { "label": "電花", "frames": ["zap_1", "zap_2", "zap_3"], "frameTime": 0.06, "life": 0.3, "anchor": "center", "spread": [13, 8], "count": 1 },
+    "zap_trail": { "label": "電光尾巴", "frames": ["zap_2", "zap_1", "zap_3"], "frameTime": 0.05, "life": 0.35, "anchor": "center", "offset": [-12, 0], "spread": [2, 6], "world": true, "count": 2 }
   },
   "ambient": [ { "fx": "zap", "every": [0.8, 2.5], "whileSleeping": false } ],
   "movement": { "speed": 58, "gravity": 700, "maxRise": 85, "superRise": 170, "maxJumpDistance": 130 },

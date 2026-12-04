@@ -118,6 +118,9 @@ dotnet publish src/DesktopPet.App -f net8.0-windows -c Release -o publish
 - **中間**：即時預覽，用真正的引擎播放。可以輪播常用動作或指定一段動畫、換背景（深色背景方便檢查外框）、按「模擬測試」讓牠在假桌面上跑 30 秒找問題。
 - **右邊**：
   - 「外觀與個性」：顏色（**一鍵配色**：選一個主色，自動產生陰影、亮部、外框和看得清楚的眼睛顏色）、身體形狀、果凍感、臉、移動方式、個性。粗體的欄位是這隻寵物自己改過的，按 ↺ 恢復成繼承的值。
+  - 「裝飾」：換眼睛（圓圓眼、豆豆眼、閃亮大眼、細長眼、瞇瞇眼）和嘴巴；**混搭其他品種的裝飾**——熔熔發光的裂縫、啵啵的氣泡或星星的星空、嫩芽／冰晶／閃電／櫻花等配件、火星／雪花／電花等特效，勾選就加上、取消就拿掉，勾著的可以用滑桿調位置、多久冒一次、數量、速度。需要的像素圖和顏色會自動複製，顏色衝突會自動處理。
+
+    ![混搭裝飾](docs/images/decorations.png)
   - 「JSON（進階）」：直接編輯 pet.json，打完字會自動套用到預覽。
 - **儲存**（`Ctrl+S`）前會先模擬檢查；存檔後桌面上同種類的寵物會立刻換成新樣子。「放到桌面」把牠加到桌面上。
 
@@ -137,6 +140,12 @@ dotnet publish src/DesktopPet.App -f net8.0-windows -c Release -o publish
 
 ```bash
 ./petkit.sh set jelly body.peak=0.7 movement.mode=slide face.blush.always=true
+```
+
+從別的品種拿裝飾（和工作室的「裝飾」分頁同一套邏輯；`./petkit.sh deco` 列出所有可以用的裝飾）：
+
+```bash
+./petkit.sh deco jelly +spark.acc.bolt +magma.pattern inner=cosmo.inner eyes=big mouth=cat
 ```
 
 ```bash
@@ -167,7 +176,7 @@ Windows 上用 `petkit` 代替 `./petkit.sh`。`render` 會在 `preview/jelly/` 
 pets/                     寵物定義（JSON）＋ schema
 src/DesktopPet.Core/      跨平台核心：像素繪製、動畫、物理、行為 AI、定義檔載入（不依賴 UI）
   Features/               實用功能的邏輯：檔案分類、整理/復原（Organizer）、檔名索引（FileIndex）
-  Editing/                編輯寵物的邏輯（PetDraft、一鍵配色、欄位清單）：寵物工作室和 petkit set 共用
+  Editing/                編輯寵物的邏輯（PetDraft、一鍵配色、欄位清單、裝飾混搭、眼睛嘴巴樣式）：寵物工作室和 petkit set/deco 共用
 src/DesktopPet.App/       Windows 程式：分層視窗、系統匣、快捷鍵、讀取桌面圖示、搜尋與整理視窗、寵物工作室
 src/DesktopPet.Tools/     petkit 命令列工具（驗證、輸出 PNG/GIF、模擬）
 tests/                    單元測試（含「所有內建寵物都能載入、模擬 2 分鐘不出錯」）
@@ -188,7 +197,7 @@ docs/                     文件與圖片
 
 - **M1（完成）**：桌面寵物本體、8 種史萊姆、互動、專注模式、petkit、熱重載。
 - **M3（進行中）**：✔ 搜尋檔案、✔ 整理桌面 + 復原、✔ 把檔案拖給寵物收納；接下來：提醒／番茄鐘、自訂分類規則。
-- **M2（進行中）**：✔ 寵物工作室（即時預覽、一鍵配色、形狀與個性滑桿、JSON 編輯）、✔ 爬上資料夾視窗、住進資料夾；接下來：關鍵影格曲線編輯、更多寵物種類（非史萊姆的骨架）、其他程式的視窗也能爬。
+- **M2（進行中）**：✔ 寵物工作室（即時預覽、一鍵配色、形狀與個性滑桿、JSON 編輯）、✔ 裝飾混搭與表情樣式、✔ 爬上資料夾視窗、住進資料夾；接下來：關鍵影格曲線編輯、更多寵物種類（非史萊姆的骨架）、其他程式的視窗也能爬。
 
 ## 已知限制
 

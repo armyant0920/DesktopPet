@@ -20,14 +20,14 @@
   "body": { "width": 25, "height": 19, "jiggle": { "freq": 4.2, "damping": 0.17 } },
   "accessories": [
     {
-      "id": "sprout", "anchor": "top", "offset": [0, 1],
+      "id": "sprout", "label": "嫩芽", "anchor": "top", "offset": [0, 1],
       "stamps": { "center": "sprout_c", "left": "sprout_l", "right": "sprout_r", "bloom": "sprout_bloom" },
       "spring": { "stiffness": 130, "damping": 7, "max": 3, "tilt": 0.5 }
     }
   ],
   "effects": {
-    "leaf": { "frames": ["leaf_fx"], "life": 1.6, "anchor": "top", "offset": [-3, 2], "vel": [-6, 4], "gravity": 14, "sway": [4, 0.9], "world": true },
-    "petals": { "frames": ["petal_fx"], "life": 1.2, "anchor": "top", "offset": [0, 8], "spread": [6, 2], "vel": [0, 6], "velSpread": [8, 3], "gravity": 10, "sway": [2, 1.3], "count": 3 }
+    "leaf": { "label": "落葉", "frames": ["leaf_fx"], "life": 1.6, "anchor": "top", "offset": [-3, 2], "vel": [-6, 4], "gravity": 14, "sway": [4, 0.9], "world": true },
+    "petals": { "label": "花瓣", "frames": ["petal_fx"], "life": 1.2, "anchor": "top", "offset": [0, 8], "spread": [6, 2], "vel": [0, 6], "velSpread": [8, 3], "gravity": 10, "sway": [2, 1.3], "count": 3 }
   },
   "ambient": [ { "fx": "leaf", "every": [8, 16], "clips": ["walk", "idle"], "whileSleeping": false } ],
   "movement": { "speed": 30, "maxRise": 50, "superRise": 95 },

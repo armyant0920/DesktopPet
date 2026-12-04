@@ -169,9 +169,42 @@ public sealed class PetDraft
         Changed?.Invoke();
     }
 
+    /// <summary>
+    /// 一次做好幾個修改，最後才重新產生定義（只觸發一次 <see cref="Changed"/>）。
+    /// 批次中 <see cref="Effective"/> 和 <see cref="Definition"/> 不會更新：需要的值請在開始前先讀好。
+    /// </summary>
+    public void Batch(Action edit)
+    {
+        _batch++;
+        try { edit(); }
+        finally
+        {
+            if (--_batch == 0 && _pending)
+            {
+                _pending = false;
+                Touch();
+            }
+        }
+    }
+
+    /// <summary>直接修改自己的 JSON（例如名稱裡有「.」的欄位：動畫通道 acc.sprout）。</summary>
+    public void Edit(Action<JsonObject> mutate)
+    {
+        mutate(Own);
+        Touch();
+    }
+
+    private int _batch;
+    private bool _pending;
+
     private void Touch()
     {
         Dirty = true;
+        if (_batch > 0)
+        {
+            _pending = true;
+            return;
+        }
         Rebuild();
     }
 

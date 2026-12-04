@@ -20,7 +20,7 @@
   },
   "face": { "y": 0.44, "eyeSpacing": 12, "mouthY": 3, "blush": { "stamp": "blush", "dx": 2, "dy": 3, "always": true } },
   "accessories": [
-    { "id": "sakura", "anchor": "top", "offset": [-7, 3], "stamps": { "center": "sakura" }, "spring": { "stiffness": 90, "damping": 6, "max": 3 } }
+    { "id": "sakura", "label": "櫻花", "anchor": "top", "offset": [-7, 3], "stamps": { "center": "sakura" }, "spring": { "stiffness": 90, "damping": 6, "max": 3 } }
   ],
   "effects": {
     "thud": { "frames": ["dust_1", "dust_2", "dust_3"], "life": 0.5, "anchor": "feet", "offset": [14, 1], "mirror": true, "vel": [18, 3], "world": true, "blinkOut": false }

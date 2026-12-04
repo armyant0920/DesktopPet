@@ -35,6 +35,17 @@
     "eye_sq_r":   { "rows": ["..E", "EE.", "..E"], "pivot": [1, 1] },
     "eye_dizzy":  { "rows": ["E.E", ".E.", "E.E"], "pivot": [1, 1] },
 
+    // 眼睛樣式（寵物工作室「裝飾」分頁可以換；各樣式都有 睜開 / 半閉 / 閉上 三張）
+    "eye_bean":        { "rows": ["EE", "EE"], "pivot": [1, 1] },
+    "eye_bean_half":   { "rows": ["..", "EE"], "pivot": [1, 1] },
+    "eye_big":         { "rows": ["WEE", "WEE", "EEE", "EEW", "EEE"], "pivot": [1, 2] },
+    "eye_big_half":    { "rows": ["...", "...", "EEE", "EEW", "EEE"], "pivot": [1, 2] },
+    "eye_big_closed":  { "rows": ["...", "...", "...", "...", "EEE"], "pivot": [1, 2] },
+    "eye_line":        { "rows": ["EEE"], "pivot": [1, 0] },
+    "eye_tall":        { "rows": ["E", "E", "E", "E"], "pivot": [0, 2] },
+    "eye_tall_half":   { "rows": [".", ".", "E", "E"], "pivot": [0, 2] },
+    "eye_tall_closed": { "rows": [".", ".", ".", "E"], "pivot": [0, 2] },
+
     "mouth_smile": { "rows": ["E..E", ".EE."], "pivot": [2, 0] },
     "mouth_open":  { "rows": ["EMME", ".EE."], "pivot": [2, 0] },
     "mouth_big":   { "rows": ["EMMME", "EMTME", ".EEE."], "pivot": [2, 0] },
@@ -44,6 +55,9 @@
     "mouth_cat":   { "rows": ["E.E.E", ".E.E."], "pivot": [2, 0] },
     "mouth_yawn":  { "rows": [".EE.", "EMME", "EMME", ".EE."], "pivot": [2, 0] },
     "mouth_tongue":{ "rows": ["EEEE", ".TT."], "pivot": [2, 0] },
+    "mouth_small": { "rows": ["E.E", ".E."], "pivot": [1, 0] },
+    "mouth_fang":  { "rows": ["E..E", ".EE.", ".W.."], "pivot": [2, 0] },
+    "mouth_none":  { "rows": ["."] },
 
     "blush": { "rows": ["PP"], "pivot": [1, 0] },
     "shine": { "rows": ["..55", ".55.", "5..."], "pivot": [1, 1] },
@@ -86,7 +100,8 @@
     },
     "mouths": {
       "smile": "mouth_smile", "open": "mouth_open", "big": "mouth_big", "o": "mouth_o",
-      "flat": "mouth_flat", "wavy": "mouth_wavy", "cat": "mouth_cat", "yawn": "mouth_yawn", "tongue": "mouth_tongue"
+      "flat": "mouth_flat", "wavy": "mouth_wavy", "cat": "mouth_cat", "yawn": "mouth_yawn", "tongue": "mouth_tongue",
+      "small": "mouth_small", "fang": "mouth_fang"
     },
     "blush": { "stamp": "blush", "dx": 2, "dy": 3 },
     "autoBlink": { "interval": [2.2, 5.5], "double": 0.2 }

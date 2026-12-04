@@ -18,6 +18,7 @@ namespace DesktopPet.Tools;
 ///   petkit sim [--pets a,b] [--seconds 20]  在模擬桌面上跑真正的 AI 與物理，輸出 GIF
 ///   petkit new &lt;id&gt; --from &lt;id&gt;          以既有寵物為基礎建立新寵物（--color 一鍵配色）
 ///   petkit set &lt;id&gt; 路徑=值 ...            修改欄位（和寵物工作室用同一套邏輯）
+///   petkit deco [id] [+裝飾] [-裝飾] ...      混搭其他品種的花紋、配件、特效，換眼睛與嘴巴
 ///   petkit watch &lt;id&gt;                    檔案變更時自動重新輸出預覽
 /// 共通參數：--pets &lt;資料夾&gt;（預設自動尋找 repo 的 pets/）、--out &lt;資料夾&gt;（預設 preview/）
 /// </summary>
@@ -39,6 +40,7 @@ public static class Program
                 "sim" => Sim(a),
                 "new" => New(a),
                 "set" => Set(a),
+                "deco" => Deco(a),
                 "watch" => Watch(a),
                 "icon" => IconCmd(a),
                 _ => Help(),
@@ -71,6 +73,11 @@ public static class Program
               set <id> 路徑=值 [路徑=值...] [--force]
                                             修改欄位（例：body.peak=0.6 movement.mode=slide
                                             palette.3=#ff9ad5 color=#ff9ad5；路徑= 留空 = 恢復繼承）
+              deco [id]                     列出可以混搭的裝飾（有 id 時標出這隻已經有的）
+              deco <id> +裝飾 -裝飾 裝飾.參數=值 eyes=樣式 mouth=樣式 inner=裝飾|none [--force]
+                                            加上 / 拿掉其他品種的花紋、配件、特效（像素圖與顏色自動複製），
+                                            例：deco berry +spark.acc.bolt -bobo.inner eyes=bean mouth=cat
+                                                spark.acc.bolt.height=2 magma.ambient.ember.every=3
               watch <id>                    存檔時自動重新 render
               icon <id> --file app.ico      用寵物產生 Windows 圖示（16～256px）
 
@@ -392,6 +399,124 @@ public static class Program
         draft.Save();
         Console.WriteLine($"✔ 已存檔 {draft.FilePath}");
         return 0;
+    }
+
+    /// <summary>混搭裝飾：和寵物工作室「裝飾」分頁同一套邏輯（DesktopPet.Core/Editing/Decorations.cs）。</summary>
+    private static int Deco(Args a)
+    {
+        var lib = Load(a, print: false);
+        var catalog = Decorations.Catalog(lib);
+        var id = a.Positional.FirstOrDefault();
+        if (id == null || id == "list")
+        {
+            PrintDecorations(catalog, null);
+            return 0;
+        }
+        if (lib.OwnJson(id) == null) throw new ToolException($"找不到寵物「{id}」");
+        var draft = PetDraft.Open(lib, id);
+        var changes = a.Positional.Skip(1).ToList();
+        if (changes.Count == 0)
+        {
+            PrintDecorations(catalog, draft);
+            return 0;
+        }
+        if (File.ReadAllText(draft.FilePath).Contains("//") && !a.Has("force"))
+            throw new ToolException($"{draft.FilePath} 裡有 // 註解，存檔時會移除註解。確定的話加上 --force");
+
+        Decoration Find(string decoId)
+            => catalog.FirstOrDefault(d => d.Id == decoId)
+               ?? throw new ToolException($"沒有裝飾「{decoId}」。用 petkit deco 看看有哪些");
+
+        foreach (var arg in changes)
+        {
+            if (arg.StartsWith('+'))
+            {
+                var deco = Find(arg[1..]);
+                if (deco.Kind == DecorationKind.Inner) Decorations.SetInner(draft, deco);
+                else deco.Add(draft);
+                Console.WriteLine($"  + {deco.Title}");
+                continue;
+            }
+            if (arg.StartsWith('-'))
+            {
+                var deco = Find(arg[1..]);
+                deco.Remove(draft);
+                Console.WriteLine($"  - {deco.Title}");
+                continue;
+            }
+            int eq = arg.IndexOf('=');
+            if (eq <= 0) throw new ToolException($"看不懂「{arg}」：要寫 +裝飾、-裝飾 或 名稱=值");
+            string key = arg[..eq].Trim(), value = arg[(eq + 1)..].Trim();
+            switch (key)
+            {
+                case "eyes":
+                    if (FaceStyles.Eyes.All(e => e.Id != value))
+                        throw new ToolException($"沒有眼睛樣式「{value}」，可用：{string.Join(", ", FaceStyles.Eyes.Select(e => $"{e.Id}（{e.Label}）"))}");
+                    FaceStyles.SetEyes(draft, value);
+                    Console.WriteLine($"  眼睛 = {FaceStyles.CurrentEyes(draft)?.Label}");
+                    break;
+                case "mouth":
+                    if (FaceStyles.Mouths.All(m => m.Id != value))
+                        throw new ToolException($"沒有嘴巴樣式「{value}」，可用：{string.Join(", ", FaceStyles.Mouths.Select(m => $"{m.Id}（{m.Label}）"))}");
+                    FaceStyles.SetMouth(draft, value);
+                    Console.WriteLine($"  嘴巴 = {FaceStyles.CurrentMouth(draft)?.Label}");
+                    break;
+                case "inner":
+                    Decorations.SetInner(draft, value == "none" ? null : Find(value));
+                    Console.WriteLine($"  身體裡 = {Decorations.CurrentInner(draft, catalog)?.Title ?? "（沒有）"}");
+                    break;
+                default:
+                {
+                    var deco = catalog.Where(d => key.StartsWith(d.Id + ".", StringComparison.Ordinal)).MaxBy(d => d.Id.Length)
+                               ?? throw new ToolException($"看不懂「{key}」：要寫 裝飾id.參數=值，例如 spark.acc.bolt.height=2");
+                    var param = key[(deco.Id.Length + 1)..];
+                    if (deco.Params.All(p => p.Id != param))
+                        throw new ToolException($"「{deco.Title}」沒有參數「{param}」，可用：{string.Join(", ", deco.Params.Select(p => $"{p.Id}（{p.Label}）"))}");
+                    if (!deco.IsOn(draft)) throw new ToolException($"{id} 身上沒有「{deco.Title}」，先用 +{deco.Id} 加上");
+                    if (!double.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v))
+                        throw new ToolException($"「{value}」不是數字");
+                    deco.Set(draft, param, v);
+                    Console.WriteLine($"  {deco.Title} {param} = {deco.Get(draft, param)}");
+                    break;
+                }
+            }
+        }
+        var problems = draft.SmokeTest(60);
+        foreach (var d in problems) (d.Severity == Severity.Error ? Console.Error : Console.Out).WriteLine(d);
+        if (problems.Any(d => d.Severity == Severity.Error))
+        {
+            Console.Error.WriteLine("✘ 有錯誤，沒有存檔");
+            return 1;
+        }
+        draft.Save();
+        Console.WriteLine($"✔ 已存檔 {draft.FilePath}");
+        return 0;
+    }
+
+    private static void PrintDecorations(IReadOnlyList<Decoration> catalog, PetDraft? draft)
+    {
+        var titles = new Dictionary<DecorationKind, string>
+        {
+            [DecorationKind.Pattern] = "花紋",
+            [DecorationKind.Inner] = "身體裡的東西（只能選一種：inner=裝飾 或 inner=none）",
+            [DecorationKind.Accessory] = "配件",
+            [DecorationKind.Ambient] = "特效（平常會自己冒出來）",
+        };
+        foreach (var (kind, title) in titles)
+        {
+            Console.WriteLine(title);
+            foreach (var d in catalog.Where(x => x.Kind == kind))
+            {
+                string mark = draft == null ? "  " : d.IsOn(draft) ? "✔ " : "· ";
+                string ps = d.Params.Count == 0 ? "" : "  參數：" + string.Join(" ", d.Params.Select(p =>
+                    draft != null && d.Get(draft, p.Id) is { } v ? $"{p.Id}={v.ToString(System.Globalization.CultureInfo.InvariantCulture)}" : p.Id));
+                Console.WriteLine($"  {mark}{d.Id,-24} {d.Title}{ps}");
+            }
+        }
+        Console.WriteLine("眼睛（eyes=）：" + string.Join("  ", FaceStyles.Eyes.Select(e =>
+            (draft != null && FaceStyles.CurrentEyes(draft) == e ? "✔" : "") + $"{e.Id} {e.Label}")));
+        Console.WriteLine("嘴巴（mouth=）：" + string.Join("  ", FaceStyles.Mouths.Select(m =>
+            (draft != null && FaceStyles.CurrentMouth(draft) == m ? "✔" : "") + $"{m.Id} {m.Label}")));
     }
 
     private static int Watch(Args a)

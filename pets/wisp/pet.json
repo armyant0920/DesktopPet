@@ -20,7 +20,7 @@
   },
   "face": { "y": 0.55 },
   "effects": {
-    "ecto": { "frames": ["wisp_2", "wisp_1"], "life": [0.9, 1.4], "anchor": "feet", "offset": [0, 2], "spread": [9, 1], "vel": [0, 7], "sway": [1.5, 0.8], "world": true }
+    "ecto": { "label": "靈氣", "frames": ["wisp_2", "wisp_1"], "life": [0.9, 1.4], "anchor": "feet", "offset": [0, 2], "spread": [9, 1], "vel": [0, 7], "sway": [1.5, 0.8], "world": true }
   },
   "ambient": [ { "fx": "ecto", "every": [0.5, 1.3] } ],
   "movement": { "mode": "float", "speed": 30, "accel": 50, "floatHeight": [14, 110] },

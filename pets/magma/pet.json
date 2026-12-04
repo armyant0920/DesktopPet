@@ -39,8 +39,8 @@
     { "stamp": "crack_d", "x": 0.72, "y": 0.2 }
   ],
   "effects": {
-    "ember": { "frames": ["ember_1", "ember_2", "ember_1"], "life": [0.8, 1.4], "anchor": "top", "offset": [0, 0], "spread": [10, 1], "vel": [0, 12], "velSpread": [4, 4], "sway": [1.5, 1.6], "world": true },
-    "steam": { "frames": ["puff_1", "puff_2", "puff_2"], "life": 1.4, "anchor": "top", "offset": [3, 2], "vel": [3, 8], "sway": [1, 0.6], "world": true },
+    "ember": { "label": "火星", "frames": ["ember_1", "ember_2", "ember_1"], "life": [0.8, 1.4], "anchor": "top", "offset": [0, 0], "spread": [10, 1], "vel": [0, 12], "velSpread": [4, 4], "sway": [1.5, 1.6], "world": true },
+    "steam": { "label": "蒸氣", "frames": ["puff_1", "puff_2", "puff_2"], "life": 1.4, "anchor": "top", "offset": [3, 2], "vel": [3, 8], "sway": [1, 0.6], "world": true },
     "dust": { "frames": ["puff_1", "puff_2"], "life": 0.5, "anchor": "feet", "offset": [11, 1], "mirror": true, "vel": [12, 4], "world": true, "blinkOut": false }
   },
   "ambient": [

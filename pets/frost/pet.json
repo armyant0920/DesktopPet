@@ -30,13 +30,13 @@
     { "stamp": "glint_a", "x": 0.55, "y": 0.3 }
   ],
   "accessories": [
-    { "id": "crystal", "anchor": "top", "offset": [3, 3], "stamps": { "center": "crystal" }, "spring": { "stiffness": 420, "damping": 30, "max": 1 } },
-    { "id": "crystal2", "anchor": "top", "offset": [-2, 2], "stamps": { "center": "crystal_small" }, "spring": { "stiffness": 420, "damping": 30, "max": 1 } }
+    { "id": "crystal", "label": "冰晶", "anchor": "top", "offset": [3, 3], "stamps": { "center": "crystal" }, "spring": { "stiffness": 420, "damping": 30, "max": 1 } },
+    { "id": "crystal2", "label": "小冰晶", "anchor": "top", "offset": [-2, 2], "stamps": { "center": "crystal_small" }, "spring": { "stiffness": 420, "damping": 30, "max": 1 } }
   ],
   "effects": {
-    "snow": { "frames": ["flake_2", "flake_1"], "life": [1.2, 1.8], "anchor": "top", "offset": [0, 8], "spread": [14, 2], "vel": [0, -4], "gravity": 6, "sway": [2, 0.8], "world": true },
-    "trail": { "frames": ["flake_1", "flake_2", "flake_1"], "life": 0.6, "anchor": "feet", "offset": [-10, 2], "vel": [-4, 6], "world": true },
-    "breath": { "frames": ["breath_1", "breath_2", "breath_2"], "life": 0.9, "anchor": "face", "offset": [8, -3], "vel": [9, 2], "sway": [1, 1] }
+    "snow": { "label": "雪花", "frames": ["flake_2", "flake_1"], "life": [1.2, 1.8], "anchor": "top", "offset": [0, 8], "spread": [14, 2], "vel": [0, -4], "gravity": 6, "sway": [2, 0.8], "world": true },
+    "trail": { "label": "冰屑", "frames": ["flake_1", "flake_2", "flake_1"], "life": 0.6, "anchor": "feet", "offset": [-10, 2], "vel": [-4, 6], "world": true },
+    "breath": { "label": "寒氣", "frames": ["breath_1", "breath_2", "breath_2"], "life": 0.9, "anchor": "face", "offset": [8, -3], "vel": [9, 2], "sway": [1, 1] }
   },
   "ambient": [ { "fx": "snow", "every": [2.5, 5] } ],
   "movement": { "mode": "slide", "speed": 38, "accel": 55, "maxRise": 55, "superRise": 100 },

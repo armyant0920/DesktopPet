@@ -16,7 +16,8 @@ internal sealed record StudioServices(
 /// <summary>
 /// 寵物工作室：挑一隻寵物 → 調顏色、形狀、動作 → 即時預覽 → 存檔（桌面上的寵物馬上更新）。
 /// 內建寵物不能直接改，要先「做一隻新的」（繼承它，只存改過的地方）。
-/// 進階的東西（像素圖、動畫、特效）在「JSON」分頁直接改，格式見 docs/PET_FORMAT.md。
+/// 「裝飾」分頁可以混搭其他品種的花紋、配件、特效，換眼睛和嘴巴。
+/// 進階的東西（自己畫像素圖、動畫、特效）在「JSON」分頁直接改，格式見 docs/PET_FORMAT.md。
 /// </summary>
 internal sealed class PetStudio : Form
 {
@@ -32,6 +33,9 @@ internal sealed class PetStudio : Form
     private readonly FieldPanel _fields;
     private readonly Panel _fieldScroll;
     private readonly Label _banner;
+    private readonly DecorationPanel _decos;
+    private readonly Panel _decoScroll;
+    private readonly TabPage _pageDecos, _pageJson;
     private readonly TextBox _json;
     private readonly Label _jsonHint;
     private readonly Button _save, _toDesktop, _check;
@@ -128,6 +132,14 @@ internal sealed class PetStudio : Form
         pageFields.Controls.Add(_fieldScroll);
         pageFields.Controls.Add(_banner);
 
+        _decos = new DecorationPanel();
+        _decos.SetCatalog(Decorations.Catalog(_lib));
+        _decoScroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
+        _decoScroll.Controls.Add(_decos);
+        _pageDecos = new TabPage("裝飾") { Padding = new Padding(0), UseVisualStyleBackColor = true };
+        _pageDecos.Controls.Add(_decoScroll);
+        _pageDecos.Controls.Add(ReadOnlyBanner());
+
         _json = new TextBox
         {
             Dock = DockStyle.Fill,
@@ -147,12 +159,13 @@ internal sealed class PetStudio : Form
             ForeColor = SystemColors.GrayText,
             Text = "這隻寵物自己的 pet.json（只有和父寵物不同的地方）。可以直接改，停止打字後自動套用。\n欄位說明：docs/PET_FORMAT.md。存檔時會移除 // 註解。",
         };
-        var pageJson = new TabPage("JSON（進階）") { UseVisualStyleBackColor = true };
-        pageJson.Controls.Add(_json);
-        pageJson.Controls.Add(_jsonHint);
+        _pageJson = new TabPage("JSON（進階）") { UseVisualStyleBackColor = true };
+        _pageJson.Controls.Add(_json);
+        _pageJson.Controls.Add(_jsonHint);
         _tabs = new TabControl { Dock = DockStyle.Fill };
         _tabs.TabPages.Add(pageFields);
-        _tabs.TabPages.Add(pageJson);
+        _tabs.TabPages.Add(_pageDecos);
+        _tabs.TabPages.Add(_pageJson);
         var right = new Panel { Dock = DockStyle.Fill, Padding = new Padding(4, 8, 8, 8) };
         right.Controls.Add(_tabs);
 
@@ -202,6 +215,7 @@ internal sealed class PetStudio : Form
             _preview.Invalidate();
         };
         _fields.ActionRequested += OnFieldAction;
+        _decos.Failed += msg => MessageBox.Show(this, "沒辦法加上這個裝飾：" + msg, Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
         _check.Click += (_, _) => RunCheck();
         _save.Click += (_, _) => Save();
         _toDesktop.Click += (_, _) => PutOnDesktop();
@@ -215,7 +229,11 @@ internal sealed class PetStudio : Form
         _json.Enter += (_, _) => _jsonEditing = true;
         _json.Leave += (_, _) => { _jsonEditing = false; if (_jsonDebounce.Enabled) { _jsonDebounce.Stop(); ApplyJson(); } };
         _jsonDebounce.Tick += (_, _) => { _jsonDebounce.Stop(); ApplyJson(); };
-        _tabs.SelectedIndexChanged += (_, _) => { if (_tabs.SelectedIndex == 1) ShowJson(); };
+        _tabs.SelectedIndexChanged += (_, _) =>
+        {
+            if (_tabs.SelectedTab == _pageJson) ShowJson();
+            else if (_tabs.SelectedTab == _pageDecos) _decos.RefreshValues();
+        };
         _uiDebounce.Tick += (_, _) => { _uiDebounce.Stop(); RefreshFromDraft(); };
 
         // 視窗還沒建立前，清單的選取事件不一定會觸發：直接打開
@@ -269,6 +287,18 @@ internal sealed class PetStudio : Form
         return target?.Tag as string;
     }
 
+    private Label ReadOnlyBanner() => new()
+    {
+        Dock = DockStyle.Top,
+        AutoSize = false,
+        Height = 52,
+        Padding = new Padding(8, 4, 8, 4),
+        BackColor = _banner.BackColor,
+        ForeColor = _banner.ForeColor,
+        Text = _banner.Text,
+        Visible = false,
+    };
+
     private string? SelectedId => _list.SelectedItems.Count > 0 ? _list.SelectedItems[0].Tag as string : null;
 
     private void OnListSelection()
@@ -304,13 +334,16 @@ internal sealed class PetStudio : Form
         _jsonError = null;
         if (_draft != null) _draft.Changed += OnDraftChanged;
         _banner.Visible = _readOnly && _draft != null;
+        foreach (var b in _pageDecos.Controls.OfType<Label>()) b.Visible = _banner.Visible;
         _fields.Bind(_draft, _readOnly);
+        _decos.Bind(_draft, _readOnly);
         _json.ReadOnly = _readOnly;
         FillClips();
         _shownDef = null;
         RefreshFromDraft();
-        if (_tabs.SelectedIndex == 1) ShowJson();
+        if (_tabs.SelectedTab == _pageJson) ShowJson();
         _fieldScroll.AutoScrollPosition = Point.Empty;
+        _decoScroll.AutoScrollPosition = Point.Empty;
     }
 
     private void FillClips()
@@ -344,7 +377,8 @@ internal sealed class PetStudio : Form
             _preview.SetDefinition(_shownDef);
         }
         _fields.RefreshValues();
-        if (_tabs.SelectedIndex == 1 && !_jsonEditing) ShowJson();
+        if (_tabs.SelectedTab == _pageDecos) _decos.RefreshValues();
+        if (_tabs.SelectedTab == _pageJson && !_jsonEditing) ShowJson();
         ShowProblems(d?.Diagnostics);
         UpdateButtons();
     }
@@ -544,6 +578,7 @@ internal sealed class PetStudio : Form
     {
         _svc.ReloadLibrary();
         _lib = _svc.GetLibrary();
+        _decos.SetCatalog(Decorations.Catalog(_lib));
         var keepDraft = _draft;
         if (id != null && keepDraft?.Id == id && !keepDraft.Dirty)
         {

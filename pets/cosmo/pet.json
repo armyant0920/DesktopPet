@@ -22,9 +22,9 @@
     "jiggle": { "freq": 4.6, "damping": 0.17 }
   },
   "patterns": [ { "stamp": "nebula", "x": 0.3, "y": 0.3 } ],
-  "inner": { "stamps": ["st_1", "st_2", "st_2", "st_1"], "count": 5, "motion": "twinkle", "frameTime": 0.22 },
+  "inner": { "label": "星空", "stamps": ["st_1", "st_2", "st_2", "st_1"], "count": 5, "motion": "twinkle", "frameTime": 0.22 },
   "accessories": [
-    { "id": "orbiter", "anchor": "center", "offset": [0, -2], "stamps": { "center": "orbit_star" }, "orbit": { "rx": 19, "ry": 5, "speed": 0.28 } }
+    { "id": "orbiter", "label": "環繞的星星", "anchor": "center", "offset": [0, -2], "stamps": { "center": "orbit_star" }, "orbit": { "rx": 19, "ry": 5, "speed": 0.28 } }
   ],
   "movement": { "speed": 36, "maxRise": 55, "superRise": 100 },
   "brain": {

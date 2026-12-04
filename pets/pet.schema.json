@@ -695,6 +695,10 @@
         "$replace": {
           "type": "boolean",
           "description": "true = 不和繼承來的內容合併，整個取代"
+        },
+        "label": {
+          "type": "string",
+          "description": "顯示名稱（寵物工作室「裝飾」分頁用，例如「閃電」）"
         }
       },
       "additionalProperties": false
@@ -801,6 +805,10 @@
           "$replace": {
             "type": "boolean",
             "description": "true = 不和繼承來的內容合併，整個取代"
+          },
+          "label": {
+            "type": "string",
+            "description": "顯示名稱（寵物工作室「裝飾」分頁用，例如「閃電」）"
           }
         },
         "additionalProperties": false
@@ -883,6 +891,10 @@
           "$replace": {
             "type": "boolean",
             "description": "true = 不和繼承來的內容合併，整個取代"
+          },
+          "label": {
+            "type": "string",
+            "description": "顯示名稱（寵物工作室「裝飾」分頁用，例如「閃電」）"
           }
         },
         "required": [

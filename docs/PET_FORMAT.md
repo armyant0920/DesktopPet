@@ -145,12 +145,28 @@ JSON 可以寫註解（`//`）和結尾逗號。加上 `"$schema": "../pet.schem
 
 - `y`：眼睛高度（身高比例）；`eyeSpacing`：兩眼距離；`mouthY`：嘴在眼睛下方幾格；`shift`：臉往面向方向偏幾格（產生立體感）。
 - `eyes`：表情名稱 → stamp，或 `[左眼, 右眼]`。**必須有 `closed`**（自動眨眼用）。
-- 範本已有的表情：`open half closed happy sleep wide focus squint dizzy`；嘴型：`smile open big o flat wavy cat yawn tongue`。
+- 範本已有的表情：`open half closed happy sleep wide focus squint dizzy`；嘴型：`smile open big o flat wavy cat yawn tongue small fang`。
+- 眼睛和嘴巴的「樣式」：只要換掉平常的樣子，所有動畫就都跟著換，其他表情（開心、驚訝、睡覺）不變。
+  範本裡有幾組現成的（寵物工作室「裝飾」分頁、`petkit deco <id> eyes=bean mouth=cat` 用的就是這些）：
+
+  | 樣式 | `eyes.open` / `half` / `closed` |
+  |---|---|
+  | 圓圓眼（預設） | `eye_open` / `eye_half` / `eye_closed` |
+  | 豆豆眼 | `eye_bean` / `eye_bean_half` / `eye_bean_half` |
+  | 閃亮大眼 | `eye_big` / `eye_big_half` / `eye_big_closed` |
+  | 細長眼 | `eye_tall` / `eye_tall_half` / `eye_tall_closed` |
+  | 瞇瞇眼 | `eye_line`（三個都用它） |
+
+  嘴巴改 `face.mouths.smile`：`mouth_smile`（微笑）、`mouth_small`（小嘴）、`mouth_cat`（貓嘴）、`mouth_fang`（虎牙）、
+  `mouth_flat`、`mouth_wavy`、`mouth_tongue`、`mouth_none`（沒有嘴巴）。
 - 眼睛會自動看向滑鼠（動畫有寫 `lookX`/`lookY` 時以動畫為準）。
 
 ---
 
 ## 6. 裝飾
+
+裝飾可以在品種之間混搭：寵物工作室的「裝飾」分頁，或 `petkit deco`（見下面「混搭」）。
+`inner`、`accessories` 的元素、`effects` 的特效都可以加 `"label": "閃電"`，混搭清單上就會顯示這個名字。
 
 ### patterns（花紋）
 
@@ -182,6 +198,27 @@ JSON 可以寫註解（`//`）和結尾逗號。加上 `"$schema": "../pet.schem
 - `spring`：配件用彈簧延遲跟上身體（跳起來時葉子會慢半拍）；偏移超過 `tilt` 時自動換成 `left` / `right` 變體。
 - `orbit`：`{ "rx": 14, "ry": 4, "speed": 0.3 }` 繞著身體轉，轉到後面時自動畫在身體後方。
 - 動畫裡可以用 `acc.<id>` 通道指定變體（`center`、`left`、`right`、`hidden`、`auto` 或自訂名稱）。
+
+### 混搭（從別的品種拿裝飾）
+
+```bash
+./petkit.sh deco                     # 列出所有品種可以混搭的裝飾
+./petkit.sh deco berry               # 標出 berry 已經有哪些
+./petkit.sh deco berry +spark.acc.bolt +magma.pattern inner=cosmo.inner eyes=big mouth=cat
+./petkit.sh deco berry spark.acc.bolt.height=2 magma.ambient.ember.every=3 -frost.ambient.snow
+```
+
+加上去時會自動做這些事（程式在 `src/DesktopPet.Core/Editing/Decorations.cs`，工作室用同一套）：
+
+- 用到的像素圖複製成 `<來源>_<名稱>`（例如 `spark_bolt_c`）；這隻寵物已經有一模一樣的就直接用。
+- 顏色：外框與身體色階（`K k 1 2 3 4 5`）**不複製**，裝飾會配合新身體的顏色（例如閃電的外框變成新身體的外框色）。
+  其他字元：這隻寵物有同樣顏色就共用；沒有就加上；同一個字元在這裡是別的顏色時，換一個沒用到的字元（顏色保持原樣）。
+  有 `paletteCycle` 的顏色（熔熔發光的裂縫）會連同循環一起複製。
+- 拿掉時，只有它用到、而且是這隻寵物自己加的像素圖、特效、顏色會一起清掉；繼承來的配件拿掉時，動畫裡的 `acc.<id>` 通道會寫成 `null`。
+- 「有沒有這個裝飾」是比對像素圖的形狀（不看顏色和名稱），所以換了身體顏色也認得出來。
+
+可以調的參數：身體裡的東西 `count`、`speed`（`twinkle` 的是 `frameTime`）；配件 `x`、`height`（越大越高），會繞圈的還有 `orbitWidth`、`orbitSpeed`；
+特效 `every`（平均幾秒冒一次，保持原本最短：最長的比例）、`count`（一次冒幾個）。
 
 ---
 
