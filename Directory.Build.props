@@ -1,0 +1,22 @@
+<Project>
+  <!--
+    目標框架：一律支援 .NET 8；若用 .NET 10 SDK（MSBuild 18+）建置，會同時產出 .NET 10 版本。
+    只裝 .NET 8 SDK 的電腦也能正常建置（只會產出 net8.0）。
+  -->
+  <PropertyGroup>
+    <PetTfms>net8.0</PetTfms>
+    <PetTfms Condition="$([MSBuild]::VersionGreaterThanOrEquals('$(MSBuildVersion)', '18.0'))">net8.0;net10.0</PetTfms>
+    <PetWinTfms>net8.0-windows</PetWinTfms>
+    <PetWinTfms Condition="$([MSBuild]::VersionGreaterThanOrEquals('$(MSBuildVersion)', '18.0'))">net8.0-windows;net10.0-windows</PetWinTfms>
+
+    <!-- 兩個框架共用同一份程式碼：語言版本固定在 C# 12（.NET 8 的預設） -->
+    <LangVersion>12.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- net8.0 版的執行檔在只裝 .NET 10 Runtime 的電腦上也能跑 -->
+    <RollForward>Major</RollForward>
+    <!-- 讓 Linux/macOS 也能編譯 Windows 專案（只能編譯，不能執行） -->
+    <EnableWindowsTargeting Condition="'$(OS)' != 'Windows_NT'">true</EnableWindowsTargeting>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+</Project>

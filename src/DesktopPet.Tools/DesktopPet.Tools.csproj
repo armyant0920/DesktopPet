@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- petkit：寵物內容的命令列工具（驗證、預覽、模擬）。跨平台，人和 AI 都能用。 -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFrameworks>$(PetTfms)</TargetFrameworks>
+    <AssemblyName>petkit</AssemblyName>
+    <RootNamespace>DesktopPet.Tools</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\DesktopPet.Core\DesktopPet.Core.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,109 @@
+using DesktopPet.Core.Definitions;
+
+namespace DesktopPet.Core.Simulation;
+
+/// <summary>決定寵物下一步要做什麼：依 pet.json 的 brain 權重隨機挑選行為，並逐步執行。</summary>
+public sealed class Brain
+{
+    private readonly List<Behavior> _behaviors = new();
+    private Behavior? _current;
+    private IEnumerator<Step>? _steps;
+    private Step? _step;
+    private string? _lastName;
+
+    public string? CurrentName => _current?.Name;
+    public Step? CurrentStep => _step;
+    public IReadOnlyList<Behavior> Behaviors => _behaviors;
+
+    public Brain(PetDefinition def)
+    {
+        foreach (var cfg in def.Brain)
+            if (cfg.Weight > 0 && BehaviorRegistry.Create(cfg) is { } b)
+                _behaviors.Add(b);
+    }
+
+    public void Update(Pet pet, double dt)
+    {
+        if (_steps == null)
+        {
+            var next = PickNext(pet);
+            if (next == null)
+            {
+                if (pet.Def.Clip("idle") is { } idle && pet.Anim.Current != idle) pet.Anim.Play(idle);
+                return;
+            }
+            Start(pet, next);
+        }
+        for (int guard = 0; guard < 8 && _steps != null; guard++)
+        {
+            if (_step == null)
+            {
+                bool more;
+                try { more = _steps.MoveNext(); }
+                catch (Exception) { more = false; }
+                if (!more)
+                {
+                    Finish(pet);
+                    return;
+                }
+                _step = _steps.Current;
+                _step.Begin(pet);
+            }
+            if (_step.Update(pet, dt))
+            {
+                _step.End(pet);
+                _step = null;
+                dt = 0;
+                continue;
+            }
+            return;
+        }
+    }
+
+    /// <summary>立刻改做某件事（反應、強制睡覺…）。</summary>
+    public void Run(Pet pet, Behavior behavior)
+    {
+        Interrupt(pet);
+        Start(pet, behavior);
+    }
+
+    public void Interrupt(Pet pet)
+    {
+        _step?.End(pet);
+        _step = null;
+        if (_current != null) _current.OnStop(pet);
+        _steps?.Dispose();
+        _steps = null;
+        _current = null;
+        pet.Motor = Motor.None;
+    }
+
+    private void Start(Pet pet, Behavior b)
+    {
+        _current = b;
+        _steps = b.Run(pet).GetEnumerator();
+        _step = null;
+        _lastName = b.Name;
+    }
+
+    private void Finish(Pet pet)
+    {
+        _current?.OnStop(pet);
+        _steps?.Dispose();
+        _steps = null;
+        _current = null;
+        _step = null;
+    }
+
+    private Behavior? PickNext(Pet pet)
+    {
+        var candidates = _behaviors.Where(b => b.CanStart(pet)).ToList();
+        if (candidates.Count == 0) return null;
+        return pet.Rng.PickWeighted(candidates, b =>
+        {
+            double w = b.Config.Weight;
+            if (b.Name == _lastName && b.Name != "idle") w *= 0.3;
+            return w;
+        });
+    }
+}

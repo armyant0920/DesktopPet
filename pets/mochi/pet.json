@@ -1,0 +1,54 @@
+{
+  "$schema": "../pet.schema.json",
+  "extends": "_slime",
+  "name": "麻糬",
+  "description": "又大又軟、Q 彈到不行的麻糬史萊姆。走路慢吞吞、一跳整個身體都在晃，最喜歡睡覺和被摸摸。",
+  "palette": {
+    "K": "#6a4656", "k": "#a27a8b",
+    "1": "#d2a3b4", "2": "#ecc6d2", "3": "#fce5ec", "4": "#fff7fa", "5": "#ffffff",
+    "P": "#ff8fb4c8", "F": "#ff9ec3", "f": "#ffd4e5", "C": "#ffe27a", "G": "#5a9a4a"
+  },
+  "stamps": {
+    "sakura": { "rows": [".f.f.", "fFfFf", ".FCF.", "fFfFf", ".fGf."] },
+    "shine": { "rows": ["..55.", ".55..", "5...."], "pivot": [1, 1] }
+  },
+  "body": {
+    "width": 32, "height": 22, "center": 0.34, "sag": 0.45, "topPower": 2.0, "bottomPower": 3.0,
+    "thresholds": [-0.2, 0.22, 0.6],
+    "jiggle": { "freq": 3.0, "damping": 0.11 },
+    "sway": { "freq": 2.0, "damping": 0.16 }
+  },
+  "face": { "y": 0.44, "eyeSpacing": 12, "mouthY": 3, "blush": { "stamp": "blush", "dx": 2, "dy": 3, "always": true } },
+  "accessories": [
+    { "id": "sakura", "anchor": "top", "offset": [-7, 3], "stamps": { "center": "sakura" }, "spring": { "stiffness": 90, "damping": 6, "max": 3 } }
+  ],
+  "effects": {
+    "thud": { "frames": ["dust_1", "dust_2", "dust_3"], "life": 0.5, "anchor": "feet", "offset": [14, 1], "mirror": true, "vel": [18, 3], "world": true, "blinkOut": false }
+  },
+  "movement": { "speed": 26, "gravity": 720, "maxRise": 34, "superRise": 70, "maxJumpDistance": 70, "weight": 2.2 },
+  "animations": {
+    "walk": {
+      "rate": 0.75,
+      "events": [{ "t": 0.51, "jiggle": 0.22 }, { "t": 0.51, "fx": "dust_small" }]
+    },
+    "land": { "events": [{ "t": 0, "fx": "thud", "jiggle": 0.2 }] },
+    "squish": {
+      "length": 1.8,
+      "tracks": {
+        "squashY": [[0, 1], [0.3, 0.8, "out"], [0.6, 1.1, "out"], [0.9, 0.9, "sine"], [1.2, 1.04, "sine"], [1.8, 1, "sine"]],
+        "squashX": [[0, 1], [0.3, 1.18, "out"], [0.6, 0.93, "out"], [0.9, 1.07, "sine"], [1.2, 0.98, "sine"], [1.8, 1, "sine"]],
+        "eyes": [[0, "happy"], [1.5, "open"]],
+        "mouth": [[0, "cat"], [1.5, "smile"]]
+      }
+    },
+    "idle": { "tracks": { "squashY": [[0, 1], [1.4, 0.91, "sine"], [2.8, 1, "sine"]], "squashX": [[0, 1], [1.4, 1.06, "sine"], [2.8, 1, "sine"]] }, "length": 2.8 }
+  },
+  "brain": {
+    "idle": { "weight": 6, "duration": [4, 9], "variants": { "squish": 3, "idle_look": 1 } },
+    "wander": { "weight": 3, "distance": [20, 90] },
+    "climb": { "weight": 0.6 },
+    "hopDown": { "weight": 1 },
+    "sleep": { "weight": 2.2, "duration": [30, 70], "minAwake": 35 },
+    "followCursor": { "weight": 0.6 }
+  }
+}

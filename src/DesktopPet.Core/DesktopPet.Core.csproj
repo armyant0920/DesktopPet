@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 純邏輯層：不依賴任何 UI 或作業系統 API，可在任何平台編譯與測試 -->
+  <PropertyGroup>
+    <TargetFrameworks>$(PetTfms)</TargetFrameworks>
+    <RootNamespace>DesktopPet.Core</RootNamespace>
+  </PropertyGroup>
+</Project>

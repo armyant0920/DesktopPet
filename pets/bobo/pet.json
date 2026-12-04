@@ -1,0 +1,11 @@
+{
+  "$schema": "../pet.schema.json",
+  "extends": "_slime",
+  "name": "啵啵",
+  "description": "最經典的蘇打果凍史萊姆。好奇心旺盛，身體裡會冒小氣泡。",
+  "stamps": {
+    "bubble_1": { "rows": ["5"] },
+    "bubble_2": { "rows": [".4.", "4.5", ".4."] }
+  },
+  "inner": { "stamps": ["bubble_1", "bubble_1", "bubble_2"], "count": 3, "motion": "rise", "speed": 5, "frameTime": 0.5 }
+}

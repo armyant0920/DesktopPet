@@ -1,0 +1,79 @@
+{
+  "$schema": "../pet.schema.json",
+  "extends": "_slime",
+  "name": "飄飄",
+  "description": "半透明的幽靈史萊姆，不受重力影響，在桌面上空輕飄飄地遊蕩，偶爾會「咻」地變淡消失再出現。",
+  "palette": {
+    "K": "#3a2c68", "k": "#5e49a0",
+    "1": "#7c66c0", "2": "#9f8ae0", "3": "#c7b7f7", "4": "#e9e0ff", "5": "#ffffff",
+    "v": "#d8ccff", "V": "#ffffff"
+  },
+  "stamps": {
+    "wisp_1": { "rows": ["v"] },
+    "wisp_2": { "rows": [".v.", "vVv", ".v."] }
+  },
+  "body": {
+    "width": 22, "height": 22, "center": 0.48, "topPower": 2.0, "bottomPower": 2.2, "sag": 0.1,
+    "skirt": { "amplitude": 2.4, "waves": 2.5, "speed": 0.7 },
+    "alpha": 0.84,
+    "jiggle": { "freq": 3.2, "damping": 0.2 }
+  },
+  "face": { "y": 0.55 },
+  "effects": {
+    "ecto": { "frames": ["wisp_2", "wisp_1"], "life": [0.9, 1.4], "anchor": "feet", "offset": [0, 2], "spread": [9, 1], "vel": [0, 7], "sway": [1.5, 0.8], "world": true }
+  },
+  "ambient": [ { "fx": "ecto", "every": [0.5, 1.3] } ],
+  "movement": { "mode": "float", "speed": 30, "accel": 50, "floatHeight": [14, 110] },
+  "animations": {
+    "idle": {
+      "$replace": true,
+      "length": 2.6, "loop": true,
+      "tracks": {
+        "hop": [[0, 0], [1.3, 3, "sine"], [2.6, 0, "sine"]],
+        "squashY": [[0, 1], [1.3, 1.04, "sine"], [2.6, 1, "sine"]],
+        "squashX": [[0, 1], [1.3, 0.97, "sine"], [2.6, 1, "sine"]],
+        "wobble": [[0, 0.5]], "wobbleSpeed": [[0, 0.6]]
+      }
+    },
+    "walk": {
+      "$replace": true,
+      "length": 1.6, "loop": true,
+      "tracks": {
+        "hop": [[0, 0], [0.8, 3, "sine"], [1.6, 0, "sine"]],
+        "lean": [[0, 1.5], [0.8, 2.2, "sine"], [1.6, 1.5, "sine"]],
+        "squashX": [[0, 0.97]],
+        "wobble": [[0, 0.8]], "wobbleSpeed": [[0, 1.0]]
+      }
+    },
+    "sleep": {
+      "$replace": true,
+      "length": 4, "loop": true,
+      "tracks": {
+        "hop": [[0, 0], [2, 2, "sine"], [4, 0, "sine"]],
+        "squashY": [[0, 0.92], [2, 0.88, "sine"], [4, 0.92, "sine"]],
+        "squashX": [[0, 1.06], [2, 1.09, "sine"], [4, 1.06, "sine"]],
+        "wobble": [[0, 0.3]], "wobbleSpeed": [[0, 0.4]],
+        "faceY": [[0, -0.05]],
+        "eyes": [[0, "sleep"]], "mouth": [[0, "o"]]
+      },
+      "events": [{ "t": 0.8, "fx": "zzz" }]
+    },
+    "vanish": {
+      "length": 2.4,
+      "tracks": {
+        "dissolve": [[0, 1], [0.5, 0.25, "in"], [1.7, 0.25], [2.3, 1, "out"]],
+        "hop": [[0, 0], [1.2, 4, "sine"], [2.4, 0, "sine"]],
+        "eyes": [[0, "open"], [0.4, "closed"], [1.9, "happy"], [2.3, "open"]],
+        "mouth": [[0, "smile"], [0.4, "o"], [1.9, "big"], [2.3, "smile"]]
+      },
+      "events": [{ "t": 1.95, "fx": "sparkle" }]
+    }
+  },
+  "brain": {
+    "$replace": true,
+    "idle": { "weight": 4, "duration": [2, 6], "variants": { "vanish": 2, "idle_look": 2 } },
+    "wander": { "weight": 6, "distance": [40, 220] },
+    "teleport": { "weight": 0.8 },
+    "sleep": { "weight": 0.6, "duration": [15, 40], "minAwake": 90 }
+  }
+}

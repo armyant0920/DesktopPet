@@ -1,0 +1,82 @@
+{
+  "$schema": "../pet.schema.json",
+  "extends": "_slime",
+  "name": "熔熔",
+  "description": "身體裡流著岩漿的史萊姆。又重又懶，慢慢地蠕動前進，裂縫會一明一暗地發光，偶爾冒出火星。",
+  "palette": {
+    "K": "#1a0606", "k": "#3a1008",
+    "1": "#2e0d0c", "2": "#4a1611", "3": "#6e2214", "4": "#9c3a1a", "5": "#ffb44a",
+    "E": "#ffe27a", "W": "#fffbe0", "M": "#fff3b0",
+    "G": "#ffb22e", "g": "#ff7a1a",
+    "A": "#ffd34a", "a": "#ff6a1a",
+    "V": "#8a7a7a90", "v": "#c8baba70"
+  },
+  "paletteCycle": {
+    "G": { "colors": ["#ff9a22", "#ffc23a", "#ffe58a", "#ffc23a"], "period": 1.8, "smooth": true },
+    "g": { "colors": ["#e8551a", "#ff7a1a", "#ff9a2a", "#ff7a1a"], "period": 1.8, "smooth": true }
+  },
+  "stamps": {
+    "crack_a": { "rows": ["G..", "gG.", ".gG"] },
+    "crack_b": { "rows": [".G", "Gg", "g."] },
+    "crack_c": { "rows": ["gGg"] },
+    "crack_d": { "rows": ["G.", ".g"] },
+    "ember_1": { "rows": ["A"] },
+    "ember_2": { "rows": ["a"] },
+    "puff_1": { "rows": [".v.", "vVv", ".v."] },
+    "puff_2": { "rows": [".vv.", "vVVv", "vVVv", ".vv."] }
+  },
+  "body": {
+    "width": 27, "height": 18, "center": 0.34, "sag": 0.4, "bottomPower": 3.0,
+    "thresholds": [-0.1, 0.3, 0.7],
+    "jiggle": { "freq": 3.4, "damping": 0.2 }
+  },
+  "face": { "y": 0.5, "eyeSpacing": 10 },
+  "patterns": [
+    { "stamp": "crack_a", "x": 0.42, "y": 0.84 },
+    { "stamp": "crack_b", "x": -0.72, "y": 0.3 },
+    { "stamp": "crack_c", "x": 0.02, "y": 0.1 },
+    { "stamp": "crack_d", "x": -0.25, "y": 0.86 },
+    { "stamp": "crack_d", "x": 0.72, "y": 0.2 }
+  ],
+  "effects": {
+    "ember": { "frames": ["ember_1", "ember_2", "ember_1"], "life": [0.8, 1.4], "anchor": "top", "offset": [0, 0], "spread": [10, 1], "vel": [0, 12], "velSpread": [4, 4], "sway": [1.5, 1.6], "world": true },
+    "steam": { "frames": ["puff_1", "puff_2", "puff_2"], "life": 1.4, "anchor": "top", "offset": [3, 2], "vel": [3, 8], "sway": [1, 0.6], "world": true },
+    "dust": { "frames": ["puff_1", "puff_2"], "life": 0.5, "anchor": "feet", "offset": [11, 1], "mirror": true, "vel": [12, 4], "world": true, "blinkOut": false }
+  },
+  "ambient": [
+    { "fx": "ember", "every": [0.5, 1.6], "whileSleeping": false },
+    { "fx": "steam", "every": [2.2, 4.0], "clips": ["sleep"] }
+  ],
+  "movement": { "mode": "slide", "speed": 13, "accel": 28, "gravity": 760, "maxRise": 34, "superRise": 0, "maxJumpDistance": 60, "weight": 1.8 },
+  "animations": {
+    "walk": {
+      "$replace": true,
+      "length": 1.4, "loop": true,
+      "tracks": {
+        "squashY": [[0, 1], [0.35, 0.92, "sine"], [0.7, 1.02, "sine"], [1.05, 0.92, "sine"], [1.4, 1, "sine"]],
+        "squashX": [[0, 1], [0.35, 1.07, "sine"], [0.7, 0.99, "sine"], [1.05, 1.07, "sine"], [1.4, 1, "sine"]],
+        "lean": [[0, 1], [0.35, 2, "sine"], [0.7, 1, "sine"], [1.05, 2, "sine"], [1.4, 1, "sine"]],
+        "wobble": [[0, 0.35]], "wobbleSpeed": [[0, 0.7]],
+        "eyes": [[0, "half"]]
+      }
+    },
+    "yawn": {
+      "length": 2.2,
+      "tracks": {
+        "squashY": [[0, 1], [0.6, 1.1, "sine"], [1.4, 1.1], [2.2, 1, "sine"]],
+        "squashX": [[0, 1], [0.6, 0.93, "sine"], [1.4, 0.93], [2.2, 1, "sine"]],
+        "eyes": [[0, "half"], [0.4, "closed"], [1.6, "half"]],
+        "mouth": [[0, "smile"], [0.4, "yawn"], [1.5, "smile"]]
+      },
+      "events": [{ "t": 0.9, "fx": "steam" }]
+    }
+  },
+  "brain": {
+    "idle": { "weight": 7, "duration": [4, 9], "variants": { "yawn": 3, "shake": 1 }, "variantChance": 0.35 },
+    "wander": { "weight": 3, "distance": [20, 80] },
+    "climb": { "weight": 0.4 },
+    "hopDown": { "weight": 1 },
+    "sleep": { "weight": 1.6, "duration": [25, 60], "minAwake": 40 },
+    "followCursor": { "weight": 0 }
+  }
+}

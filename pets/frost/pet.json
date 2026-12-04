@@ -1,0 +1,73 @@
+{
+  "$schema": "../pet.schema.json",
+  "extends": "_slime",
+  "name": "冰冰",
+  "description": "頭頂長著冰晶的冰史萊姆。不會跳著走，而是在地上溜冰滑行，停下來時會往前滑一小段。",
+  "palette": {
+    "K": "#1d3a60", "k": "#3e6fa6",
+    "1": "#5b8fc9", "2": "#8cbde8", "3": "#c3e4fb", "4": "#eaf8ff", "5": "#ffffff",
+    "C": "#bfe9ff", "I": "#78b8e6", "c": "#e8f8ff"
+  },
+  "stamps": {
+    "crystal": { "rows": ["..K..", ".KWK.", ".KcK.", "KcCIK", "KCCIK", "KCIIK", ".KKK."], "pivot": [2, 6] },
+    "crystal_small": { "rows": [".K.", "KWK", "KIK", ".K."], "pivot": [1, 3] },
+    "glint_a": { "rows": ["5.", ".5"] },
+    "glint_b": { "rows": ["4"] },
+    "facet": { "rows": ["..4", ".4.", "4.."] },
+    "flake_1": { "rows": ["c"] },
+    "flake_2": { "rows": [".c.", "cWc", ".c."] },
+    "breath_1": { "rows": [".c.", "ccc"] },
+    "breath_2": { "rows": [".cc.", "cccc", ".cc."] }
+  },
+  "body": {
+    "width": 24, "height": 20, "topPower": 1.75, "bottomPower": 2.6, "center": 0.4, "sag": 0.25,
+    "thresholds": [0.0, 0.36, 0.7],
+    "jiggle": { "freq": 6.5, "damping": 0.3 }
+  },
+  "patterns": [
+    { "stamp": "facet", "x": 0.35, "y": 0.55 },
+    { "stamp": "glint_b", "x": -0.55, "y": 0.35 },
+    { "stamp": "glint_a", "x": 0.55, "y": 0.3 }
+  ],
+  "accessories": [
+    { "id": "crystal", "anchor": "top", "offset": [3, 3], "stamps": { "center": "crystal" }, "spring": { "stiffness": 420, "damping": 30, "max": 1 } },
+    { "id": "crystal2", "anchor": "top", "offset": [-2, 2], "stamps": { "center": "crystal_small" }, "spring": { "stiffness": 420, "damping": 30, "max": 1 } }
+  ],
+  "effects": {
+    "snow": { "frames": ["flake_2", "flake_1"], "life": [1.2, 1.8], "anchor": "top", "offset": [0, 8], "spread": [14, 2], "vel": [0, -4], "gravity": 6, "sway": [2, 0.8], "world": true },
+    "trail": { "frames": ["flake_1", "flake_2", "flake_1"], "life": 0.6, "anchor": "feet", "offset": [-10, 2], "vel": [-4, 6], "world": true },
+    "breath": { "frames": ["breath_1", "breath_2", "breath_2"], "life": 0.9, "anchor": "face", "offset": [8, -3], "vel": [9, 2], "sway": [1, 1] }
+  },
+  "ambient": [ { "fx": "snow", "every": [2.5, 5] } ],
+  "movement": { "mode": "slide", "speed": 38, "accel": 55, "maxRise": 55, "superRise": 100 },
+  "animations": {
+    "walk": {
+      "$replace": true,
+      "length": 1.0, "loop": true,
+      "tracks": {
+        "squashY": [[0, 0.95], [0.5, 0.98, "sine"], [1.0, 0.95, "sine"]],
+        "squashX": [[0, 1.05], [0.5, 1.02, "sine"], [1.0, 1.05, "sine"]],
+        "lean": [[0, 2], [0.5, 2.5, "sine"], [1.0, 2, "sine"]],
+        "eyes": [[0, "focus"]],
+        "mouth": [[0, "smile"]]
+      },
+      "events": [{ "t": 0.1, "fx": "trail" }, { "t": 0.6, "fx": "trail" }]
+    },
+    "puff": {
+      "length": 1.6,
+      "tracks": {
+        "squashY": [[0, 1], [0.4, 1.08, "sine"], [0.7, 0.94, "out"], [1.6, 1, "sine"]],
+        "squashX": [[0, 1], [0.4, 0.95, "sine"], [0.7, 1.05, "out"], [1.6, 1, "sine"]],
+        "eyes": [[0, "open"], [0.35, "closed"], [1.2, "open"]],
+        "mouth": [[0, "smile"], [0.6, "o"], [1.2, "smile"]]
+      },
+      "events": [{ "t": 0.65, "fx": "breath" }]
+    }
+  },
+  "brain": {
+    "idle": { "weight": 4, "variants": { "idle_look": 2, "puff": 2 } },
+    "wander": { "weight": 6, "distance": [50, 200] },
+    "climb": { "weight": 1.2 },
+    "sleep": { "weight": 0.5 }
+  }
+}

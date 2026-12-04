@@ -1,0 +1,10 @@
+bin/
+obj/
+.vs/
+.vscode/*
+!.vscode/settings.json
+*.user
+*.suo
+/out/
+/preview/
+TestResults/

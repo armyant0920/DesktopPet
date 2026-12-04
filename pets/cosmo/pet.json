@@ -1,0 +1,37 @@
+{
+  "$schema": "../pet.schema.json",
+  "extends": "_slime",
+  "name": "星星",
+  "description": "身體裡裝著一片星空的稀有史萊姆。有一顆小星星繞著牠轉，會瞬間移動到桌面上的任何地方。",
+  "palette": {
+    "K": "#0c0822", "k": "#2a2266",
+    "1": "#150f3e", "2": "#231a64", "3": "#382a94", "4": "#5b4dcc", "5": "#bdb4ff",
+    "E": "#f6f2ff", "W": "#8ff0ff", "M": "#ff9ad0",
+    "Y": "#fff1a0", "y": "#ffffff", "O": "#e0b030", "c": "#8ff0ff"
+  },
+  "stamps": {
+    "st_1": { "rows": ["c"] },
+    "st_2": { "rows": ["y"] },
+    "st_3": { "rows": [".Y.", "YyY", ".Y."] },
+    "orbit_star": { "rows": ["..O..", ".OYO.", "OYyYO", ".OYO.", "..O.."] },
+    "nebula": { "rows": [".44.", "4..4"] }
+  },
+  "body": {
+    "width": 25, "height": 20,
+    "thresholds": [-0.05, 0.36, 0.74],
+    "jiggle": { "freq": 4.6, "damping": 0.17 }
+  },
+  "patterns": [ { "stamp": "nebula", "x": 0.3, "y": 0.3 } ],
+  "inner": { "stamps": ["st_1", "st_2", "st_2", "st_1"], "count": 5, "motion": "twinkle", "frameTime": 0.22 },
+  "accessories": [
+    { "id": "orbiter", "anchor": "center", "offset": [0, -2], "stamps": { "center": "orbit_star" }, "orbit": { "rx": 19, "ry": 5, "speed": 0.28 } }
+  ],
+  "movement": { "speed": 36, "maxRise": 55, "superRise": 100 },
+  "brain": {
+    "idle": { "weight": 4, "variants": { "idle_look": 2, "shake": 1, "idle_bounce": 1 } },
+    "wander": { "weight": 4 },
+    "teleport": { "weight": 2.4, "iconChance": 0.75 },
+    "climb": { "weight": 1 },
+    "sleep": { "weight": 0.6 }
+  }
+}

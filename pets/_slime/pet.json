@@ -1,0 +1,340 @@
+{
+  "$schema": "../pet.schema.json",
+  // ─────────────────────────────────────────────────────────────
+  // 史萊姆共用範本（abstract：不會出現在選單中）。
+  // 所有史萊姆都 "extends": "_slime"，只需寫出想改的欄位。
+  // 動畫一律以「面向右邊」撰寫，向左時系統會自動鏡像 lean / shiftX / lookX。
+  // ─────────────────────────────────────────────────────────────
+  "abstract": true,
+  "name": "史萊姆範本",
+  "canvas": { "width": 48, "height": 48, "originX": 24, "originY": 44 },
+
+  "palette": {
+    "K": "#1b2447", "k": "#33539a",
+    "1": "#2c3f9c", "2": "#3b70d6", "3": "#50a4f0", "4": "#92d8ff", "5": "#f0fcff",
+    "W": "#ffffff", "E": "#141629", "M": "#7a2142", "T": "#ff7d9c", "P": "#ff7fa8b0",
+    "Z": "#eef4ff", "z": "#8fa3cf",
+    "H": "#ff5277", "h": "#ffc2cf", "R": "#a3203f",
+    "D": "#f6f3ec", "d": "#cfc8b8",
+    "S": "#6ccaff", "s": "#e8f8ff",
+    "Y": "#ffd84d", "y": "#fff6c4", "O": "#c98a12",
+    "N": "#38457a", "n": "#6b7bb8",
+    "X": "#ff4040", "x": "#7a1010"
+  },
+
+  "stamps": {
+    "eye_open":   { "rows": ["WE", "EE", "EE", "EE"], "pivot": [1, 2] },
+    "eye_half":   { "rows": ["..", "..", "EE", "EE"], "pivot": [1, 2] },
+    "eye_closed": { "rows": ["..", "..", "..", "EE"], "pivot": [1, 2] },
+    "eye_happy":  { "rows": [".E.", "E.E"], "pivot": [1, 0] },
+    "eye_sleep":  { "rows": ["E.E", ".E."], "pivot": [1, 0] },
+    "eye_wide":   { "rows": [".EE.", "EWEE", "EEEE", "EEEE", ".EE."], "pivot": [2, 2] },
+    "eye_focus":  { "rows": ["EE", "EE"], "pivot": [1, 0] },
+    "eye_sq_l":   { "rows": ["E..", ".EE", "E.."], "pivot": [1, 1] },
+    "eye_sq_r":   { "rows": ["..E", "EE.", "..E"], "pivot": [1, 1] },
+    "eye_dizzy":  { "rows": ["E.E", ".E.", "E.E"], "pivot": [1, 1] },
+
+    "mouth_smile": { "rows": ["E..E", ".EE."], "pivot": [2, 0] },
+    "mouth_open":  { "rows": ["EMME", ".EE."], "pivot": [2, 0] },
+    "mouth_big":   { "rows": ["EMMME", "EMTME", ".EEE."], "pivot": [2, 0] },
+    "mouth_o":     { "rows": [".E.", "EME", ".E."], "pivot": [1, 0] },
+    "mouth_flat":  { "rows": ["EE"], "pivot": [1, 0] },
+    "mouth_wavy":  { "rows": ["E.E.", ".E.E"], "pivot": [2, 0] },
+    "mouth_cat":   { "rows": ["E.E.E", ".E.E."], "pivot": [2, 0] },
+    "mouth_yawn":  { "rows": [".EE.", "EMME", "EMME", ".EE."], "pivot": [2, 0] },
+    "mouth_tongue":{ "rows": ["EEEE", ".TT."], "pivot": [2, 0] },
+
+    "blush": { "rows": ["PP"], "pivot": [1, 0] },
+    "shine": { "rows": ["..55", ".55.", "5..."], "pivot": [1, 1] },
+
+    "dust_1": { "rows": [".D.", "DDd", ".d."] },
+    "dust_2": { "rows": [".DD.", "DDDd", "dDdd", ".dd."] },
+    "dust_3": { "rows": ["D..D", "....", "d..d"] },
+    "z_small": { "rows": ["ZZZ", ".z.", "ZZZ"] },
+    "z_big":   { "rows": ["ZZZZ", "..zZ", ".Zz.", "ZZZZ"] },
+    "heart":   { "rows": [".H.H.", "HhHHH", "HHHHH", ".HHR.", "..R.."] },
+    "note":    { "rows": ["..nN", "..N.", "..N.", "NNN.", "NN.."] },
+    "sweat":   { "rows": [".S.", "SsS", "SSS", ".S."] },
+    "exclaim": { "rows": ["XX", "XX", "Xx", "..", "XX"] },
+    "spark_1": { "rows": ["y"] },
+    "spark_2": { "rows": [".y.", "yYy", ".y."] },
+    "spark_3": { "rows": ["..y..", "..Y..", "yYWYy", "..Y..", "..y.."] },
+    "star":    { "rows": [".Y.", "YyY", "O.O"] }
+  },
+
+  "body": {
+    "width": 26, "height": 20,
+    "center": 0.38, "topPower": 2.05, "bottomPower": 2.8, "sag": 0.3,
+    "ramp": "1234", "outline": "K", "outlineLit": "k",
+    "thresholds": [-0.1, 0.3, 0.66],
+    "rimLight": true,
+    "highlight": { "stamp": "shine", "x": -0.42, "y": 0.76 },
+    "jiggle": { "freq": 4.5, "damping": 0.16 },
+    "sway": { "freq": 2.6, "damping": 0.22 }
+  },
+
+  "face": {
+    "y": 0.47, "eyeSpacing": 10, "mouthY": 3, "shift": 2,
+    "eyes": {
+      "open": "eye_open", "half": "eye_half", "closed": "eye_closed",
+      "happy": "eye_happy", "sleep": "eye_sleep", "wide": "eye_wide",
+      "focus": "eye_focus", "squint": ["eye_sq_l", "eye_sq_r"], "dizzy": "eye_dizzy"
+    },
+    "mouths": {
+      "smile": "mouth_smile", "open": "mouth_open", "big": "mouth_big", "o": "mouth_o",
+      "flat": "mouth_flat", "wavy": "mouth_wavy", "cat": "mouth_cat", "yawn": "mouth_yawn", "tongue": "mouth_tongue"
+    },
+    "blush": { "stamp": "blush", "dx": 2, "dy": 3 },
+    "autoBlink": { "interval": [2.2, 5.5], "double": 0.2 }
+  },
+
+  "effects": {
+    "dust":    { "frames": ["dust_1", "dust_2", "dust_3"], "life": 0.42, "anchor": "feet", "offset": [10, 1], "mirror": true, "vel": [16, 4], "world": true, "blinkOut": false },
+    "dust_small": { "frames": ["dust_1", "dust_3"], "life": 0.3, "anchor": "feet", "offset": [-9, 1], "vel": [-10, 3], "world": true, "blinkOut": false },
+    "zzz":     { "frames": ["z_small", "z_big"], "life": 2.0, "anchor": "top", "offset": [6, 1], "vel": [4, 6], "sway": [1.5, 0.5] },
+    "heart":   { "frames": ["heart"], "life": 1.1, "anchor": "top", "offset": [0, 4], "spread": [7, 0], "vel": [0, 13], "sway": [1.5, 1.1] },
+    "note":    { "frames": ["note"], "life": 1.0, "anchor": "top", "offset": [8, 2], "vel": [6, 12], "sway": [1, 1.4] },
+    "sweat":   { "frames": ["sweat"], "life": 0.7, "anchor": "top", "offset": [-9, -3], "vel": [-8, 6], "gravity": 70 },
+    "exclaim": { "frames": ["exclaim"], "life": 0.75, "anchor": "top", "offset": [1, 9], "blinkOut": false },
+    "sparkle": { "frames": ["spark_1", "spark_2", "spark_3", "spark_2", "spark_1"], "life": 0.5, "anchor": "top", "offset": [0, 2], "spread": [11, 6] },
+    "stars":   { "frames": ["star"], "life": 0.9, "anchor": "top", "offset": [0, 3], "spread": [9, 1], "vel": [0, 3], "sway": [5, 1.2], "count": 2 },
+    "stardust": { "frames": ["spark_3", "spark_2", "spark_1"], "life": 0.7, "anchor": "center", "spread": [13, 9], "vel": [0, 10], "velSpread": [6, 4], "count": 3, "world": true }
+  },
+
+  "movement": {
+    "mode": "hop", "speed": 40, "gravity": 620,
+    "jumpClearance": 10, "maxRise": 60, "superRise": 120, "maxJumpDistance": 90
+  },
+
+  "animations": {
+    "idle": {
+      "length": 2.4, "loop": true,
+      "tracks": {
+        "squashY": [[0, 1], [1.2, 0.93, "sine"], [2.4, 1, "sine"]],
+        "squashX": [[0, 1], [1.2, 1.05, "sine"], [2.4, 1, "sine"]]
+      }
+    },
+    "idle_look": {
+      "length": 2.2,
+      "tracks": {
+        "lookX": [[0, 0], [0.25, -1, "step"], [1.0, 1, "step"], [1.8, 0, "step"]],
+        "lean": [[0, 0], [0.35, -1.2, "sine"], [1.1, 1.2, "sine"], [1.9, 0, "sine"]],
+        "squashY": [[0, 1], [0.3, 0.96, "sine"], [0.7, 1, "sine"], [1.05, 0.96, "sine"], [1.5, 1, "sine"]],
+        "squashX": [[0, 1], [0.3, 1.03, "sine"], [0.7, 1, "sine"], [1.05, 1.03, "sine"], [1.5, 1, "sine"]]
+      }
+    },
+    "idle_bounce": {
+      "length": 0.95,
+      "tracks": {
+        "squashY": [[0, 1], [0.14, 0.8, "out"], [0.22, 1.14, "out"], [0.38, 1.03, "out"], [0.5, 1.1, "in"], [0.56, 0.78, "out"], [0.7, 1.05, "out"], [0.82, 0.98, "sine"], [0.95, 1, "sine"]],
+        "squashX": [[0, 1], [0.14, 1.15, "out"], [0.22, 0.9, "out"], [0.38, 0.98, "out"], [0.5, 0.93, "in"], [0.56, 1.18, "out"], [0.7, 0.97, "out"], [0.82, 1.01, "sine"], [0.95, 1, "sine"]],
+        "hop": [[0, 0], [0.2, 0], [0.37, 7, "out"], [0.54, 0, "in"]],
+        "eyes": [[0, "open"], [0.18, "happy"], [0.62, "open"]],
+        "mouth": [[0, "smile"], [0.18, "open"], [0.62, "smile"]]
+      },
+      "events": [{ "t": 0.55, "jiggle": 0.12 }]
+    },
+    "shake": {
+      "length": 1.1,
+      "tracks": {
+        "wobble": [[0, 0], [0.08, 1.8, "out"], [1.1, 0, "out"]],
+        "wobbleSpeed": [[0, 3.2]],
+        "eyes": [[0, "closed"], [0.75, "open", "step"]],
+        "squashY": [[0, 1], [0.1, 0.94], [1.1, 1, "sine"]]
+      }
+    },
+    "walk": {
+      "length": 0.64, "loop": true,
+      "tracks": {
+        "squashY": [[0, 1], [0.1, 0.8, "out"], [0.17, 1.18, "out"], [0.3, 1.04, "out"], [0.44, 1.1, "in"], [0.49, 1.12], [0.53, 0.8, "out"], [0.64, 1, "out"]],
+        "squashX": [[0, 1], [0.1, 1.16, "out"], [0.17, 0.88, "out"], [0.3, 0.97, "out"], [0.44, 0.93, "in"], [0.49, 0.92], [0.53, 1.17, "out"], [0.64, 1, "out"]],
+        "hop": [[0, 0], [0.15, 0], [0.31, 6, "out"], [0.5, 0, "in"]],
+        "lean": [[0, 0], [0.1, -1, "out"], [0.2, 1.5, "out"], [0.42, 0.5], [0.53, 1.4, "out"], [0.64, 0, "sine"]],
+        "drive": [[0, 0], [0.15, 1, "step"], [0.5, 0, "step"]],
+        "eyes": [[0, "open"], [0.07, "focus"], [0.17, "open"]]
+      },
+      "events": [{ "t": 0.51, "jiggle": 0.1 }]
+    },
+    "turn": {
+      "length": 0.2,
+      "tracks": {
+        "squashY": [[0, 1], [0.08, 0.88, "out"], [0.2, 1, "sine"]],
+        "squashX": [[0, 1], [0.08, 1.1, "out"], [0.2, 1, "sine"]]
+      }
+    },
+    "jump_prep": {
+      "length": 0.22,
+      "tracks": {
+        "squashY": [[0, 1], [0.18, 0.7, "out"], [0.22, 0.68]],
+        "squashX": [[0, 1], [0.18, 1.22, "out"], [0.22, 1.23]],
+        "lean": [[0, 0], [0.18, -1.5, "out"]],
+        "eyes": [[0, "focus"]]
+      }
+    },
+    "jump_charge": {
+      "length": 0.75,
+      "tracks": {
+        "squashY": [[0, 1], [0.22, 0.62, "out"], [0.75, 0.6]],
+        "squashX": [[0, 1], [0.22, 1.28, "out"], [0.75, 1.3]],
+        "shiftX": [[0.22, 0], [0.27, 0.6, "step"], [0.32, -0.6, "step"], [0.37, 0.6, "step"], [0.42, -0.6, "step"], [0.47, 0.6, "step"], [0.52, -0.6, "step"], [0.57, 0.6, "step"], [0.62, -0.6, "step"], [0.67, 0.6, "step"], [0.72, 0, "step"]],
+        "eyes": [[0, "focus"]],
+        "mouth": [[0, "flat"]]
+      },
+      "events": [{ "t": 0.35, "fx": "sparkle" }, { "t": 0.6, "fx": "sparkle" }]
+    },
+    "jump_up": {
+      "length": 0.3, "loop": true,
+      "tracks": {
+        "squashY": [[0, 1.2], [0.15, 1.24, "sine"], [0.3, 1.2, "sine"]],
+        "squashX": [[0, 0.86], [0.15, 0.83, "sine"], [0.3, 0.86, "sine"]],
+        "mouth": [[0, "open"]]
+      }
+    },
+    "jump_fall": {
+      "length": 0.4, "loop": true,
+      "tracks": {
+        "squashY": [[0, 1.06], [0.2, 1.1, "sine"], [0.4, 1.06, "sine"]],
+        "squashX": [[0, 0.95], [0.2, 0.93, "sine"], [0.4, 0.95, "sine"]],
+        "eyes": [[0, "wide"]],
+        "mouth": [[0, "o"]]
+      }
+    },
+    "land": {
+      "length": 0.42,
+      "tracks": {
+        "squashY": [[0, 0.72], [0.1, 0.88, "out"], [0.2, 1.05, "out"], [0.31, 0.98, "sine"], [0.42, 1, "sine"]],
+        "squashX": [[0, 1.26], [0.1, 1.12, "out"], [0.2, 0.96, "out"], [0.31, 1.01, "sine"], [0.42, 1, "sine"]],
+        "eyes": [[0, "closed"], [0.09, "half"], [0.15, "open"]]
+      },
+      "events": [{ "t": 0, "fx": "dust", "jiggle": 0.06 }]
+    },
+    "fall": {
+      "length": 0.5, "loop": true,
+      "tracks": {
+        "squashY": [[0, 1.14], [0.25, 1.18, "sine"], [0.5, 1.14, "sine"]],
+        "squashX": [[0, 0.9], [0.25, 0.88, "sine"], [0.5, 0.9, "sine"]],
+        "wobble": [[0, 1]], "wobbleSpeed": [[0, 4]],
+        "eyes": [[0, "wide"]],
+        "mouth": [[0, "big"]]
+      },
+      "events": [{ "t": 0.05, "fx": "sweat" }]
+    },
+    "drag": {
+      "length": 0.9, "loop": true,
+      "tracks": {
+        "squashY": [[0, 1.16], [0.45, 1.22, "sine"], [0.9, 1.16, "sine"]],
+        "squashX": [[0, 0.88], [0.45, 0.84, "sine"], [0.9, 0.88, "sine"]],
+        "wobble": [[0, 0.5]], "wobbleSpeed": [[0, 1.6]],
+        "eyes": [[0, "squint"]],
+        "mouth": [[0, "wavy"]]
+      },
+      "events": [{ "t": 0.3, "fx": "sweat" }]
+    },
+    "sleep_start": {
+      "length": 1.8,
+      "tracks": {
+        "squashY": [[0, 1], [0.5, 1.12, "sine"], [0.9, 1.1], [1.3, 0.84, "inout"], [1.8, 0.86, "sine"]],
+        "squashX": [[0, 1], [0.5, 0.92, "sine"], [0.9, 0.93], [1.3, 1.12, "inout"], [1.8, 1.1, "sine"]],
+        "faceY": [[0, 0], [1.3, -0.05, "inout"]],
+        "eyes": [[0, "half"], [0.45, "closed"], [1.2, "sleep"]],
+        "mouth": [[0, "smile"], [0.25, "yawn"], [0.95, "smile"]]
+      }
+    },
+    "sleep": {
+      "length": 3.2, "loop": true,
+      "tracks": {
+        "squashY": [[0, 0.86], [1.6, 0.81, "sine"], [3.2, 0.86, "sine"]],
+        "squashX": [[0, 1.1], [1.6, 1.14, "sine"], [3.2, 1.1, "sine"]],
+        "faceY": [[0, -0.05]],
+        "eyes": [[0, "sleep"]],
+        "mouth": [[0, "flat"]]
+      },
+      "events": [{ "t": 0.6, "fx": "zzz" }]
+    },
+    "wake": {
+      "length": 1.1,
+      "tracks": {
+        "squashY": [[0, 0.86], [0.35, 1.13, "out"], [0.6, 0.96, "sine"], [1.1, 1, "sine"]],
+        "squashX": [[0, 1.1], [0.35, 0.9, "out"], [0.6, 1.03, "sine"], [1.1, 1, "sine"]],
+        "wobble": [[0, 0], [0.35, 1.3, "out"], [1.1, 0, "out"]], "wobbleSpeed": [[0, 3]],
+        "eyes": [[0, "sleep"], [0.3, "half"], [0.45, "open"], [0.6, "closed"], [0.68, "open"]]
+      }
+    },
+    "happy": {
+      "length": 1.0,
+      "tracks": {
+        "squashY": [[0, 1], [0.12, 0.78, "out"], [0.2, 1.18, "out"], [0.38, 1.03, "out"], [0.52, 1.1, "in"], [0.58, 0.76, "out"], [0.72, 1.06, "out"], [0.85, 0.98, "sine"], [1.0, 1, "sine"]],
+        "squashX": [[0, 1], [0.12, 1.17, "out"], [0.2, 0.87, "out"], [0.38, 0.98, "out"], [0.52, 0.93, "in"], [0.58, 1.2, "out"], [0.72, 0.96, "out"], [0.85, 1.01, "sine"], [1.0, 1, "sine"]],
+        "hop": [[0, 0], [0.18, 0], [0.37, 10, "out"], [0.56, 0, "in"]],
+        "eyes": [[0, "happy"]],
+        "mouth": [[0, "big"]],
+        "blush": [[0, "on"]]
+      },
+      "events": [{ "t": 0.2, "fx": "note" }, { "t": 0.57, "jiggle": 0.15 }]
+    },
+    "surprised": {
+      "length": 0.75,
+      "tracks": {
+        "squashY": [[0, 0.9], [0.07, 1.22, "out"], [0.25, 0.95, "sine"], [0.45, 1.02, "sine"], [0.75, 1, "sine"]],
+        "squashX": [[0, 1.08], [0.07, 0.85, "out"], [0.25, 1.04, "sine"], [0.45, 0.99, "sine"], [0.75, 1, "sine"]],
+        "hop": [[0, 0], [0.07, 2, "out"], [0.2, 0, "in"]],
+        "eyes": [[0, "wide"]],
+        "mouth": [[0, "o"]]
+      },
+      "events": [{ "t": 0, "fx": "exclaim" }]
+    },
+    "petted": {
+      "length": 1.2, "loop": true,
+      "tracks": {
+        "squashY": [[0, 0.9], [0.6, 0.85, "sine"], [1.2, 0.9, "sine"]],
+        "squashX": [[0, 1.08], [0.6, 1.13, "sine"], [1.2, 1.08, "sine"]],
+        "lean": [[0, -1], [0.6, 1, "sine"], [1.2, -1, "sine"]],
+        "eyes": [[0, "happy"]],
+        "mouth": [[0, "cat"]],
+        "blush": [[0, "on"]]
+      },
+      "events": [{ "t": 0.3, "fx": "heart" }]
+    },
+    "teleport_out": {
+      "length": 0.7,
+      "tracks": {
+        "squashY": [[0, 1], [0.15, 0.82, "out"], [0.3, 1.25, "out"], [0.7, 1.5, "in"]],
+        "squashX": [[0, 1], [0.15, 1.15, "out"], [0.3, 0.82, "out"], [0.7, 0.45, "in"]],
+        "dissolve": [[0, 1], [0.25, 1], [0.65, 0, "in"]],
+        "eyes": [[0, "closed"]],
+        "mouth": [[0, "smile"]]
+      },
+      "events": [{ "t": 0.25, "fx": "stardust" }, { "t": 0.45, "fx": "sparkle" }]
+    },
+    "teleport_in": {
+      "length": 0.8,
+      "tracks": {
+        "squashY": [[0, 1.5], [0.35, 0.82, "out"], [0.55, 1.08, "out"], [0.8, 1, "sine"]],
+        "squashX": [[0, 0.45], [0.35, 1.18, "out"], [0.55, 0.95, "out"], [0.8, 1, "sine"]],
+        "dissolve": [[0, 0], [0.35, 1, "out"]],
+        "eyes": [[0, "closed"], [0.45, "happy"], [0.75, "open"]]
+      },
+      "events": [{ "t": 0, "fx": "stardust" }, { "t": 0.36, "jiggle": 0.15 }]
+    },
+    "dizzy": {
+      "length": 2.0,
+      "tracks": {
+        "lean": [[0, -2], [0.5, 2, "sine"], [1.0, -2, "sine"], [1.5, 2, "sine"], [2.0, 0, "sine"]],
+        "squashY": [[0, 0.9], [0.5, 0.96, "sine"], [1.0, 0.9, "sine"], [1.5, 0.96, "sine"], [2.0, 1, "sine"]],
+        "wobble": [[0, 0.8], [2.0, 0, "in"]], "wobbleSpeed": [[0, 1.2]],
+        "eyes": [[0, "dizzy"], [1.85, "open", "step"]],
+        "mouth": [[0, "wavy"], [1.85, "smile", "step"]]
+      },
+      "events": [{ "t": 0.05, "fx": "stars" }, { "t": 0.7, "fx": "stars" }]
+    }
+  },
+
+  "brain": {
+    "idle": { "weight": 5, "duration": [2, 6], "variants": { "idle_look": 3, "idle_bounce": 1, "shake": 1 }, "variantChance": 0.45 },
+    "wander": { "weight": 5, "distance": [30, 140], "dropChance": 0.3, "jumpOnBump": 0.6 },
+    "climb": { "weight": 2 },
+    "hopDown": { "weight": 1.5 },
+    "sleep": { "weight": 0.6, "duration": [15, 45], "minAwake": 90 },
+    "followCursor": { "weight": 1.5, "range": 120 }
+  }
+}

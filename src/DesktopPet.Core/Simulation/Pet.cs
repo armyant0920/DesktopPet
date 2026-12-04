@@ -1,0 +1,587 @@
+using DesktopPet.Core.Animation;
+using DesktopPet.Core.Definitions;
+using DesktopPet.Core.Graphics;
+using DesktopPet.Core.Rendering;
+
+namespace DesktopPet.Core.Simulation;
+
+public enum MotorKind { None, Walk, FloatTo }
+
+public readonly record struct Motor(MotorKind Kind, double TargetX, Vec2 Target, double SpeedMul, bool AllowDrop)
+{
+    public static readonly Motor None = new(MotorKind.None, 0, default, 0, false);
+}
+
+/// <summary>
+/// 一隻活在桌面上的寵物：物理、動畫、行為、互動都在這裡整合。
+/// 這個類別不依賴任何 UI，平台層只需要：每幀呼叫 Update()、Render()，並轉送滑鼠事件。
+/// 座標：世界座標為螢幕實體像素；Pos 是「腳底中心」。
+/// </summary>
+public sealed class Pet
+{
+    private static int _nextId;
+
+    public int Id { get; } = Interlocked.Increment(ref _nextId);
+    public PetDefinition Def { get; private set; }
+    public World World { get; private set; }
+    public Rng Rng { get; }
+    public SlimeRig Rig { get; private set; }
+    public EffectSystem Fx { get; }
+    public AnimationPlayer Anim { get; } = new();
+    public Brain Brain { get; private set; }
+    public Pose Pose { get; } = new();
+
+    public Vec2 Pos;
+    public Vec2 Vel;
+    public bool Grounded { get; private set; }
+    public Platform? Ground { get; private set; }
+    public int Facing = 1;
+    public Motor Motor = Motor.None;
+    public MoveResult LastMove = MoveResult.None;
+    public RectD? BlockedBy { get; private set; }
+    public bool JumpOwnedByBehavior;
+
+    /// <summary>世界像素 / 美術像素。</summary>
+    public double Scale { get; set; }
+
+    public bool Dragged { get; private set; }
+    public bool Asleep { get; set; }
+    /// <summary>預覽模式：不跑大腦與物理，只播放指定動畫（給 petkit 與編輯器用）。</summary>
+    public bool PreviewMode { get; private set; }
+    public bool BeingPetted { get; private set; }
+    public double AwakeTime { get; private set; }
+
+    private bool _forcedSleep;
+    private bool _airInterrupt;
+    private bool _thrown;
+    private bool _landing;
+    private Vec2 _dragTarget;
+    private Vec2 _dragVel;
+    private double _prevVelX;
+    private double _petAccum;
+    private double _petHold;
+    private Vec2 _lastCursor;
+    private readonly List<double> _clicks = new();
+    private double _time;
+    private readonly double[] _ambientTimers;
+
+    public Pet(PetDefinition def, World world, double scale, int seed)
+    {
+        Def = def;
+        World = world;
+        Scale = scale;
+        Rng = new Rng(seed);
+        Rig = new SlimeRig(def, seed * 31 + 7);
+        Fx = new EffectSystem(seed * 17 + 3);
+        Brain = new Brain(def);
+        Anim.Resolver = n => Def.Clip(n);
+        _ambientTimers = new double[32];
+        ResetAmbient();
+        AwakeTime = 30;
+    }
+
+    // ───────── 尺寸 ─────────
+
+    public double HalfWidth => Def.Body.Width * 0.5 * Scale;
+    public double BodyHeight => Def.Body.Height * Scale;
+    public Vec2 WorldArt => new(Pos.X / Scale, Pos.Y / Scale);
+
+    /// <summary>寵物畫布在螢幕上的左上角。</summary>
+    public (int X, int Y) CanvasOrigin
+        => ((int)Math.Round(Pos.X - Def.Canvas.OriginX * Scale), (int)Math.Round(Pos.Y - (Def.Canvas.OriginY + 1) * Scale));
+
+    /// <summary>身體大致範圍（用於摸摸偵測）。</summary>
+    public RectD BodyRect => new(Pos.X - HalfWidth, Pos.Y - BodyHeight - Pose.Hop * Scale, Pos.X + HalfWidth, Pos.Y - Pose.Hop * Scale);
+
+    public bool IsLanding => _landing;
+    public bool IsBusyInAir => !Grounded && Def.Movement.Mode != MoveMode.Float;
+
+    public bool ForcedSleep
+    {
+        get => _forcedSleep;
+        set
+        {
+            if (_forcedSleep == value) return;
+            _forcedSleep = value;
+            if (value && !Dragged && !IsBusyInAir) Brain.Run(this, new SleepBehavior { Forced = true, Config = new BehaviorConfig { Name = "sleep" } });
+        }
+    }
+
+    // ───────── 生命週期 ─────────
+
+    /// <summary>熱重載：換成新的定義但保留位置。</summary>
+    public void Reload(PetDefinition def)
+    {
+        Def = def;
+        Rig = new SlimeRig(def, Rng.Int(0, int.MaxValue));
+        Brain.Interrupt(this);
+        Brain = new Brain(def);
+        Fx.Clear();
+        _landing = false;
+        if (Def.Clip("idle") is { } idle) Anim.Play(idle, true);
+        ResetAmbient();
+        if (_forcedSleep) { _forcedSleep = false; ForcedSleep = true; }
+    }
+
+    public void SetWorld(World world) => World = world;
+
+    /// <summary>進入預覽模式並播放某段動畫（移動類動畫會帶著慣性前進，但畫面上保持置中）。</summary>
+    public void PreviewClip(Clip clip, double speedMul = 1)
+    {
+        PreviewMode = true;
+        Grounded = true;
+        Anim.Play(clip, true);
+        bool moving = clip.Tracks.ContainsKey("drive") || clip.Name is "walk" or "dash";
+        Motor = moving ? new Motor(MotorKind.Walk, double.MaxValue, default, speedMul, true) : Motor.None;
+        if (clip.Name is "sleep" or "sleep_start") Asleep = true;
+    }
+
+    /// <summary>把寵物放在某個 x 的地板上。</summary>
+    public void PlaceOnFloor(double x)
+    {
+        var floor = World.NearestFloor(x);
+        x = Math.Clamp(x, floor.Left + HalfWidth, floor.Right - HalfWidth);
+        Pos = new Vec2(x, floor.Top);
+        if (Def.Movement.Mode == MoveMode.Float)
+        {
+            Pos = new Vec2(x, floor.Top - Def.Movement.FloatHeight.Min * Scale);
+            Grounded = false;
+        }
+        else
+        {
+            Grounded = true;
+            Ground = floor;
+        }
+        Vel = Vec2.Zero;
+    }
+
+    /// <summary>瞬間移動。</summary>
+    public void Warp(Vec2 p)
+    {
+        Pos = p;
+        Vel = Vec2.Zero;
+        if (Def.Movement.Mode == MoveMode.Float) { Grounded = false; Ground = null; return; }
+        var s = World.FindSupport(p.X, p.Y, 3);
+        if (s != null) { Grounded = true; Ground = s; Pos = new Vec2(p.X, s.Top); }
+        else { Grounded = false; Ground = null; }
+    }
+
+    /// <summary>由行為發起的跳躍。</summary>
+    public void Launch(Vec2 velocity)
+    {
+        Vel = velocity;
+        Grounded = false;
+        Ground = null;
+        JumpOwnedByBehavior = true;
+        _thrown = false;
+        Pos = new Vec2(Pos.X, Pos.Y - 0.5);
+    }
+
+    // ───────── 互動 ─────────
+
+    public void BeginDrag(Vec2 cursor)
+    {
+        if (Dragged) return;
+        Dragged = true;
+        Brain.Interrupt(this);
+        Asleep = false;
+        _landing = false;
+        _airInterrupt = false;
+        JumpOwnedByBehavior = false;
+        Grounded = false;
+        Ground = null;
+        Vel = Vec2.Zero;
+        _dragVel = Vec2.Zero;
+        _dragTarget = DragAnchor(cursor);
+        if (Def.Clip("drag") is { } c) Anim.Play(c, true);
+        Rig.AddJiggle(-0.25);
+    }
+
+    private Vec2 DragAnchor(Vec2 cursor) => new(cursor.X, cursor.Y + Def.Body.Height * 1.05 * Scale);
+
+    public void DragTo(Vec2 cursor)
+    {
+        if (Dragged) _dragTarget = DragAnchor(cursor);
+    }
+
+    public void EndDrag(Vec2 throwVelocity)
+    {
+        if (!Dragged) return;
+        Dragged = false;
+        double max = 1600 * Scale / 3;
+        double sp = throwVelocity.Length;
+        Vel = sp > max ? throwVelocity * (max / sp) : throwVelocity;
+        _thrown = true;
+        AwakeTime = 0;
+        if (Def.Movement.Mode == MoveMode.Float)
+        {
+            _thrown = false;
+            if (Def.Clip("happy") is { }) Brain.Run(this, new ReactBehavior("drop", "surprised"));
+            return;
+        }
+        Grounded = false;
+        _airInterrupt = true;
+        if (Def.Clip("fall") is { } f) Anim.Play(f, true);
+    }
+
+    public void Click()
+    {
+        if (Dragged || IsBusyInAir) return;
+        _clicks.Add(_time);
+        _clicks.RemoveAll(t => _time - t > 1.6);
+        if (ForcedSleep) { Rig.AddJiggle(0.2); return; }
+        if (Asleep)
+        {
+            Asleep = false;
+            AwakeTime = 0;
+            Brain.Run(this, new ReactBehavior("woken", "wake", "surprised"));
+        }
+        else if (_clicks.Count >= 4)
+        {
+            _clicks.Clear();
+            Brain.Run(this, new ReactBehavior("dizzy", "dizzy"));
+        }
+        else Brain.Run(this, new ReactBehavior("clicked", "happy"));
+    }
+
+    public void DoubleClick() => Click();
+
+    // ───────── 每幀更新 ─────────
+
+    public void Update(double dt)
+    {
+        if (dt <= 0) return;
+        dt = Math.Min(dt, 0.1);
+        _time += dt;
+        if (!Asleep) AwakeTime += dt;
+
+        if (PreviewMode)
+        {
+            if (Motor.Kind == MotorKind.Walk)
+                Pos = Pos with { X = Pos.X + Facing * Def.Movement.Speed * Scale * Motor.SpeedMul * Anim.Num("drive", 1) * dt };
+            Anim.Update(dt, OnClipEvent);
+            BuildPose();
+            Rig.Update(dt, Pose, WorldArt, Facing);
+            Fx.Update(dt);
+            UpdateAmbient(dt);
+            return;
+        }
+
+        UpdatePetting(dt);
+
+        if (Dragged) UpdateDrag(dt);
+        else
+        {
+            if (!_airInterrupt && !(IsBusyInAir && !JumpOwnedByBehavior)) Brain.Update(this, dt);
+            if (Def.Movement.Mode == MoveMode.Float) FloatPhysics(dt);
+            else GroundPhysics(dt);
+        }
+
+        // 空中動畫
+        if (!Dragged && IsBusyInAir && !_landing)
+        {
+            string name = _thrown ? "fall" : Vel.Y < 0 ? "jump_up" : "jump_fall";
+            if (Def.Clip(name) is { } c && Anim.Current != c && !(Anim.Current?.Name is "jump_prep" or "jump_charge" && !Anim.Finished))
+                Anim.Play(c);
+        }
+
+        Anim.Update(dt, OnClipEvent);
+
+        if (_landing && (Anim.Finished || Anim.Current?.Name != "land"))
+        {
+            _landing = false;
+            if (_airInterrupt)
+            {
+                _airInterrupt = false;
+                Brain.Interrupt(this);
+            }
+        }
+
+        BuildPose();
+        Rig.Update(dt, Pose, WorldArt, Facing);
+        Fx.Update(dt);
+        UpdateAmbient(dt);
+    }
+
+    private void UpdateDrag(double dt)
+    {
+        var prev = Pos;
+        var target = _dragTarget;
+        Pos = new Vec2(MathX.Lerp(Pos.X, target.X, Math.Min(1, dt * 30)), MathX.Lerp(Pos.Y, target.Y, Math.Min(1, dt * 30)));
+        var v = (Pos - prev) / dt;
+        var accel = (v - _dragVel) / dt;
+        _dragVel = v;
+        Rig.Sway.V += Math.Clamp(accel.X / Scale, -4000, 4000) * dt * 0.06;
+        Rig.Jiggle.V += Math.Clamp(-accel.Y / Scale, -4000, 4000) * dt * 0.0012;
+        if (Math.Abs(v.X) > 30) Facing = Math.Sign(v.X);
+        if (Def.Clip("drag") is { } c && Anim.Current != c) Anim.Play(c);
+    }
+
+    private void GroundPhysics(double dt)
+    {
+        var m = Def.Movement;
+        var b = World.Bounds;
+        if (Grounded)
+        {
+            double vx = 0;
+            if (Motor.Kind == MotorKind.Walk)
+            {
+                double speed = m.Speed * Scale * Motor.SpeedMul;
+                if (m.Mode == MoveMode.Hop) vx = Facing * speed * Anim.Num("drive", 1);
+                else { Vel = Vel with { X = MathX.Approach(Vel.X, Facing * speed, m.Accel * Scale * dt) }; vx = Vel.X; }
+            }
+            else if (m.Mode == MoveMode.Slide)
+            {
+                Vel = Vel with { X = MathX.Approach(Vel.X, 0, m.Accel * Scale * 1.5 * dt) };
+                vx = Vel.X;
+            }
+            if (m.Mode == MoveMode.Slide)
+            {
+                double ax = (Vel.X - _prevVelX) / dt;
+                _prevVelX = Vel.X;
+                Rig.Sway.V += Math.Clamp(-ax / Scale, -3000, 3000) * dt * 0.05;
+            }
+            if (vx != 0) MoveHorizontal(vx * dt);
+
+            var sup = World.FindSupport(Pos.X, Pos.Y, 3);
+            if (sup == null)
+            {
+                Grounded = false;
+                Ground = null;
+                Vel = new Vec2(vx * 0.8, 0);
+                if (!JumpOwnedByBehavior)
+                {
+                    _airInterrupt = true;
+                    Brain.Interrupt(this);
+                }
+            }
+            else
+            {
+                Ground = sup;
+                Pos = Pos with { Y = sup.Top };
+            }
+            return;
+        }
+
+        // 空中
+        Vel = Vel with { Y = Vel.Y + m.Gravity * Scale * dt };
+        double nx = Pos.X + Vel.X * dt, ny = Pos.Y + Vel.Y * dt;
+        if (nx - HalfWidth < b.Left) { nx = b.Left + HalfWidth; Vel = Vel with { X = Math.Abs(Vel.X) * m.Bounciness }; Rig.AddSway(-0.4); }
+        if (nx + HalfWidth > b.Right) { nx = b.Right - HalfWidth; Vel = Vel with { X = -Math.Abs(Vel.X) * m.Bounciness }; Rig.AddSway(0.4); }
+        if (ny - BodyHeight < b.Top) { ny = b.Top + BodyHeight; Vel = Vel with { Y = Math.Max(0, Vel.Y) }; }
+        if (Vel.Y > 0 && World.FindLanding(nx, Pos.Y, ny) is { } land)
+        {
+            Pos = new Vec2(nx, land.Top);
+            Land(land);
+            return;
+        }
+        Pos = new Vec2(nx, ny);
+        if (!MathX.IsFinite(Pos.X) || !MathX.IsFinite(Pos.Y) || Pos.Y > b.Bottom + 400 * Scale) Rescue();
+    }
+
+    private void FloatPhysics(double dt)
+    {
+        var m = Def.Movement;
+        var b = World.Bounds;
+        Grounded = false;
+        Ground = null;
+        if (Motor.Kind == MotorKind.FloatTo)
+        {
+            var d = Motor.Target - Pos;
+            double dist = d.Length;
+            double speed = m.Speed * Scale * Motor.SpeedMul;
+            var want = dist > 0.01 ? d * (Math.Min(speed, dist * 2.5) / dist) : Vec2.Zero;
+            Vel = new Vec2(MathX.Approach(Vel.X, want.X, m.Accel * Scale * dt), MathX.Approach(Vel.Y, want.Y, m.Accel * Scale * dt));
+        }
+        else Vel = Vel * Math.Exp(-2.5 * dt);
+        double ax = (Vel.X - _prevVelX) / dt;
+        _prevVelX = Vel.X;
+        Rig.Sway.V += Math.Clamp(-ax / Scale, -3000, 3000) * dt * 0.04;
+        double nx = Math.Clamp(Pos.X + Vel.X * dt, b.Left + HalfWidth, b.Right - HalfWidth);
+        var floor = World.NearestFloor(nx);
+        double ny = Math.Clamp(Pos.Y + Vel.Y * dt, b.Top + BodyHeight * 1.3, floor.Top - 2 * Scale);
+        Pos = new Vec2(nx, ny);
+        if (!MathX.IsFinite(Pos.X) || !MathX.IsFinite(Pos.Y)) Rescue();
+    }
+
+    private void MoveHorizontal(double dx)
+    {
+        var b = World.Bounds;
+        double nx = Pos.X + dx;
+        if (nx - HalfWidth < b.Left) { nx = b.Left + HalfWidth; LastMove = MoveResult.Wall; }
+        if (nx + HalfWidth > b.Right) { nx = b.Right - HalfWidth; LastMove = MoveResult.Wall; }
+
+        double hw = HalfWidth * 0.8;
+        var oldRect = new RectD(Pos.X - hw, Pos.Y - BodyHeight * 0.9, Pos.X + hw, Pos.Y - 1);
+        var newRect = new RectD(nx - hw, Pos.Y - BodyHeight * 0.9, nx + hw, Pos.Y - 1);
+        foreach (var o in World.Obstacles)
+        {
+            if (newRect.Intersects(o) && !oldRect.Intersects(o))
+            {
+                LastMove = MoveResult.Blocked;
+                BlockedBy = o;
+                return;
+            }
+        }
+        if (Motor.Kind == MotorKind.Walk && !Motor.AllowDrop && World.FindSupport(nx, Pos.Y, 3) == null)
+        {
+            LastMove = MoveResult.Edge;
+            return;
+        }
+        Pos = Pos with { X = nx };
+    }
+
+    private void Land(Platform p)
+    {
+        double impact = Vel.Y / Scale;
+        Grounded = true;
+        Ground = p;
+        Vel = new Vec2(Def.Movement.Mode == MoveMode.Slide ? Vel.X * 0.4 : 0, 0);
+        _thrown = false;
+        Rig.AddJiggle(Math.Clamp(impact / 900, 0.05, 0.5) * Math.Sqrt(Def.Movement.Weight));
+        if (Def.Clip("land") is { } c)
+        {
+            Anim.Play(c, true);
+            _landing = true;
+        }
+        else if (_airInterrupt)
+        {
+            _airInterrupt = false;
+            Brain.Interrupt(this);
+        }
+    }
+
+    private void Rescue()
+    {
+        PlaceOnFloor(Math.Clamp(Pos.X, World.Bounds.Left + 100, World.Bounds.Right - 100));
+        _airInterrupt = false;
+        _landing = false;
+        _thrown = false;
+        Brain.Interrupt(this);
+    }
+
+    private void UpdatePetting(double dt)
+    {
+        var w = World;
+        _petAccum = Math.Max(0, _petAccum - dt * 25 * Scale);
+        if (w.CursorKnown && !w.MouseButtonDown && !Dragged)
+        {
+            var r = BodyRect.Inflate(4 * Scale, 2 * Scale);
+            if (r.Contains(w.Cursor.X, w.Cursor.Y) && r.Contains(_lastCursor.X, _lastCursor.Y))
+                _petAccum += Math.Abs(w.Cursor.X - _lastCursor.X) + Math.Abs(w.Cursor.Y - _lastCursor.Y) * 0.5;
+            _lastCursor = w.Cursor;
+        }
+        bool was = BeingPetted;
+        if (_petAccum > 22 * Scale) _petHold = 0.6;
+        _petHold -= dt;
+        BeingPetted = _petHold > 0;
+        if (BeingPetted && !was && !Asleep && !ForcedSleep && !IsBusyInAir && Brain.CurrentName != "petted")
+            Brain.Run(this, new PettedBehavior());
+    }
+
+    /// <summary>滑鼠在附近時轉身看它（給待機行為呼叫）。</summary>
+    public void FaceCursorIfNear()
+    {
+        var w = World;
+        if (!w.CursorKnown || Asleep) return;
+        double dx = w.Cursor.X - Pos.X;
+        if (Math.Abs(dx) > HalfWidth * 1.5 && Math.Abs(dx) < 160 * Scale && Math.Abs(w.Cursor.Y - Pos.Y) < 160 * Scale)
+            Facing = Math.Sign(dx);
+    }
+
+    public Vec2 PickFloatPoint(double distance)
+    {
+        var b = World.Bounds;
+        double x = Math.Clamp(Pos.X + Rng.Sign() * distance, b.Left + HalfWidth * 2, b.Right - HalfWidth * 2);
+        var below = World.PlatformBelow(x, Pos.Y - 200 * Scale) ?? World.NearestFloor(x);
+        if (Rng.Chance(0.5)) below = World.NearestFloor(x);
+        double y = below.Top - Rng.Range(Def.Movement.FloatHeight) * Scale;
+        return new Vec2(x, Math.Max(b.Top + BodyHeight * 1.5, y));
+    }
+
+    // ───────── 姿勢與繪製 ─────────
+
+    private void BuildPose()
+    {
+        var a = Anim;
+        var p = Pose;
+        p.SquashX = a.Num("squashX", 1);
+        p.SquashY = a.Num("squashY", 1);
+        p.Lean = a.Num("lean", 0) * Facing;
+        p.Hop = a.Num("hop", 0);
+        p.ShiftX = a.Num("shiftX", 0) * Facing;
+        p.Wobble = a.Num("wobble", 0);
+        p.WobbleSpeed = a.Num("wobbleSpeed", 1.5);
+        p.Alpha = a.Num("alpha", 1);
+        p.Dissolve = a.Num("dissolve", 1);
+        p.FaceY = a.Num("faceY", 0);
+        p.LookX = Math.Round(a.Num("lookX", 0)) * Facing;
+        p.LookY = Math.Round(a.Num("lookY", 0));
+        if (!a.Has("lookX") && !a.Has("lookY") && !Asleep && World.CursorKnown && !Dragged)
+        {
+            double dx = World.Cursor.X - Pos.X, dy = World.Cursor.Y - (Pos.Y - BodyHeight * 0.5);
+            if (Math.Abs(dx) < 120 * Scale && Math.Abs(dy) < 120 * Scale)
+            {
+                p.LookX = Math.Abs(dx) > HalfWidth * 0.6 ? Math.Sign(dx) : 0;
+                p.LookY = dy < -BodyHeight ? -1 : dy > BodyHeight * 0.4 ? 1 : 0;
+            }
+        }
+        p.Eyes = a.Str("eyes") ?? Def.Face.DefaultEyes;
+        p.Mouth = a.Str("mouth") ?? Def.Face.DefaultMouth;
+        p.Blush = a.Str("blush") is { } bl ? bl == "on" : Def.Face.BlushAlways || (BeingPetted && Asleep);
+        p.AccVariants.Clear();
+        foreach (var acc in Def.Accessories)
+            if (a.Str("acc." + acc.Id) is { } v) p.AccVariants[acc.Id] = v;
+
+        if (Grounded || Dragged) p.GroundGap = Dragged ? 99 : 0;
+        else
+        {
+            var below = World.PlatformBelow(Pos.X, Pos.Y);
+            p.GroundGap = below == null ? 99 : (below.Top - Pos.Y) / Scale;
+        }
+        p.ShowShadow = !Dragged;
+    }
+
+    public void Render(PixelCanvas canvas)
+    {
+        canvas.Clear();
+        Rig.Render(canvas, Pose, Fx, WorldArt);
+    }
+
+    private void OnClipEvent(ClipEvent e)
+    {
+        if (e.Jiggle != 0) Rig.AddJiggle(e.Jiggle);
+        if (e.Sway != 0) Rig.AddSway(e.Sway * Facing);
+        if (e.Fx != null) SpawnFx(e.Fx);
+    }
+
+    public void SpawnFx(string name)
+    {
+        if (!Def.Effects.TryGetValue(name, out var fx)) return;
+        var g = Rig.Geometry(Pose);
+        var anchor = Rig.AnchorPoint(fx.Anchor, g, Pose);
+        Fx.Spawn(fx, anchor, Facing, WorldArt);
+    }
+
+    private void ResetAmbient()
+    {
+        for (int i = 0; i < Def.Ambient.Count && i < _ambientTimers.Length; i++)
+            _ambientTimers[i] = Rng.Range(Def.Ambient[i].Every);
+    }
+
+    private void UpdateAmbient(double dt)
+    {
+        for (int i = 0; i < Def.Ambient.Count && i < _ambientTimers.Length; i++)
+        {
+            var a = Def.Ambient[i];
+            _ambientTimers[i] -= dt;
+            if (_ambientTimers[i] > 0) continue;
+            _ambientTimers[i] = Rng.Range(a.Every);
+            if (Asleep && !a.WhileSleeping) continue;
+            if (a.Clips.Count > 0 && (Anim.Current == null || !a.Clips.Contains(Anim.Current.Name))) continue;
+            SpawnFx(a.Fx);
+        }
+    }
+
+    public override string ToString() => $"{Def.Id}#{Id} {Pos} {(Grounded ? "ground" : "air")} {Brain.CurrentName} {Anim.Current?.Name}";
+}

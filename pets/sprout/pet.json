@@ -1,0 +1,58 @@
+{
+  "$schema": "../pet.schema.json",
+  "extends": "_slime",
+  "name": "芽芽",
+  "description": "頭上長了嫩芽的草史萊姆。動作慢條斯理，喜歡曬太陽，開心時會開出小花。",
+  "palette": {
+    "K": "#1c3b22", "k": "#2f6b37",
+    "1": "#2c6638", "2": "#3e9744", "3": "#6cc35a", "4": "#afe880", "5": "#f4ffdc",
+    "G": "#245e27", "L": "#5bb84a", "l": "#a9e77b",
+    "F": "#ff8fbf", "f": "#ffd2e6", "C": "#ffd84d"
+  },
+  "stamps": {
+    "sprout_c": { "rows": ["...GG.....GG...", "...GlG...GlG...", "...GLlG.GlLG...", "....GLLGLLG....", ".....GGGGG.....", ".......G......."], "pivot": [7, 5] },
+    "sprout_l": { "rows": [".GG.....GG.....", ".GlG...GlG.....", "..GLlG.GlLG....", "...GLLGLLG.....", ".....GGGGG.....", ".......G......."], "pivot": [7, 5] },
+    "sprout_r": { "rows": [".....GG.....GG.", ".....GlG...GlG.", "....GLlG.GlLG..", ".....GLLGLLG...", ".....GGGGG.....", ".......G......."], "pivot": [7, 5] },
+    "sprout_bloom": { "rows": ["......fFf......", "......FCF......", "...GG..F..GG...", "...GlG.G.GlG...", "...GLlGGGlLG...", "....GLLGLLG....", ".....GGGGG.....", ".......G......."], "pivot": [7, 7] },
+    "leaf_fx": { "rows": ["lL", "LG"] },
+    "petal_fx": { "rows": ["fF"] }
+  },
+  "body": { "width": 25, "height": 19, "jiggle": { "freq": 4.2, "damping": 0.17 } },
+  "accessories": [
+    {
+      "id": "sprout", "anchor": "top", "offset": [0, 1],
+      "stamps": { "center": "sprout_c", "left": "sprout_l", "right": "sprout_r", "bloom": "sprout_bloom" },
+      "spring": { "stiffness": 130, "damping": 7, "max": 3, "tilt": 0.5 }
+    }
+  ],
+  "effects": {
+    "leaf": { "frames": ["leaf_fx"], "life": 1.6, "anchor": "top", "offset": [-3, 2], "vel": [-6, 4], "gravity": 14, "sway": [4, 0.9], "world": true },
+    "petals": { "frames": ["petal_fx"], "life": 1.2, "anchor": "top", "offset": [0, 8], "spread": [6, 2], "vel": [0, 6], "velSpread": [8, 3], "gravity": 10, "sway": [2, 1.3], "count": 3 }
+  },
+  "ambient": [ { "fx": "leaf", "every": [8, 16], "clips": ["walk", "idle"], "whileSleeping": false } ],
+  "movement": { "speed": 30, "maxRise": 50, "superRise": 95 },
+  "animations": {
+    "walk": { "rate": 0.85 },
+    "sunbathe": {
+      "length": 3.2,
+      "tracks": {
+        "squashY": [[0, 1], [0.6, 1.08, "sine"], [2.6, 1.08], [3.2, 1, "sine"]],
+        "squashX": [[0, 1], [0.6, 0.95, "sine"], [2.6, 0.95], [3.2, 1, "sine"]],
+        "lookY": [[0, 0], [0.5, -1, "step"], [2.7, 0, "step"]],
+        "faceY": [[0, 0], [0.6, 0.04, "sine"], [2.6, 0.04], [3.2, 0, "sine"]],
+        "eyes": [[0, "open"], [0.5, "happy"], [2.8, "open"]],
+        "mouth": [[0, "smile"], [0.5, "cat"], [2.8, "smile"]],
+        "blush": [[0, "off"], [0.6, "on"], [2.8, "off"]],
+        "acc.sprout": [[0, "auto"], [0.7, "bloom"], [2.6, "auto"]]
+      },
+      "events": [{ "t": 0.8, "fx": "sparkle" }, { "t": 1.6, "fx": "petals" }, { "t": 2.2, "fx": "sparkle" }]
+    },
+    "happy": { "events": [{ "t": 0.2, "fx": "petals" }, { "t": 0.57, "jiggle": 0.15 }] }
+  },
+  "brain": {
+    "idle": { "weight": 6, "duration": [3, 7], "variants": { "idle_look": 2, "sunbathe": 3, "shake": 1 } },
+    "wander": { "weight": 4, "distance": [25, 110] },
+    "climb": { "weight": 1.5 },
+    "followCursor": { "weight": 1 }
+  }
+}
