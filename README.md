@@ -1,0 +1,128 @@
+# DesktopPet 桌面寵物
+
+在 Windows 桌面上養一群像素史萊姆。牠們會在整個桌面上跑跳，**把桌面圖示當成平台**（跳上去、站在上面、被擋住），可以被抓起來丟、被摸摸、被戳到頭暈；專心工作時一鍵隱藏或讓牠們睡覺。
+
+![全部的史萊姆](docs/images/lineup.gif)
+
+| 名字 | id | 特色 |
+|---|---|---|
+| 啵啵 | `bobo` | 經典蘇打果凍，身體裡冒氣泡，好奇心旺盛 |
+| 芽芽 | `sprout` | 頭上長嫩芽，葉子會隨動作甩動 |
+| 熔熔 | `magma` | 又重又懶的岩漿史萊姆，裂縫一明一暗發光，會冒火星 |
+| 冰冰 | `frost` | 冰晶史萊姆，在地上溜冰滑行 |
+| 霹霹 | `spark` | 帶電、跳得又高又快，會衝刺 |
+| 麻糬 | `mochi` | 軟 Q 的大麻糬，動作慢、愛睡、晃很久 |
+| 飄飄 | `wisp` | 幽靈史萊姆，在空中飄，裙擺會波動 |
+| 星星 | `cosmo` | 身體裡裝著星空，會瞬間移動 |
+
+> 這一族史萊姆是本專案原創的造型，不是任何遊戲角色的複製品。
+
+## 功能（M1）
+
+- **整個桌面都是活動範圍**：工作列上緣是地板；桌面圖示是可以站上去的平台，也會擋路。被視窗蓋住的圖示不算數。支援多螢幕、不同 DPI。
+- **互動**：左鍵點一下會開心、連點會頭暈；拖曳可以抓起來，放開時可以「丟」出去；滑鼠在身上來回移動 = 摸摸（冒愛心）；牠們的眼睛會跟著滑鼠轉。
+- **不打擾**
+  - `Ctrl+Alt+H` 隱藏/顯示全部（隱藏時完全停止運算，不耗 CPU）
+  - `Ctrl+Alt+F` 專注模式：寵物原地睡覺、變半透明、滑鼠直接穿透
+  - `Ctrl+Alt+J` 把寵物叫到滑鼠旁邊
+  - 全螢幕程式（遊戲、簡報、影片）執行時自動隱藏
+  - 全部睡著時自動降到 20 FPS
+- **大小**：小 / 中 / 大 / 特大，可以全部一起調或個別調（右鍵選單）。
+- **熱重載**：存檔 `pet.json` 後，桌面上的寵物馬上換成新的樣子和動作。
+- **petkit 工具**：不用開 Windows 也能把寵物動畫輸出成 PNG/GIF、在模擬桌面上跑 AI，方便人和 AI 一起製作新寵物。
+
+## 執行
+
+需求：Windows 10 1809 以上（或 Windows 11）、[.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)（或 .NET 10 SDK）。
+
+```bash
+git clone https://github.com/armyant0920/DesktopPet.git
+```
+
+```bash
+cd DesktopPet
+```
+
+```bash
+dotnet run --project src/DesktopPet.App -f net8.0-windows
+```
+
+或是用 Visual Studio 2022 開 `DesktopPet.sln`，把 `DesktopPet.App` 設為啟動專案。
+
+要產生可以直接執行的資料夾（裝了 .NET 8 Desktop Runtime 的電腦都能跑）：
+
+```bash
+dotnet publish src/DesktopPet.App -f net8.0-windows -c Release -o publish
+```
+
+### .NET 8 / .NET 10
+
+所有專案一律支援 .NET 8。用 .NET 10 SDK 建置時會**同時**產出 `net8.0` 與 `net10.0` 兩個版本；只裝 .NET 8 SDK 的電腦也能正常建置（只產出 `net8.0`）。程式碼固定使用 C# 12，兩邊行為一致。
+
+### 操作
+
+| 動作 | 效果 |
+|---|---|
+| 左鍵點寵物 | 開心；1.6 秒內點 4 下會頭暈；睡著時會叫醒 |
+| 拖曳寵物 | 抓起來（會晃）；放開時依滑鼠速度丟出去 |
+| 滑鼠在寵物身上來回移動 | 摸摸 |
+| 右鍵點寵物 | 換種類、調大小、去睡覺、移除… |
+| 系統匣圖示 | 新增寵物、設定、開發者工具；左鍵雙擊 = 隱藏/顯示 |
+
+設定存在 `%APPDATA%\DesktopPet\settings.json`（快捷鍵、FPS 上限、專注模式透明度…都可以改）；記錄檔在 `%LOCALAPPDATA%\DesktopPet\desktoppet.log`。
+
+## 製作新的寵物
+
+寵物是純文字的 JSON（`pets/<id>/pet.json`），用 `extends` 繼承範本後只要寫不一樣的部分：
+
+```bash
+./petkit.sh new jelly --from bobo --name 果凍
+```
+
+```bash
+./petkit.sh validate jelly
+```
+
+```bash
+./petkit.sh render jelly
+```
+
+Windows 上用 `petkit` 代替 `./petkit.sh`。`render` 會在 `preview/jelly/` 輸出每段動畫的 GIF 和逐格 PNG，`sheet` 輸出一張總覽圖，`sim` 讓寵物在模擬桌面上跑真正的 AI 並錄成 GIF。
+
+![動畫總覽](docs/images/bobo/sheet.png)
+
+- 格式說明：[docs/PET_FORMAT.md](docs/PET_FORMAT.md)
+- 給 AI 協作者的工作流程：[AGENTS.md](AGENTS.md)
+- JSON Schema：[pets/pet.schema.json](pets/pet.schema.json)（VS Code 會自動提示欄位）
+
+自己做的寵物可以放在 `%APPDATA%\DesktopPet\pets\`（同 id 會覆蓋內建的），或在 `settings.json` 的 `extraPetFolders` 加上任何資料夾。
+
+## 專案結構
+
+```
+pets/                     寵物定義（JSON）＋ schema
+src/DesktopPet.Core/      跨平台核心：像素繪製、動畫、物理、行為 AI、定義檔載入（不依賴 UI）
+src/DesktopPet.App/       Windows 程式：分層視窗、系統匣、快捷鍵、讀取桌面圖示
+src/DesktopPet.Tools/     petkit 命令列工具（驗證、輸出 PNG/GIF、模擬）
+tests/                    單元測試（含「所有內建寵物都能載入、模擬 2 分鐘不出錯」）
+docs/                     文件與圖片
+```
+
+技術重點：
+
+- 每隻寵物是一個 Win32 **逐像素透明分層視窗**（`UpdateLayeredWindow`），透明的地方滑鼠直接穿透到桌面；畫面沒變時只移動視窗、不重送像素。
+- 影格節拍跟著螢幕合成（`DwmFlush`），比一般 Timer 平順。
+- 桌面圖示位置透過 Shell 的 COM 介面（`IFolderView`）向 Explorer 查詢，在背景執行緒每 1.2 秒更新一次。
+- 史萊姆的身體是**程式生成的像素圖**（超橢圓 + 四階光影 + 受光外框），所以壓扁、拉長、傾斜、果凍彈跳都是真的變形，不是預先畫好的幾張圖；臉、配件、特效則是手繪的小像素圖（stamp）。
+
+## 路線圖
+
+- **M1（目前）**：桌面寵物本體、8 種史萊姆、互動、專注模式、petkit、熱重載。
+- **M2**：視覺化編輯器（即時預覽、調色盤、關鍵影格曲線）、更多寵物種類（非史萊姆的骨架）、站在視窗標題列上。
+- **M3**：寵物的「功能」——整理桌面（把檔案依類型歸位）、快速搜尋檔案、提醒/番茄鐘等，以外掛形式加入。
+
+## 已知限制
+
+- 只支援 Windows（核心與 petkit 是跨平台的）。
+- 寵物從一個螢幕移到不同 DPI 的螢幕時，大小以主螢幕為準。
+- 桌面圖示框線若對不準（極少數縮放設定），可在系統匣 →「開發者」→「顯示除錯圖層」確認，並在 `settings.json` 的 `iconCalibration` 微調。

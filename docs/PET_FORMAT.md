@@ -1,0 +1,321 @@
+# 寵物定義格式（pet.json）
+
+每隻寵物是一個資料夾：`pets/<id>/pet.json`。資料夾名稱就是 id（只用小寫英數與底線）。
+JSON 可以寫註解（`//`）和結尾逗號。加上 `"$schema": "../pet.schema.json"`，VS Code 等編輯器就會提示欄位與說明。
+
+改完一定要跑：
+
+```bash
+./petkit.sh validate <id>
+```
+
+錯誤訊息會附上 JSON 路徑（例如 `animations.walk.tracks.squashY[2][1]`），照著改就好。
+
+---
+
+## 1. 基本觀念
+
+### 美術像素與座標
+
+- 所有尺寸都是**美術像素**（art pixel）。顯示時整數倍放大（依使用者選的大小與螢幕 DPI，通常 3～6 倍）。
+- 畫布（`canvas`）預設 48×48。`originX/originY` 是**腳底中心**在畫布上的位置；寵物在桌面上的位置就是腳底。
+- Y 軸往下為正。動畫裡的 `hop`（離地高度）往上為正。
+- **動畫一律以「面向右邊」撰寫**。寵物面向左邊時，系統會自動鏡射畫面以及 `lean`、`shiftX`、`lookX`。
+
+### 繼承（extends）
+
+```jsonc
+{ "extends": "_slime", "name": "果凍", "palette": { "3": "#ff9ad5" } }
+```
+
+- 子定義會和父定義**深層合併**：物件逐欄位合併，子定義寫的欄位覆蓋父定義。
+- **陣列整個取代**（不合併）。
+- 值寫 `null` = 刪除父定義的那個欄位。
+- 物件裡寫 `"$replace": true` = 不合併，整個換掉（例如完全重寫某段動畫：`"walk": { "$replace": true, "length": 1, ... }`）。
+- `"abstract": true` 的定義是範本，不會出現在選單上（例如 `_slime`）。
+- 載入順序：內建 `pets/` → `%APPDATA%\DesktopPet\pets` → `settings.json` 的 `extraPetFolders`。後面的同 id 會覆蓋前面的。
+
+### 畫面是怎麼組成的（由後到前）
+
+1. 影子
+2. `layer: back` 的配件與特效
+3. **身體**（程式生成：形狀 → 四階光影 → 外框 → 受光外框 → 邊緣光）
+4. 身體裡的東西（`inner`）、花紋（`patterns`）、高光（`body.highlight`）
+5. 臉：眼睛、嘴巴、腮紅
+6. `layer: front` 的配件與特效
+
+身體會依動畫壓扁、拉長、傾斜、果凍晃動；花紋、臉、配件都會跟著身體表面移動。
+
+---
+
+## 2. palette（調色盤）
+
+```json
+"palette": { "K": "#1b2447", "1": "#2c3f9c", "P": "#ff7fa8b0" }
+```
+
+- 一個字元對應一個顏色（`#rrggbb` 或含透明度的 `#rrggbbaa`）。`.` 和空白固定代表透明，不能定義。
+- 範本 `_slime` 的慣例：
+
+| 字元 | 用途 |
+|---|---|
+| `K` / `k` | 外框 / 受光面的外框 |
+| `1` `2` `3` `4` | 身體由暗到亮四階 |
+| `5` | 高光 |
+| `W` `E` | 眼白反光、眼睛 |
+| `M` `T` | 嘴巴內部、舌頭 |
+| `P` | 腮紅（半透明） |
+
+換顏色通常只要改 `K k 1 2 3 4 5` 七個字元。
+
+### paletteCycle（調色盤循環）
+
+復古遊戲常用的發光技巧：讓某個字元的顏色隨時間輪替。
+
+```json
+"paletteCycle": { "G": { "colors": ["#ff7a1a", "#ffb44a", "#ffe08a", "#ffb44a"], "period": 1.6, "smooth": true } }
+```
+
+---
+
+## 3. stamps（像素圖）
+
+手繪的小圖：一個字串是一列，一個字元是一格像素。
+
+```json
+"stamps": {
+  "eye_open": { "rows": ["WE", "EE", "EE", "EE"], "pivot": [1, 2] },
+  "dot": ["E"]
+}
+```
+
+- `pivot`：錨點（預設是中心）。畫的時候錨點對齊目標位置，鏡射時以錨點為軸。
+- 臉部元件的錨點慣例：眼睛 = 眼睛中心；嘴巴 = 上緣中心。
+
+---
+
+## 4. body（身體）
+
+```json
+"body": {
+  "width": 26, "height": 20,
+  "center": 0.4, "topPower": 2.1, "bottomPower": 2.8, "sag": 0.3, "peak": 0,
+  "ramp": "1234", "outline": "K", "outlineLit": "k", "thresholds": [-0.1, 0.28, 0.62],
+  "rimLight": true, "shadow": true,
+  "highlight": { "stamp": "shine", "x": -0.45, "y": 0.74 },
+  "jiggle": { "freq": 5, "damping": 0.18 },
+  "sway": { "freq": 3, "damping": 0.25 },
+  "skirt": { "amplitude": 1.2, "waves": 3, "speed": 1 }
+}
+```
+
+| 欄位 | 說明 |
+|---|---|
+| `width` `height` | 身體大小（美術像素） |
+| `center` | 最寬處在哪個高度（0 底 ～ 1 頂）。小 = 下盤大 |
+| `topPower` / `bottomPower` | 上/下半部的方圓（2 = 橢圓；越大越方、越像麻糬） |
+| `sag` | 下垂量：越大底部越平越寬 |
+| `peak` | 頭頂尖角（0 = 圓頂；0.6～1 = 水滴型） |
+| `ramp` | 四個調色盤字元，由暗到亮 |
+| `thresholds` | 四階光影的分界，往左移 = 亮部變多 |
+| `outlineLit` | 受光那一側的外框顏色（像素畫的 sel-out 技巧） |
+| `rimLight` | 背光側邊緣補一道亮線 |
+| `shadow` | `true`/`false` 或影子顏色 |
+| `highlight` | 高光的 stamp 與位置（x：-1～1 半寬；y：0～1 身高） |
+| `jiggle` | 上下果凍彈簧：`freq` 頻率（Hz）、`damping` 阻尼（小 = 晃很久） |
+| `sway` | 左右慣性彈簧（急停、被拖著跑時會甩） |
+| `skirt` | 底部波浪裙擺（幽靈型） |
+| `alpha` | 整體透明度 |
+
+---
+
+## 5. face（臉）
+
+```json
+"face": {
+  "y": 0.45, "eyeSpacing": 8, "mouthY": 4, "shift": 3,
+  "defaultEyes": "open", "defaultMouth": "smile",
+  "eyes": { "open": "eye_open", "closed": "eye_closed", "wink": ["eye_open", "eye_happy"] },
+  "mouths": { "smile": "mouth_smile", "open": "mouth_open" },
+  "blush": { "stamp": "blush", "dx": 3, "dy": 2, "always": false },
+  "autoBlink": { "interval": [2.5, 6], "double": 0.2 }
+}
+```
+
+- `y`：眼睛高度（身高比例）；`eyeSpacing`：兩眼距離；`mouthY`：嘴在眼睛下方幾格；`shift`：臉往面向方向偏幾格（產生立體感）。
+- `eyes`：表情名稱 → stamp，或 `[左眼, 右眼]`。**必須有 `closed`**（自動眨眼用）。
+- 範本已有的表情：`open half closed happy sleep wide focus squint dizzy`；嘴型：`smile open big o flat wavy cat yawn tongue`。
+- 眼睛會自動看向滑鼠（動畫有寫 `lookX`/`lookY` 時以動畫為準）。
+
+---
+
+## 6. 裝飾
+
+### patterns（花紋）
+
+貼在身體表面、會跟著變形的小圖（熔熔的裂縫）：
+
+```json
+"patterns": [{ "stamp": "crack_a", "x": 0.42, "y": 0.84 }]
+```
+
+### inner（身體裡的東西）
+
+```json
+"inner": { "stamps": ["bubble_s", "bubble_m"], "count": 3, "motion": "rise", "speed": 5, "frameTime": 0.25 }
+```
+
+`motion`：`rise`（由下往上冒，泡泡）或 `twinkle`（原地閃爍，星星）。
+
+### accessories（配件）
+
+```json
+"accessories": [{
+  "id": "leaf", "anchor": "top", "offset": [0, 1], "layer": "front",
+  "stamps": { "center": "leaf_c", "left": "leaf_l", "right": "leaf_r" },
+  "spring": { "stiffness": 160, "damping": 10, "max": 3, "tilt": 0.6 }
+}]
+```
+
+- `anchor`：`top`（頭頂）、`face`、`center`、`bottom`。
+- `spring`：配件用彈簧延遲跟上身體（跳起來時葉子會慢半拍）；偏移超過 `tilt` 時自動換成 `left` / `right` 變體。
+- `orbit`：`{ "rx": 14, "ry": 4, "speed": 0.3 }` 繞著身體轉，轉到後面時自動畫在身體後方。
+- 動畫裡可以用 `acc.<id>` 通道指定變體（`center`、`left`、`right`、`hidden`、`auto` 或自訂名稱）。
+
+---
+
+## 7. effects（特效粒子）與 ambient
+
+```json
+"effects": {
+  "heart": { "frames": ["heart"], "life": 1.2, "anchor": "top", "offset": [0, -2], "vel": [0, -14], "sway": [3, 1.5] },
+  "dust": { "frames": ["dust_1", "dust_2", "dust_3"], "life": 0.4, "anchor": "feet", "offset": [8, 0], "mirror": true, "world": true }
+},
+"ambient": [{ "fx": "bubble_pop", "every": [3, 8], "clips": ["idle"], "whileSleeping": false }]
+```
+
+| 欄位 | 說明 |
+|---|---|
+| `frames` / `frameTime` | 逐格圖；`frameTime` 0 = 平均分配在生命週期 |
+| `life` | 存活秒數（可用 `[最小, 最大]`） |
+| `anchor` | `top` `face` `center` `feet` |
+| `offset` `spread` | 出生位置與隨機範圍（美術像素） |
+| `vel` `velSpread` `gravity` | 速度（像素/秒，y 負 = 往上）與重力 |
+| `sway` | `[幅度, 頻率]` 左右飄 |
+| `count` | 一次生幾個 |
+| `world` | `true` = 留在原地不跟著寵物（腳印、殘影） |
+| `mirror` | 左右各生一個（落地灰塵） |
+| `layer` | `back` = 畫在身體後面 |
+| `blinkOut` | 快消失時閃爍（預設 true） |
+
+`ambient` 會每隔 `every` 秒自動產生特效；`clips` 限定在哪些動畫播放時才產生。
+
+---
+
+## 8. movement（移動）
+
+```json
+"movement": { "mode": "hop", "speed": 40, "gravity": 620, "maxRise": 60, "superRise": 110, "maxJumpDistance": 90 }
+```
+
+| 欄位 | 說明 |
+|---|---|
+| `mode` | `hop` 一跳一跳走（速度由 walk 動畫的 `drive` 決定）、`slide` 滑行（有加減速）、`float` 漂浮 |
+| `speed` `accel` | 速度（美術像素/秒）、加速度 |
+| `gravity` | 重力 |
+| `maxRise` | 一般跳躍最高能跳多高；`superRise` 蓄力大跳（0 = 不會） |
+| `maxJumpDistance` | 最遠跳多遠 |
+| `jumpClearance` | 跳躍弧線比較高的那端再高出多少 |
+| `floatHeight` | 漂浮型離地高度範圍 |
+| `bounciness` | 被丟出去撞牆時的反彈 |
+| `weight` | 越重落地晃得越大 |
+
+---
+
+## 9. animations（動畫）
+
+```json
+"walk": {
+  "length": 0.7, "loop": true, "fps": 0, "rate": 1,
+  "tracks": {
+    "squashY": [[0, 1], [0.1, 0.78, "out"], [0.25, 1.12, "out"], [0.55, 1, "sine"]],
+    "hop":     [[0.1, 0], [0.3, 6, "out"], [0.5, 0, "in"]],
+    "drive":   [[0, 0], [0.12, 1.4, "out"], [0.5, 0.2], [0.6, 0]],
+    "eyes":    [[0, "open"], [0.5, "happy"]]
+  },
+  "events": [{ "t": 0.5, "fx": "dust", "jiggle": 0.25 }],
+  "next": "idle"
+}
+```
+
+- `length`（秒）、`loop`、`next`（非循環播完後接哪段）、`rate`（播放速度倍率）。
+- `fps`：> 0 時取樣時間會量化成這個影格率（8～15 = 手繪動畫的「格數感」；位置移動仍然是 60 FPS 平滑）。
+- 關鍵影格：`[時間, 值, "緩動"]`。緩動作用在**上一格 → 這一格**：`linear`、`step`、`in`、`out`、`inout`、`sine`、`back`（超過再回來）。
+- `events`：在某時間點產生特效（`fx`）、果凍衝量（`jiggle`，正 = 被壓扁）、左右衝量（`sway`）。
+
+### 通道
+
+| 通道 | 說明 |
+|---|---|
+| `squashX` `squashY` | 縮放（1 = 原本；壓扁時 X 變大、Y 變小，體積感才對） |
+| `lean` | 上半身往前傾（像素） |
+| `hop` | 離地高度（像素） |
+| `shiftX` | 整個左右平移（像素，抖動用 `step`） |
+| `wobble` `wobbleSpeed` | 表面波動 |
+| `alpha` `dissolve` | 透明度、像素溶解（瞬間移動用） |
+| `lookX` `lookY` | 眼睛方向（-1/0/1） |
+| `faceY` | 臉的高度偏移 |
+| `drive` | hop 型走路時「這一刻往前走多快」：跳在空中時大、落地時 0 |
+| `eyes` `mouth` `blush` | 表情（離散值） |
+| `acc.<id>` | 配件變體 |
+
+### 引擎會播放的動畫
+
+必要（缺了會報錯）：`idle walk jump_prep jump_up jump_fall land fall drag sleep`
+
+| 動畫 | 什麼時候 |
+|---|---|
+| `idle` | 沒事做 |
+| `walk` | 走路 |
+| `turn` | 轉身（hop 型） |
+| `jump_prep` → `jump_up` → `jump_fall` → `land` | 跳躍；`jump_charge` = 蓄力大跳的準備 |
+| `fall` | 被丟出去、從邊緣掉下來 |
+| `drag` | 被滑鼠抓著 |
+| `sleep_start` → `sleep` → `wake` | 睡覺 |
+| `happy` | 被點、玩得開心 |
+| `surprised` | 被叫醒、被放下 |
+| `dizzy` | 被連點 |
+| `petted` | 被摸摸（持續到滑鼠離開） |
+| `teleport_out` → `teleport_in` | 瞬間移動 |
+| `dash_prep` → `dash` → `dash_stop` | 衝刺 |
+| 其他名稱 | 可以在 `brain.idle.variants` 或 `brain.emote.clips` 引用 |
+
+---
+
+## 10. brain（行為）
+
+每個行為有 `weight`（越大越常做）和自己的參數。寵物做完一件事後依權重隨機挑下一件。
+
+```json
+"brain": {
+  "idle": { "weight": 5, "duration": [2, 6], "variants": { "idle_bounce": 2, "idle_look": 1 }, "variantChance": 0.5 },
+  "wander": { "weight": 5, "distance": [40, 160], "speed": 1, "dropChance": 0.25, "jumpOnBump": 0.6 },
+  "sleep": { "weight": 0.6, "duration": [15, 40], "minAwake": 45 }
+}
+```
+
+| 行為 | 參數 |
+|---|---|
+| `idle` | `duration` 秒、`variants`（穿插的小動作與權重）、`variantChance` |
+| `wander` | `distance`、`speed`（倍率）、`dropChance`（站在圖示上時，直接走出邊緣掉下去的機率）、`jumpOnBump`（走路撞到圖示時跳上去的機率） |
+| `climb` | 跳到附近的圖示上；`maxWalk` 最遠走多遠去找 |
+| `hopDown` | 從圖示上跳下來 |
+| `sleep` | `duration`、`minAwake`（醒著多久之後才會想睡） |
+| `followCursor` | 追滑鼠一小段：`range`、`duration`、`speed` |
+| `teleport` | 瞬間移動：`iconChance`（落在圖示上的機率） |
+| `dash` | 衝刺：`distance`、`speed` |
+| `emote` | 播一段動作：`clips` `{ 動畫: 權重 }` |
+
+要停用父定義的某個行為：`"teleport": null`。整個重寫：`"brain": { "$replace": true, ... }`。
+
+新的行為要寫 C#：繼承 `Behavior`、實作 `Run()`（用 `yield return` 一步一步做），再到 `BehaviorRegistry` 註冊名稱。見 `src/DesktopPet.Core/Simulation/Behaviors.cs`。

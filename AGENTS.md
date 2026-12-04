@@ -1,0 +1,90 @@
+# 給 AI 協作者的指南（AGENTS.md）
+
+這份文件寫給參與這個專案的 AI（以及人類）。專案擁有者主要用繁體中文溝通；程式碼註解、文件、使用者看到的文字一律用**繁體中文**。
+
+## 專案是什麼
+
+Windows 桌面寵物。核心（`src/DesktopPet.Core`）是跨平台的純 C#，負責像素繪製、動畫、物理、行為 AI；Windows 程式（`src/DesktopPet.App`）只負責視窗、滑鼠、桌面圖示。**寵物的外觀與動作全部寫在 `pets/<id>/pet.json`**，不需要改 C# 就能做新寵物。
+
+```
+pets/_slime/pet.json     史萊姆範本（所有史萊姆都 extends 它）
+pets/<id>/pet.json       各品種：只寫和範本不同的地方
+pets/pet.schema.json     JSON Schema
+docs/PET_FORMAT.md       欄位完整說明（必讀）
+src/DesktopPet.Core/     引擎（Rendering/SlimeRig.cs 畫身體、Simulation/ 物理與行為）
+src/DesktopPet.Tools/    petkit 命令列工具
+src/DesktopPet.App/      Windows 程式
+tests/                   xUnit 測試
+```
+
+## 你看得到自己做的東西
+
+即使你在 Linux 容器裡、沒有螢幕，也能用 petkit 把動畫輸出成圖片**自己看**。製作或修改寵物時，**一定要看輸出的圖**再決定下一步，不要只憑 JSON 想像。
+
+```bash
+./petkit.sh validate <id>                 # 1. 檢查格式 + 實際模擬 60 秒
+./petkit.sh render <id> --anim idle,walk  # 2. 每段動畫 → preview/<id>/<動畫>.gif + 逐格 PNG（橫排）
+./petkit.sh sheet <id>                    # 3. 所有動畫一張總覽圖 preview/<id>/sheet.png
+./petkit.sh lineup                        # 4. 和其他寵物排在一起比較大小、色調
+./petkit.sh sim --pets <id> --seconds 30 --cursor --trace   # 5. 在模擬桌面跑真正的 AI，看行為是否合理
+```
+
+- Windows 上用 `petkit` 取代 `./petkit.sh`。
+- `--scale 8` 放大看細節；`--bg "#202020"` 換深色背景檢查外框。
+- 逐格 PNG 是「一段動畫的所有影格橫排」：檢查形狀是否連貫、有沒有跳格、表情切換的時機。
+- 如果你的環境能讀圖片，請直接打開 PNG 看；如果不能，至少確認 `validate` 通過，並用 `sim --trace` 的文字記錄檢查行為。
+
+## 工作流程
+
+1. 讀 `docs/PET_FORMAT.md`，再讀範本 `pets/_slime/pet.json` 和一兩個現有品種（例如 `spark`、`mochi`）。
+2. 新寵物：`./petkit.sh new <id> --from <最像的現有品種> --name <中文名>`，再修改。
+3. 小步修改 → `validate` → `render`/`sheet` → **看圖** → 再修改。一次改一個面向（先形狀與顏色，再表情，再動畫節奏，最後特效）。
+4. 完成前：
+   - `./petkit.sh validate` 全部通過（0 個錯誤）
+   - `dotnet test` 通過（會自動模擬每隻寵物 2 分鐘，抓 NaN、飛出螢幕等問題）
+   - `./petkit.sh lineup` 看一下和大家擺在一起是否協調
+5. 交付時附上 `sheet.png` 或 GIF 給使用者看。
+
+## 美術方向
+
+- **原創**：可以參考經典遊戲的「品質與手感」，但不要複製任何現有角色的造型、名字或配色組合。
+- 光源固定在**左上方**；身體四階光影由程式產生，只要調 `palette` 的 `1 2 3 4` 和 `thresholds`。
+- 外框用比身體最暗色更暗、帶一點色相的顏色（不要純黑）；`outlineLit` 用較亮的外框做出 sel-out 效果。
+- 臉要在 1 倍大小下也看得清楚：眼睛和身體的明度差要夠大（熔熔的身體偏暗，所以臉用亮黃色）。
+- 身體裡的東西（泡泡、星星）、花紋、特效**不要蓋住臉**。
+- 剪影要有辨識度：用 `body` 的形狀參數（`peak`、`sag`、`topPower`）和頭頂配件區分品種，而不只是換顏色。
+
+## 動畫原則（讓動作「活起來」的關鍵）
+
+- **壓扁與拉長要保持體積**：`squashY` 0.8 時 `squashX` 約 1.15～1.2。
+- **預備動作**：跳之前先蹲（`jump_prep`），衝刺之前先往後縮。
+- **跟隨與重疊**：配件用 `spring` 慢半拍；落地用 `events` 的 `jiggle` 讓身體晃幾下，不要在關鍵影格裡手動畫每一下回彈。
+- **緩動**：離開用 `out`、接近停止用 `in`、來回擺動用 `sine`、誇張的回彈用 `back`。幾乎不要用 `linear`。
+- **節奏有個性**：重的寵物（熔熔、麻糬）慢、晃很久（`jiggle.damping` 小、`rate` < 1）；輕的（霹霹）快、俐落。
+- **hop 型走路靠 `drive`**：跳在空中時 `drive` 大、落地時 0，看起來才是「一跳一跳」而不是滑行。
+- `fps` 設 10～15 可以有手繪的格數感，但身體位移仍然是 60 FPS 平滑的；一般動作不需要設。
+- 表情的切換點放在動作的轉折（蹲到最低時閉眼、彈起來時睜眼）。
+
+## 程式碼慣例
+
+- C# 12、`Nullable` 開啟；所有專案都要能用 **.NET 8** 建置（不要用 C# 13/14 語法或 .NET 9+ 才有的 API）。
+- `DesktopPet.Core` 不可依賴任何 UI 或 Windows API，也不加 NuGet 套件。
+- 新的行為：在 `Simulation/Behaviors.cs` 繼承 `Behavior`，用 `yield return` 寫成一步一步的流程，然後在 `BehaviorRegistry` 註冊名稱；`pet.json` 的 `brain` 就能用。
+- 新的動畫通道：`DefinitionParser.NumericChannels` + `Pet.BuildPose()` + `SlimeRig`。
+- 建置與測試：
+
+```bash
+dotnet build DesktopPet.sln
+```
+
+```bash
+dotnet test
+```
+
+## Windows 程式的限制
+
+`src/DesktopPet.App` 只能在 Windows 執行（在 Linux 可以編譯，不能跑）。改到這部分時：
+
+- 確認 `dotnet build DesktopPet.sln` 對 `net8.0-windows`（以及有 .NET 10 SDK 時的 `net10.0-windows`）都沒有錯誤與警告。
+- 請使用者在 Windows 上執行，並打開 系統匣 →「開發者」→「顯示除錯圖層」後截圖：圖上會畫出平台（綠）、地板（藍）、圖示框線（黃；灰色虛線 = 被視窗擋住）以及每隻寵物目前的行為與動畫名稱。
+- 記錄檔在 `%LOCALAPPDATA%\DesktopPet\desktoppet.log`。

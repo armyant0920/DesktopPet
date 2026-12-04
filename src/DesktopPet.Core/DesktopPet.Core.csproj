@@ -4,4 +4,7 @@
     <TargetFrameworks>$(PetTfms)</TargetFrameworks>
     <RootNamespace>DesktopPet.Core</RootNamespace>
   </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="DesktopPet.Core.Tests" />
+  </ItemGroup>
 </Project>

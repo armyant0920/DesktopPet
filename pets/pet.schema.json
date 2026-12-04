@@ -1,0 +1,1112 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/armyant0920/DesktopPet/pets/pet.schema.json",
+  "title": "DesktopPet 寵物定義",
+  "description": "pets/<id>/pet.json 的格式。完整說明見 docs/PET_FORMAT.md。用 extends 繼承範本時，只需要寫和範本不同的部分。",
+  "type": "object",
+  "definitions": {
+    "color": {
+      "type": "string",
+      "pattern": "^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$",
+      "description": "#rrggbb 或 #rrggbbaa"
+    },
+    "key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1,
+      "description": "調色盤字元"
+    },
+    "pair": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "range": {
+      "description": "固定值，或 [最小, 最大] 隨機範圍",
+      "oneOf": [
+        {
+          "type": "number"
+        },
+        {
+          "$ref": "#/definitions/pair"
+        }
+      ]
+    },
+    "stampName": {
+      "type": "string",
+      "description": "stamps 裡的名稱"
+    },
+    "stamp": {
+      "description": "像素圖。每個字元是一格像素：'.' 或空白 = 透明，其他字元查 palette。",
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "pivot": {
+              "$ref": "#/definitions/pair",
+              "description": "錨點 [x, y]（預設是中心）。鏡射時以此為軸。"
+            },
+            "$replace": {
+              "type": "boolean",
+              "description": "true = 不和繼承來的內容合併，整個取代"
+            }
+          },
+          "required": [
+            "rows"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "keyframe": {
+      "type": "array",
+      "description": "[時間(秒), 值, \"緩動\"]。緩動作用在「上一格 → 這一格」：linear, step, in, out, inout, sine, back",
+      "minItems": 2,
+      "maxItems": 3,
+      "items": [
+        {
+          "type": "number",
+          "minimum": 0
+        },
+        {
+          "type": [
+            "number",
+            "string"
+          ]
+        },
+        {
+          "type": "string",
+          "enum": [
+            "linear",
+            "step",
+            "hold",
+            "in",
+            "out",
+            "inout",
+            "sine",
+            "smooth",
+            "back",
+            "overshoot",
+            "quadin",
+            "quadout",
+            "quadinout"
+          ]
+        }
+      ]
+    },
+    "track": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/keyframe"
+      }
+    },
+    "clip": {
+      "type": "object",
+      "properties": {
+        "length": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "長度（秒）"
+        },
+        "loop": {
+          "type": "boolean"
+        },
+        "fps": {
+          "type": "number",
+          "minimum": 0,
+          "description": "取樣影格率（0 = 每格平滑）。8～15 有手繪動畫的格數感。"
+        },
+        "rate": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "播放速度倍率"
+        },
+        "next": {
+          "type": "string",
+          "description": "非循環動畫播完後接著播的動畫"
+        },
+        "tracks": {
+          "type": "object",
+          "description": "通道 → 關鍵影格。數值通道：squashX squashY lean hop shiftX wobble wobbleSpeed alpha dissolve lookX lookY drive faceY。離散通道：eyes mouth blush acc.<配件id>",
+          "properties": {
+            "squashX": {
+              "$ref": "#/definitions/track",
+              "description": "水平縮放（1 = 原本）"
+            },
+            "squashY": {
+              "$ref": "#/definitions/track",
+              "description": "垂直縮放（<1 壓扁，>1 拉長）"
+            },
+            "lean": {
+              "$ref": "#/definitions/track",
+              "description": "往前傾（美術像素，正值 = 面向的方向）"
+            },
+            "hop": {
+              "$ref": "#/definitions/track",
+              "description": "離地高度（美術像素）"
+            },
+            "shiftX": {
+              "$ref": "#/definitions/track",
+              "description": "左右平移（美術像素，正值 = 面向的方向）"
+            },
+            "wobble": {
+              "$ref": "#/definitions/track",
+              "description": "表面波動幅度"
+            },
+            "wobbleSpeed": {
+              "$ref": "#/definitions/track"
+            },
+            "alpha": {
+              "$ref": "#/definitions/track",
+              "description": "整體透明度 0～1"
+            },
+            "dissolve": {
+              "$ref": "#/definitions/track",
+              "description": "像素溶解 0～1（1 = 完整）"
+            },
+            "lookX": {
+              "$ref": "#/definitions/track",
+              "description": "眼睛看的方向 -1/0/1"
+            },
+            "lookY": {
+              "$ref": "#/definitions/track",
+              "description": "-1 往上看、1 往下看"
+            },
+            "drive": {
+              "$ref": "#/definitions/track",
+              "description": "走路動畫裡「這一刻往前移動多快」（0 = 停住，1 = 正常速度）"
+            },
+            "faceY": {
+              "$ref": "#/definitions/track",
+              "description": "臉的高度偏移（身高比例）"
+            },
+            "eyes": {
+              "$ref": "#/definitions/track",
+              "description": "face.eyes 裡的表情名稱"
+            },
+            "mouth": {
+              "$ref": "#/definitions/track",
+              "description": "face.mouths 裡的嘴型名稱，或 none"
+            },
+            "blush": {
+              "$ref": "#/definitions/track",
+              "description": "on / off"
+            },
+            "$replace": {
+              "type": "boolean",
+              "description": "true = 不和繼承來的內容合併，整個取代"
+            }
+          },
+          "patternProperties": {
+            "^acc\\.": {
+              "$ref": "#/definitions/track",
+              "description": "配件變體：center/left/right/auto/hidden 或自訂名稱"
+            }
+          },
+          "additionalProperties": {
+            "$ref": "#/definitions/track"
+          }
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "t": {
+                "type": "number",
+                "description": "時間（秒）"
+              },
+              "fx": {
+                "type": "string",
+                "description": "effects 裡的特效名稱"
+              },
+              "jiggle": {
+                "type": "number",
+                "description": "果凍晃動衝量（正 = 被壓扁）"
+              },
+              "sway": {
+                "type": "number",
+                "description": "左右晃動衝量"
+              },
+              "$replace": {
+                "type": "boolean",
+                "description": "true = 不和繼承來的內容合併，整個取代"
+              }
+            },
+            "required": [
+              "t"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "$replace": {
+          "type": "boolean",
+          "description": "true = 不和繼承來的內容合併，整個取代"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "extends": {
+      "type": "string",
+      "description": "繼承哪一隻（通常是 \"_slime\"）"
+    },
+    "abstract": {
+      "type": "boolean",
+      "description": "範本：不會出現在選單上"
+    },
+    "name": {
+      "type": "string",
+      "description": "顯示名稱"
+    },
+    "description": {
+      "type": "string"
+    },
+    "canvas": {
+      "type": "object",
+      "properties": {
+        "width": {
+          "type": "integer"
+        },
+        "height": {
+          "type": "integer"
+        },
+        "originX": {
+          "type": "integer",
+          "description": "腳底中心的 x"
+        },
+        "originY": {
+          "type": "integer",
+          "description": "腳底那一列的 y"
+        },
+        "$replace": {
+          "type": "boolean",
+          "description": "true = 不和繼承來的內容合併，整個取代"
+        }
+      },
+      "additionalProperties": false
+    },
+    "palette": {
+      "type": "object",
+      "description": "字元 → 顏色。慣例：K 外框、k 受光外框、1～4 身體由暗到亮、5 高光、w 白、e 眼睛。",
+      "patternProperties": {
+        "^[^.\\s]$": {
+          "$ref": "#/definitions/color"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "$replace": {
+          "type": "boolean",
+          "description": "true = 不和繼承來的內容合併，整個取代"
+        }
+      }
+    },
+    "paletteCycle": {
+      "type": "object",
+      "description": "調色盤循環（復古發光效果）：某個字元的顏色隨時間輪替",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "colors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/definitions/color"
+            },
+            "minItems": 1
+          },
+          "period": {
+            "type": "number",
+            "description": "一輪的秒數"
+          },
+          "smooth": {
+            "type": "boolean",
+            "description": "顏色之間平滑漸變"
+          },
+          "$replace": {
+            "type": "boolean",
+            "description": "true = 不和繼承來的內容合併，整個取代"
+          }
+        },
+        "required": [
+          "colors"
+        ],
+        "additionalProperties": false
+      },
+      "properties": {
+        "$replace": {
+          "type": "boolean",
+          "description": "true = 不和繼承來的內容合併，整個取代"
+        }
+      }
+    },
+    "stamps": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/definitions/stamp"
+      },
+      "properties": {
+        "$replace": {
+          "type": "boolean",
+          "description": "true = 不和繼承來的內容合併，整個取代"
+        }
+      }
+    },
+    "body": {
+      "type": "object",
+      "description": "程式生成的果凍身體（超橢圓）",
+      "properties": {
+        "width": {
+          "type": "number",
+          "description": "寬（美術像素）"
+        },
+        "height": {
+          "type": "number",
+          "description": "高（美術像素）"
+        },
+        "center": {
+          "type": "number",
+          "description": "最寬處的高度比例（0 底 ～ 1 頂）"
+        },
+        "topPower": {
+          "type": "number",
+          "description": "上半部的方圓程度（2 = 橢圓，越大越方）"
+        },
+        "bottomPower": {
+          "type": "number",
+          "description": "下半部的方圓程度"
+        },
+        "sag": {
+          "type": "number",
+          "description": "下垂量（越大底部越平越寬）"
+        },
+        "peak": {
+          "type": "number",
+          "description": "頂端尖角（0 = 圓頂；水滴型約 0.6～1）"
+        },
+        "skirt": {
+          "type": "object",
+          "description": "裙擺波浪（幽靈型）",
+          "properties": {
+            "amplitude": {
+              "type": "number"
+            },
+            "waves": {
+              "type": "number"
+            },
+            "speed": {
+              "type": "number"
+            },
+            "$replace": {
+              "type": "boolean",
+              "description": "true = 不和繼承來的內容合併，整個取代"
+            }
+          },
+          "additionalProperties": false
+        },
+        "ramp": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 4,
+          "description": "4 個調色盤字元，由暗到亮"
+        },
+        "outline": {
+          "$ref": "#/definitions/key"
+        },
+        "outlineLit": {
+          "$ref": "#/definitions/key",
+          "description": "受光面的外框（sel-out）"
+        },
+        "thresholds": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "四個色階的分界（由小到大）"
+        },
+        "rimLight": {
+          "type": "boolean"
+        },
+        "alpha": {
+          "type": "number"
+        },
+        "shadow": {
+          "description": "true/false，或影子顏色",
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/definitions/color"
+            }
+          ]
+        },
+        "highlight": {
+          "type": "object",
+          "properties": {
+            "stamp": {
+              "$ref": "#/definitions/stampName"
+            },
+            "x": {
+              "type": "number",
+              "description": "-1～1（半寬為單位）"
+            },
+            "y": {
+              "type": "number",
+              "description": "0～1（身高為單位）"
+            },
+            "$replace": {
+              "type": "boolean",
+              "description": "true = 不和繼承來的內容合併，整個取代"
+            }
+          },
+          "additionalProperties": false
+        },
+        "jiggle": {
+          "type": "object",
+          "description": "上下果凍彈簧",
+          "properties": {
+            "freq": {
+              "type": "number",
+              "description": "頻率（Hz）"
+            },
+            "damping": {
+              "type": "number",
+              "description": "阻尼比（小 = 抖比較久）"
+            },
+            "$replace": {
+              "type": "boolean",
+              "description": "true = 不和繼承來的內容合併，整個取代"
+            }
+          },
+          "additionalProperties": false
+        },
+        "sway": {
+          "type": "object",
+          "description": "左右慣性彈簧",
+          "properties": {
+            "freq": {
+              "type": "number"
+            },
+            "damping": {
+              "type": "number"
+            },
+            "$replace": {
+              "type": "boolean",
+              "description": "true = 不和繼承來的內容合併，整個取代"
+            }
+          },
+          "additionalProperties": false
+        },
+        "$replace": {
+          "type": "boolean",
+          "description": "true = 不和繼承來的內容合併，整個取代"
+        }
+      },
+      "additionalProperties": false
+    },
+    "face": {
+      "type": "object",
+      "properties": {
+        "y": {
+          "type": "number",
+          "description": "眼睛高度（身高比例）"
+        },
+        "eyeSpacing": {
+          "type": "integer",
+          "description": "兩眼中心距離（像素）"
+        },
+        "mouthY": {
+          "type": "integer",
+          "description": "嘴巴在眼睛下方幾格"
+        },
+        "shift": {
+          "type": "integer",
+          "description": "臉往面向方向偏幾格（立體感）"
+        },
+        "defaultEyes": {
+          "type": "string"
+        },
+        "defaultMouth": {
+          "type": "string"
+        },
+        "eyes": {
+          "type": "object",
+          "description": "表情 → stamp，或 [左眼, 右眼]。至少要有 open、closed（眨眼用）",
+          "additionalProperties": {
+            "oneOf": [
+              {
+                "$ref": "#/definitions/stampName"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/definitions/stampName"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              }
+            ]
+          },
+          "properties": {
+            "$replace": {
+              "type": "boolean",
+              "description": "true = 不和繼承來的內容合併，整個取代"
+            }
+          }
+        },
+        "mouths": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/stampName"
+          },
+          "properties": {
+            "$replace": {
+              "type": "boolean",
+              "description": "true = 不和繼承來的內容合併，整個取代"
+            }
+          }
+        },
+        "blush": {
+          "type": "object",
+          "properties": {
+            "stamp": {
+              "$ref": "#/definitions/stampName"
+            },
+            "dx": {
+              "type": "integer"
+            },
+            "dy": {
+              "type": "integer"
+            },
+            "always": {
+              "type": "boolean"
+            },
+            "$replace": {
+              "type": "boolean",
+              "description": "true = 不和繼承來的內容合併，整個取代"
+            }
+          },
+          "additionalProperties": false
+        },
+        "autoBlink": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "interval": {
+                  "$ref": "#/definitions/range"
+                },
+                "double": {
+                  "type": "number",
+                  "description": "連眨兩下的機率"
+                },
+                "$replace": {
+                  "type": "boolean",
+                  "description": "true = 不和繼承來的內容合併，整個取代"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "$replace": {
+          "type": "boolean",
+          "description": "true = 不和繼承來的內容合併，整個取代"
+        }
+      },
+      "additionalProperties": false
+    },
+    "patterns": {
+      "type": "array",
+      "description": "身上的花紋（會跟著身體一起變形）",
+      "items": {
+        "type": "object",
+        "properties": {
+          "stamp": {
+            "$ref": "#/definitions/stampName"
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "$replace": {
+            "type": "boolean",
+            "description": "true = 不和繼承來的內容合併，整個取代"
+          }
+        },
+        "required": [
+          "stamp"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "inner": {
+      "type": "object",
+      "description": "身體裡面的小東西（泡泡、星星）",
+      "properties": {
+        "stamps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/stampName"
+          }
+        },
+        "count": {
+          "type": "integer"
+        },
+        "motion": {
+          "enum": [
+            "rise",
+            "twinkle"
+          ]
+        },
+        "speed": {
+          "type": "number"
+        },
+        "frameTime": {
+          "type": "number"
+        },
+        "$replace": {
+          "type": "boolean",
+          "description": "true = 不和繼承來的內容合併，整個取代"
+        }
+      },
+      "additionalProperties": false
+    },
+    "accessories": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "anchor": {
+            "enum": [
+              "top",
+              "face",
+              "center",
+              "bottom"
+            ]
+          },
+          "offset": {
+            "$ref": "#/definitions/pair"
+          },
+          "layer": {
+            "enum": [
+              "front",
+              "back"
+            ]
+          },
+          "stamp": {
+            "$ref": "#/definitions/stampName"
+          },
+          "stamps": {
+            "type": "object",
+            "description": "變體：center（必要）、left、right（慣性傾斜時自動切換）或自訂名稱",
+            "properties": {
+              "center": {
+                "$ref": "#/definitions/stampName"
+              },
+              "$replace": {
+                "type": "boolean",
+                "description": "true = 不和繼承來的內容合併，整個取代"
+              }
+            },
+            "required": [
+              "center"
+            ],
+            "additionalProperties": {
+              "$ref": "#/definitions/stampName"
+            }
+          },
+          "spring": {
+            "type": "object",
+            "description": "跟隨彈簧（延遲跟上身體的動作）",
+            "properties": {
+              "stiffness": {
+                "type": "number"
+              },
+              "damping": {
+                "type": "number"
+              },
+              "max": {
+                "type": "number",
+                "description": "最大偏移（像素）"
+              },
+              "tilt": {
+                "type": "number",
+                "description": "偏移超過多少換成 left/right 變體"
+              },
+              "$replace": {
+                "type": "boolean",
+                "description": "true = 不和繼承來的內容合併，整個取代"
+              }
+            },
+            "additionalProperties": false
+          },
+          "orbit": {
+            "type": "object",
+            "description": "繞著身體轉（會自動在前/後圖層切換）",
+            "properties": {
+              "rx": {
+                "type": "number"
+              },
+              "ry": {
+                "type": "number"
+              },
+              "speed": {
+                "type": "number",
+                "description": "每秒幾圈"
+              },
+              "$replace": {
+                "type": "boolean",
+                "description": "true = 不和繼承來的內容合併，整個取代"
+              }
+            },
+            "additionalProperties": false
+          },
+          "flipWithFacing": {
+            "type": "boolean"
+          },
+          "alpha": {
+            "type": "number"
+          },
+          "$replace": {
+            "type": "boolean",
+            "description": "true = 不和繼承來的內容合併，整個取代"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "effects": {
+      "type": "object",
+      "description": "粒子特效（愛心、汗滴、灰塵、Zzz…）",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "frames": {
+            "type": "array",
+            "items": {
+              "$ref": "#/definitions/stampName"
+            },
+            "minItems": 1
+          },
+          "frameTime": {
+            "type": "number",
+            "description": "每格秒數；0 = 平均分配在生命週期裡"
+          },
+          "life": {
+            "$ref": "#/definitions/range"
+          },
+          "anchor": {
+            "enum": [
+              "top",
+              "face",
+              "center",
+              "bottom",
+              "feet"
+            ]
+          },
+          "offset": {
+            "$ref": "#/definitions/pair"
+          },
+          "spread": {
+            "$ref": "#/definitions/pair",
+            "description": "出生位置的隨機範圍"
+          },
+          "vel": {
+            "$ref": "#/definitions/pair",
+            "description": "初速（像素/秒，y 負值 = 往上）"
+          },
+          "velSpread": {
+            "$ref": "#/definitions/pair"
+          },
+          "gravity": {
+            "type": "number"
+          },
+          "sway": {
+            "$ref": "#/definitions/pair",
+            "description": "[幅度, 頻率] 左右飄"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "world": {
+            "type": "boolean",
+            "description": "true = 留在原地，不跟著寵物移動（腳印、殘影）"
+          },
+          "layer": {
+            "enum": [
+              "front",
+              "back"
+            ]
+          },
+          "blinkOut": {
+            "type": "boolean",
+            "description": "快消失時閃爍"
+          },
+          "followFacing": {
+            "type": "boolean"
+          },
+          "mirror": {
+            "type": "boolean",
+            "description": "左右各生一個（落地灰塵）"
+          },
+          "$replace": {
+            "type": "boolean",
+            "description": "true = 不和繼承來的內容合併，整個取代"
+          }
+        },
+        "required": [
+          "frames"
+        ],
+        "additionalProperties": false
+      },
+      "properties": {
+        "$replace": {
+          "type": "boolean",
+          "description": "true = 不和繼承來的內容合併，整個取代"
+        }
+      }
+    },
+    "ambient": {
+      "type": "array",
+      "description": "定時自動產生的特效",
+      "items": {
+        "type": "object",
+        "properties": {
+          "fx": {
+            "type": "string"
+          },
+          "every": {
+            "$ref": "#/definitions/range"
+          },
+          "clips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "只在這些動畫播放時"
+          },
+          "whileSleeping": {
+            "type": "boolean"
+          },
+          "$replace": {
+            "type": "boolean",
+            "description": "true = 不和繼承來的內容合併，整個取代"
+          }
+        },
+        "required": [
+          "fx"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "movement": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "enum": [
+            "hop",
+            "slide",
+            "float"
+          ],
+          "description": "hop 跳著走、slide 滑行、float 漂浮"
+        },
+        "speed": {
+          "type": "number",
+          "description": "美術像素/秒"
+        },
+        "accel": {
+          "type": "number"
+        },
+        "gravity": {
+          "type": "number"
+        },
+        "jumpClearance": {
+          "type": "number"
+        },
+        "maxRise": {
+          "type": "number",
+          "description": "一般跳躍最高能跳多高（美術像素）"
+        },
+        "superRise": {
+          "type": "number",
+          "description": "蓄力大跳最高（0 = 不會）"
+        },
+        "maxJumpDistance": {
+          "type": "number"
+        },
+        "floatHeight": {
+          "$ref": "#/definitions/range"
+        },
+        "bounciness": {
+          "type": "number",
+          "description": "撞牆反彈"
+        },
+        "weight": {
+          "type": "number",
+          "description": "越重落地晃越大"
+        },
+        "$replace": {
+          "type": "boolean",
+          "description": "true = 不和繼承來的內容合併，整個取代"
+        }
+      },
+      "additionalProperties": false
+    },
+    "animations": {
+      "type": "object",
+      "description": "必要：idle walk jump_prep jump_up jump_fall land fall drag sleep。引擎也會用到：turn happy surprised petted dizzy sleep_start wake jump_charge teleport_out teleport_in dash_prep dash dash_stop",
+      "additionalProperties": {
+        "$ref": "#/definitions/clip"
+      },
+      "properties": {
+        "$replace": {
+          "type": "boolean",
+          "description": "true = 不和繼承來的內容合併，整個取代"
+        }
+      }
+    },
+    "brain": {
+      "type": "object",
+      "description": "行為 → { weight, 參數 }。權重越高越常做。",
+      "properties": {
+        "idle": {
+          "type": "object",
+          "description": "duration, variants {動畫: 權重}, variantChance",
+          "properties": {
+            "$replace": {
+              "type": "boolean",
+              "description": "true = 不和繼承來的內容合併，整個取代"
+            }
+          }
+        },
+        "wander": {
+          "type": "object",
+          "description": "distance, speed, dropChance, jumpOnBump",
+          "properties": {
+            "$replace": {
+              "type": "boolean",
+              "description": "true = 不和繼承來的內容合併，整個取代"
+            }
+          }
+        },
+        "climb": {
+          "type": "object",
+          "description": "maxWalk",
+          "properties": {
+            "$replace": {
+              "type": "boolean",
+              "description": "true = 不和繼承來的內容合併，整個取代"
+            }
+          }
+        },
+        "hopDown": {
+          "type": "object",
+          "properties": {
+            "$replace": {
+              "type": "boolean",
+              "description": "true = 不和繼承來的內容合併，整個取代"
+            }
+          }
+        },
+        "sleep": {
+          "type": "object",
+          "description": "duration, minAwake",
+          "properties": {
+            "$replace": {
+              "type": "boolean",
+              "description": "true = 不和繼承來的內容合併，整個取代"
+            }
+          }
+        },
+        "followCursor": {
+          "type": "object",
+          "description": "range, duration, speed",
+          "properties": {
+            "$replace": {
+              "type": "boolean",
+              "description": "true = 不和繼承來的內容合併，整個取代"
+            }
+          }
+        },
+        "teleport": {
+          "type": "object",
+          "description": "iconChance",
+          "properties": {
+            "$replace": {
+              "type": "boolean",
+              "description": "true = 不和繼承來的內容合併，整個取代"
+            }
+          }
+        },
+        "dash": {
+          "type": "object",
+          "description": "distance, speed",
+          "properties": {
+            "$replace": {
+              "type": "boolean",
+              "description": "true = 不和繼承來的內容合併，整個取代"
+            }
+          }
+        },
+        "emote": {
+          "type": "object",
+          "description": "clips {動畫: 權重}",
+          "properties": {
+            "$replace": {
+              "type": "boolean",
+              "description": "true = 不和繼承來的內容合併，整個取代"
+            }
+          }
+        },
+        "$replace": {
+          "type": "boolean",
+          "description": "true = 不和繼承來的內容合併，整個取代"
+        }
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "weight": {
+            "type": "number"
+          },
+          "$replace": {
+            "type": "boolean",
+            "description": "true = 不和繼承來的內容合併，整個取代"
+          }
+        }
+      }
+    }
+  },
+  "additionalProperties": false
+}
