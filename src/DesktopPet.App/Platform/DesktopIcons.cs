@@ -21,6 +21,9 @@ internal sealed class DesktopIconReader : IDisposable
 
     public string? LastError { get; private set; }
 
+    /// <summary>桌面檢視（SHELLDLL_DefView）的視窗代碼。</summary>
+    public IntPtr ViewHwnd => _viewHwnd;
+
     public List<DesktopIcon>? Read(double dpiScale)
     {
         for (int attempt = 0; attempt < 2; attempt++)
@@ -102,10 +105,13 @@ internal sealed class DesktopIconReader : IDisposable
             try
             {
                 if (view.GetItemPosition(pidl, out var pt) != 0) continue;
-                double x = origin.X + pt.X + OffsetX, y = origin.Y + pt.Y + OffsetY;
-                var item = RectD.FromXYWH(x, y, spacing.X, spacing.Y);
+                // GetItemPosition 回傳的是「圖示圖片」的左上角（不是整格）；圖片上方約有 2px 邊距。
+                // 格子（含文字）以圖片為中心左右展開。
                 double pad = Math.Round(2 * dpiScale);
-                var image = RectD.FromXYWH(Math.Round(x + (spacing.X - img) / 2), Math.Round(y + pad), Math.Round(img), Math.Round(img));
+                double ix = Math.Round(origin.X + pt.X + OffsetX), iy = Math.Round(origin.Y + pt.Y + pad + OffsetY);
+                double side = Math.Round(img);
+                var image = RectD.FromXYWH(ix, iy, side, side);
+                var item = RectD.FromXYWH(Math.Round(ix + side / 2 - spacing.X / 2.0), iy - pad, spacing.X, spacing.Y);
                 var (name, path) = v2b != null ? NameOf(v2b, i) : ("", null);
                 result.Add(new DesktopIcon { Name = name, Path = path, ItemRect = item, ImageRect = image });
             }

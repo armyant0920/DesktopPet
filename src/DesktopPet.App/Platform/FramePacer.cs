@@ -4,8 +4,9 @@ using static DesktopPet.App.Platform.Native;
 namespace DesktopPet.App.Platform;
 
 /// <summary>
-/// 影格節拍器：背景執行緒跟著螢幕合成（DwmFlush ≈ 垂直同步）醒來，
-/// 再把「該畫下一格了」丟回 UI 執行緒。比 WinForms Timer（解析度約 15.6ms）平順得多。
+/// 影格節拍器：背景執行緒用高解析度計時器固定間隔醒來，再把「該畫下一格了」丟回 UI 執行緒。
+/// WinForms Timer 的解析度只有約 15.6ms，不夠平順；
+/// 也不用 DwmFlush（畫面沒有其他變化時 DWM 不會合成，會卡住很久）。
 /// 上一格還沒處理完就不會再丟，所以不會塞爆訊息佇列。
 /// </summary>
 internal sealed class FramePacer : IDisposable
@@ -45,28 +46,60 @@ internal sealed class FramePacer : IDisposable
 
     private void Run()
     {
-        var sw = Stopwatch.StartNew();
-        double last = 0;
-        while (_running)
+        // Windows 10 1803+ 有高解析度計時器；舊系統退回 timeBeginPeriod(1) + Sleep
+        IntPtr timer = IntPtr.Zero;
+        bool raisedResolution = false;
+        try { timer = CreateWaitableTimerExW(IntPtr.Zero, null, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS); }
+        catch (EntryPointNotFoundException) { }
+        if (timer == IntPtr.Zero)
         {
-            _enabled.Wait();
-            if (!_running) break;
-            double before = sw.Elapsed.TotalSeconds;
-            bool flushed = false;
-            try { flushed = DwmFlush() == 0; } catch (DllNotFoundException) { }
-            double now = sw.Elapsed.TotalSeconds;
-            // DwmFlush 沒有等待（例如螢幕鎖定、遠端桌面）時，改用 Sleep，避免空轉吃 CPU
-            if (!flushed || now - before < 0.002)
-            {
-                int ms = (int)Math.Max(1, (_minInterval - (now - last)) * 1000);
-                Thread.Sleep(ms);
-                now = sw.Elapsed.TotalSeconds;
-            }
-            if (now - last < _minInterval * 0.85) continue;
-            last = now;
-            if (Interlocked.CompareExchange(ref _pending, 1, 0) == 0)
-                PostMessage(_target, WM_TICK, IntPtr.Zero, IntPtr.Zero);
+            try { raisedResolution = timeBeginPeriod(1) == 0; } catch (DllNotFoundException) { }
+            Log.Info("高解析度計時器不可用，改用 Sleep");
         }
+
+        var sw = Stopwatch.StartNew();
+        double next = 0;
+        try
+        {
+            while (_running)
+            {
+                if (!_enabled.IsSet)
+                {
+                    _enabled.Wait();
+                    next = sw.Elapsed.TotalSeconds;
+                }
+                if (!_running) break;
+
+                double interval = _minInterval;
+                next += interval;
+                double now = sw.Elapsed.TotalSeconds;
+                if (next < now - interval) next = now + interval; // 落後太多（電腦休眠、卡頓）就重新對齊
+                double wait = next - now;
+                if (wait > 0) Wait(timer, wait);
+
+                if (Interlocked.CompareExchange(ref _pending, 1, 0) == 0)
+                    PostMessage(_target, WM_TICK, IntPtr.Zero, IntPtr.Zero);
+            }
+        }
+        finally
+        {
+            if (timer != IntPtr.Zero) CloseHandle(timer);
+            if (raisedResolution) timeEndPeriod(1);
+        }
+    }
+
+    private static void Wait(IntPtr timer, double seconds)
+    {
+        if (timer != IntPtr.Zero)
+        {
+            long due = -(long)(seconds * 10_000_000); // 負值 = 相對時間，單位 100ns
+            if (SetWaitableTimer(timer, ref due, 0, IntPtr.Zero, IntPtr.Zero, false))
+            {
+                WaitForSingleObject(timer, 1000);
+                return;
+            }
+        }
+        Thread.Sleep(Math.Max(1, (int)(seconds * 1000)));
     }
 
     public void Dispose()

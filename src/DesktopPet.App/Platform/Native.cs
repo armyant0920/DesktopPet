@@ -164,6 +164,27 @@ internal static class Native
     public static extern IntPtr GetForegroundWindow();
 
     [DllImport("user32.dll")]
+    public static extern IntPtr WindowFromPoint(POINT p);
+
+    public const uint GA_ROOT = 2;
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool GetLayeredWindowAttributes(IntPtr hwnd, out uint key, out byte alpha, out uint flags);
+    public const uint LWA_ALPHA = 2;
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int max);
+
+    public static string TitleOf(IntPtr hwnd)
+    {
+        var sb = new StringBuilder(256);
+        return GetWindowText(hwnd, sb, sb.Capacity) > 0 ? sb.ToString() : "";
+    }
+
+    [DllImport("user32.dll")]
     public static extern IntPtr GetShellWindow();
 
     [DllImport("user32.dll")]
@@ -195,9 +216,29 @@ internal static class Native
     [DllImport("dwmapi.dll")]
     public static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out int value, int size);
 
-    /// <summary>等到下一次畫面合成（約等於垂直同步）。</summary>
-    [DllImport("dwmapi.dll")]
-    public static extern int DwmFlush();
+    // ───────── 高解析度計時器（影格節拍） ─────────
+    public const uint CREATE_WAITABLE_TIMER_HIGH_RESOLUTION = 0x2;
+    public const uint TIMER_ALL_ACCESS = 0x1F0003;
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    public static extern IntPtr CreateWaitableTimerExW(IntPtr attributes, string? name, uint flags, uint access);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool SetWaitableTimer(IntPtr timer, ref long dueTime, int period, IntPtr completion, IntPtr arg, [MarshalAs(UnmanagedType.Bool)] bool resume);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern uint WaitForSingleObject(IntPtr handle, uint ms);
+
+    [DllImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool CloseHandle(IntPtr handle);
+
+    [DllImport("winmm.dll")]
+    public static extern uint timeBeginPeriod(uint ms);
+
+    [DllImport("winmm.dll")]
+    public static extern uint timeEndPeriod(uint ms);
 
     // ───────── 全螢幕偵測 ─────────
     [DllImport("shell32.dll")]

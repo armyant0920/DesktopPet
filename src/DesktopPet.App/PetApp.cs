@@ -365,6 +365,8 @@ internal sealed partial class PetApp : ApplicationContext
             $"全螢幕 {(_fullscreen ? "是" : "否")}　專注 {(_settings.FocusMode ? "開" : "關")}",
         };
         if (s?.Error != null) lines.Add("圖示讀取錯誤：" + s.Error);
+        if (s != null)
+            foreach (var b in s.Blockers) lines.Add("擋住圖示：" + b);
         foreach (var icon in _world.Icons.Take(6))
             lines.Add($"  {icon.Name}  圖 {icon.ImageRect.Left:0},{icon.ImageRect.Top:0} {icon.ImageRect.Width:0}x{icon.ImageRect.Height:0}  格 {icon.ItemRect.Width:0}x{icon.ItemRect.Height:0}{(icon.Covered ? " 被擋" : "")}");
         return string.Join("\n", lines);

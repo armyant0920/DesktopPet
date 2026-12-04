@@ -94,7 +94,8 @@ internal sealed class DebugOverlay : Form
         var lines = _status;
         var ss = g.MeasureString(lines, font);
         var primary = Screen.PrimaryScreen!.WorkingArea;
-        float sx = primary.Left - ox + 12, sy = primary.Top - oy + 12;
+        // 放在主螢幕上方正中間，避免蓋住左上角的桌面圖示
+        float sx = primary.Left - ox + (primary.Width - ss.Width) / 2, sy = primary.Top - oy + 12;
         g.FillRectangle(bg, sx - 4, sy - 4, ss.Width + 8, ss.Height + 8);
         g.DrawString(lines, font, Brushes.White, sx, sy);
     }

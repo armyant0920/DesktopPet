@@ -9,7 +9,7 @@ internal sealed record DesktopSnapshot(
     IReadOnlyList<DesktopIcon> Icons,
     bool IconsAvailable,
     bool Fullscreen,
-    IReadOnlyList<RectD> Windows,
+    IReadOnlyList<string> Blockers,
     string? Error);
 
 /// <summary>
@@ -56,18 +56,29 @@ internal sealed class DesktopScanner : IDisposable
                 reader.OffsetX = IconOffsetX;
                 reader.OffsetY = IconOffsetY;
                 var icons = ReadIcons ? reader.Read(DpiScale) : new List<DesktopIcon>();
-                var windows = VisibleWindows();
+                var blockers = new Dictionary<IntPtr, int>();
                 if (icons != null)
+                {
+                    var desktopRoot = reader.ViewHwnd != IntPtr.Zero ? GetAncestor(reader.ViewHwnd, GA_ROOT) : IntPtr.Zero;
                     foreach (var icon in icons)
                     {
-                        var c = new Vec2((icon.ImageRect.Left + icon.ImageRect.Right) / 2, (icon.ImageRect.Top + icon.ImageRect.Bottom) / 2);
-                        icon.Covered = windows.Any(w => w.Contains(c.X, c.Y));
+                        var by = CoveredBy(icon.ImageRect, desktopRoot);
+                        icon.Covered = by != IntPtr.Zero;
+                        if (icon.Covered) blockers[by] = blockers.GetValueOrDefault(by) + 1;
                     }
+                }
+                var blockerInfo = blockers.OrderByDescending(kv => kv.Value).Take(4).Select(kv => Describe(kv.Key, kv.Value)).ToList();
+                string blockerKey = string.Join("|", blockerInfo);
+                if (blockerKey != _lastBlockers)
+                {
+                    _lastBlockers = blockerKey;
+                    if (blockerInfo.Count > 0) Log.Info("擋住桌面圖示的視窗：" + string.Join("；", blockerInfo));
+                }
                 bool fullscreen = IsFullscreenAppActive();
                 string? err = icons == null ? reader.LastError ?? "無法讀取桌面圖示" : null;
                 if (err != null && err != lastError) Log.Warn("讀取桌面圖示失敗：" + err);
                 lastError = err;
-                var snap = new DesktopSnapshot(icons ?? new List<DesktopIcon>(), icons != null, fullscreen, windows, err);
+                var snap = new DesktopSnapshot(icons ?? new List<DesktopIcon>(), icons != null, fullscreen, blockerInfo, err);
                 _ui.Post(_ => { if (_running) _onSnapshot(snap); }, null);
             }
             catch (Exception ex)
@@ -78,27 +89,52 @@ internal sealed class DesktopScanner : IDisposable
         }
     }
 
-    /// <summary>目前看得見、會擋住桌面的一般視窗。</summary>
-    private List<RectD> VisibleWindows()
+    private string _lastBlockers = "";
+
+    private static readonly (double X, double Y)[] Samples = { (0.5, 0.5), (0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75) };
+
+    /// <summary>
+    /// 圖示是否被別的視窗擋住：在圖示上取幾個點，問系統「這個點最上面是哪個視窗」。
+    /// 系統會自動略過滑鼠穿透、透明像素、隱藏的視窗，比自己列舉視窗矩形準確。
+    /// 回傳擋住它的頂層視窗（沒被擋住 = IntPtr.Zero）。
+    /// </summary>
+    private IntPtr CoveredBy(RectD r, IntPtr desktopRoot)
     {
-        var list = new List<RectD>();
-        var shell = GetShellWindow();
-        EnumWindows((hwnd, _) =>
+        int covered = 0, visible = 0;
+        IntPtr by = IntPtr.Zero;
+        foreach (var (fx, fy) in Samples)
         {
-            if (hwnd == shell || !IsWindowVisible(hwnd) || IsIconic(hwnd) || IsCloaked(hwnd)) return true;
-            GetWindowThreadProcessId(hwnd, out uint pid);
-            if (pid == _ownPid) return true;
-            int ex = GetWindowLong(hwnd, GWL_EXSTYLE);
-            // 疊加層（遊戲/顯卡的覆蓋畫面）通常是滑鼠穿透的分層視窗：不算擋住
-            if ((ex & WS_EX_TRANSPARENT) != 0) return true;
-            if ((ex & WS_EX_NOACTIVATE) != 0 && (ex & WS_EX_TOOLWINDOW) != 0) return true;
-            string cls = ClassNameOf(hwnd);
-            if (cls is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd") return true;
-            if (!TryGetVisibleRect(hwnd, out var r) || r.Width < 8 || r.Height < 8) return true;
-            list.Add(new RectD(r.Left, r.Top, r.Right, r.Bottom));
-            return true;
-        }, IntPtr.Zero);
-        return list;
+            var pt = new POINT((int)(r.Left + r.Width * fx), (int)(r.Top + r.Height * fy));
+            var hit = WindowFromPoint(pt);
+            if (hit == IntPtr.Zero) { visible++; continue; }
+            var root = GetAncestor(hit, GA_ROOT);
+            if (root == IntPtr.Zero) root = hit;
+            if (root == desktopRoot || ClassNameOf(root) is "Progman" or "WorkerW") { visible++; continue; }
+            GetWindowThreadProcessId(root, out uint pid);
+            if (pid == _ownPid) continue; // 自己的寵物剛好站在上面：這個點不算
+            if (IsCloaked(root) || IsInvisibleLayered(root)) { visible++; continue; }
+            covered++;
+            by = root;
+        }
+        return covered > visible ? by : IntPtr.Zero;
+    }
+
+    /// <summary>整個視窗透明度是 0 的分層視窗（有些程式會留著當作隱形的容器）。</summary>
+    private static bool IsInvisibleLayered(IntPtr hwnd)
+    {
+        if ((GetWindowLong(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED) == 0) return false;
+        return GetLayeredWindowAttributes(hwnd, out _, out byte alpha, out uint flags) && (flags & LWA_ALPHA) != 0 && alpha < 16;
+    }
+
+    private static string Describe(IntPtr hwnd, int count)
+    {
+        GetWindowThreadProcessId(hwnd, out uint pid);
+        string proc = "";
+        try { proc = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch { }
+        TryGetVisibleRect(hwnd, out var r);
+        string title = TitleOf(hwnd);
+        if (title.Length > 24) title = title[..24] + "…";
+        return $"{proc}「{title}」[{ClassNameOf(hwnd)}] {r.Left},{r.Top} {r.Width}x{r.Height} 擋 {count} 個";
     }
 
     /// <summary>是否有全螢幕程式（遊戲、簡報、影片）在前景。</summary>
