@@ -19,6 +19,17 @@ internal sealed class FramePacer : IDisposable
     private volatile bool _running = true;
     private int _pending;
     private double _minInterval = 1.0 / 60;
+    private long _lastPost;
+    private int _posted;
+
+    /// <summary>最後一次送出節拍的時間（<see cref="Stopwatch.GetTimestamp"/>），用來量 UI 執行緒多久才處理。</summary>
+    public long LastPostTimestamp => Interlocked.Read(ref _lastPost);
+
+    /// <summary>到目前為止送出的節拍數（效能診斷用）。</summary>
+    public int PostedCount => Volatile.Read(ref _posted);
+
+    /// <summary>計時器種類（除錯圖層顯示用）。</summary>
+    public string TimerKind { get; private set; } = "?";
 
     public FramePacer(IntPtr targetHwnd)
     {
@@ -56,6 +67,7 @@ internal sealed class FramePacer : IDisposable
             try { raisedResolution = timeBeginPeriod(1) == 0; } catch (DllNotFoundException) { }
             Log.Info("高解析度計時器不可用，改用 Sleep");
         }
+        TimerKind = timer != IntPtr.Zero ? "高解析度計時器" : raisedResolution ? "Sleep（1ms）" : "Sleep（15ms）";
 
         var sw = Stopwatch.StartNew();
         double next = 0;
@@ -78,7 +90,11 @@ internal sealed class FramePacer : IDisposable
                 if (wait > 0) Wait(timer, wait);
 
                 if (Interlocked.CompareExchange(ref _pending, 1, 0) == 0)
+                {
+                    Interlocked.Exchange(ref _lastPost, Stopwatch.GetTimestamp());
+                    Interlocked.Increment(ref _posted);
                     PostMessage(_target, WM_TICK, IntPtr.Zero, IntPtr.Zero);
+                }
             }
         }
         finally

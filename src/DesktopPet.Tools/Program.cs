@@ -1,6 +1,8 @@
 using System.Text;
+using System.Text.Json.Nodes;
 using DesktopPet.Core;
 using DesktopPet.Core.Definitions;
+using DesktopPet.Core.Editing;
 using DesktopPet.Core.Graphics;
 using DesktopPet.Core.Simulation;
 
@@ -14,7 +16,8 @@ namespace DesktopPet.Tools;
 ///   petkit sheet &lt;id|all&gt;               輸出一張總覽圖（每段動畫一列）
 ///   petkit lineup                        全部寵物排排站
 ///   petkit sim [--pets a,b] [--seconds 20]  在模擬桌面上跑真正的 AI 與物理，輸出 GIF
-///   petkit new &lt;id&gt; --from &lt;id&gt;          以既有寵物為基礎建立新寵物
+///   petkit new &lt;id&gt; --from &lt;id&gt;          以既有寵物為基礎建立新寵物（--color 一鍵配色）
+///   petkit set &lt;id&gt; 路徑=值 ...            修改欄位（和寵物工作室用同一套邏輯）
 ///   petkit watch &lt;id&gt;                    檔案變更時自動重新輸出預覽
 /// 共通參數：--pets &lt;資料夾&gt;（預設自動尋找 repo 的 pets/）、--out &lt;資料夾&gt;（預設 preview/）
 /// </summary>
@@ -35,6 +38,7 @@ public static class Program
                 "lineup" => Lineup(a),
                 "sim" => Sim(a),
                 "new" => New(a),
+                "set" => Set(a),
                 "watch" => Watch(a),
                 "icon" => IconCmd(a),
                 _ => Help(),
@@ -59,12 +63,18 @@ public static class Program
               lineup [--anim idle]          全部寵物排排站
               sim [--pets a,b|all] [--seconds 20] [--icons 8] [--cursor]
                                             在模擬桌面上跑真實 AI，輸出 GIF 與快照
-              new <id> --from <id> [--name 名稱]  建立新寵物
+              new <id> --from <id> [--name 名稱] [--color #rrggbb] [--into <dir>]
+                                            建立新寵物；--color 依主色自動配色
+              set <id> 路徑=值 [路徑=值...] [--force]
+                                            修改欄位（例：body.peak=0.6 movement.mode=slide
+                                            palette.3=#ff9ad5 color=#ff9ad5；路徑= 留空 = 恢復繼承）
               watch <id>                    存檔時自動重新 render
               icon <id> --file app.ico      用寵物產生 Windows 圖示（16～256px）
 
             共通參數：
               --pets <dir>    寵物資料夾（預設自動尋找 repo 的 pets/）
+              --extra <dir>   再多載入的寵物資料夾（可用 ; 分隔多個）
+              --user          也載入使用者自己做的寵物（%APPDATA%\DesktopPet\pets，寵物工作室存的地方）
               --out <dir>     輸出資料夾（預設 preview/）
               --scale <n>     放大倍率（預設 4）
               --seed <n>      亂數種子
@@ -77,11 +87,22 @@ public static class Program
     private static PetLibrary Load(Args a, bool print = true)
     {
         var dir = a.Get("pets") ?? FindPetsDir() ?? throw new ToolException("找不到 pets 資料夾，請用 --pets 指定");
-        var lib = PetLibrary.Load(dir);
+        var lib = PetLibrary.Load(LibraryDirs(a, dir));
         if (print)
             foreach (var d in lib.Diagnostics)
                 (d.Severity == Severity.Error ? Console.Error : Console.Out).WriteLine(d);
         return lib;
+    }
+
+    /// <summary>使用者用寵物工作室做的寵物放在這裡。</summary>
+    public static string UserPetsDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DesktopPet", "pets");
+
+    private static IEnumerable<string> LibraryDirs(Args a, string petsDir)
+    {
+        yield return petsDir;
+        if (a.Has("user")) yield return UserPetsDir;
+        foreach (var e in (a.Get("extra") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            yield return e;
     }
 
     public static string? FindPetsDir()
@@ -290,32 +311,80 @@ public static class Program
     private static int New(Args a)
     {
         var id = a.Positional.FirstOrDefault() ?? throw new ToolException("請指定新寵物的 id，例如 petkit new berry --from bobo");
+        if (!PetIds.IsValid(id)) throw new ToolException(PetIds.Rule);
         var from = a.Get("from") ?? "_slime";
         var petsDir = a.Get("pets") ?? FindPetsDir() ?? throw new ToolException("找不到 pets 資料夾");
-        var lib = PetLibrary.Load(petsDir);
+        var lib = PetLibrary.Load(LibraryDirs(a, petsDir));
         if (!lib.All.TryGetValue(from, out var baseDef)) throw new ToolException($"找不到「{from}」");
-        var dir = Path.Combine(petsDir, id);
+        var into = a.Get("into") ?? petsDir;
+        var dir = Path.Combine(into, id);
         if (Directory.Exists(dir)) throw new ToolException($"{dir} 已存在");
-        Directory.CreateDirectory(dir);
-        var palette = string.Join(",\n", new[] { 'K', 'k', '1', '2', '3', '4', '5' }
-            .Where(c => baseDef.Palette.Has(c))
-            .Select(c => $"    \"{c}\": \"{Argb.ToHex(baseDef.Palette[c])}\""));
-        var json = $$"""
+        bool inRepo = Path.GetFullPath(into).TrimEnd('/', '\\') == Path.GetFullPath(petsDir).TrimEnd('/', '\\');
+        var draft = PetDraft.CreateFrom(lib, from, id, into, a.Get("name") ?? id, inRepo ? "../pet.schema.json" : null);
+        if (a.Get("color") is { } hex)
+        {
+            if (!Argb.TryParse(hex, out var c)) throw new ToolException($"看不懂的顏色「{hex}」，請用 #rrggbb");
+            draft.SetColors(PaletteGenerator.FromBase(c));
+        }
+        else
+        {
+            // 把最常改的色票先寫出來，方便直接改
+            var palette = new JsonObject();
+            foreach (var k in new[] { 'K', 'k', '1', '2', '3', '4', '5' })
+                if (baseDef.Palette.Has(k)) palette[k.ToString()] = Argb.ToHex(baseDef.Palette[k]);
+            draft.Own["palette"] = palette;
+            draft.Rebuild();
+        }
+        if (draft.HasErrors) throw new ToolException(string.Join("\n", draft.Diagnostics));
+        draft.Save();
+        // 開頭加一行說明（載入時註解會被忽略）
+        var text = $"// 以「{from}」為基礎。只要寫想改的欄位，其餘自動繼承。欄位說明：docs/PET_FORMAT.md\n" + File.ReadAllText(draft.FilePath);
+        File.WriteAllText(draft.FilePath, text);
+        Console.WriteLine($"已建立 {draft.FilePath}");
+        Console.WriteLine($"下一步：petkit render {id}{(inRepo ? "" : $" --extra {into}")} 然後看 preview/{id}/ 的圖");
+        return 0;
+    }
+
+    /// <summary>用和寵物工作室相同的邏輯改欄位：和父定義一樣的值自動省略、改完先檢查再存檔。</summary>
+    private static int Set(Args a)
+    {
+        var id = a.Positional.FirstOrDefault() ?? throw new ToolException("請指定寵物 id，例如 petkit set berry body.peak=0.6");
+        var lib = Load(a, print: false);
+        if (lib.OwnJson(id) == null) throw new ToolException($"找不到寵物「{id}」");
+        var draft = PetDraft.Open(lib, id);
+        if (File.ReadAllText(draft.FilePath).Contains("//") && !a.Has("force"))
+            throw new ToolException($"{draft.FilePath} 裡有 // 註解，set 存檔時會移除註解。確定的話加上 --force");
+        foreach (var arg in a.Positional.Skip(1))
+        {
+            int eq = arg.IndexOf('=');
+            if (eq <= 0) throw new ToolException($"「{arg}」要寫成 路徑=值");
+            string path = arg[..eq].Trim(), value = arg[(eq + 1)..].Trim();
+            if (path == "color")
             {
-              "$schema": "../pet.schema.json",
-              // 以「{{from}}」為基礎。只要寫想改的欄位，其餘自動繼承。
-              "extends": "{{from}}",
-              "name": "{{a.Get("name") ?? id}}",
-              "description": "",
-              // 換顏色最快的方法：改這幾個色票（K/k = 輪廓，1~4 = 由暗到亮，5 = 高光）
-              "palette": {
-            {{palette}}
-              }
+                if (!Argb.TryParse(value, out var c)) throw new ToolException($"看不懂的顏色「{value}」");
+                draft.SetColors(PaletteGenerator.FromBase(c));
+                Console.WriteLine($"  palette = 依 {Argb.ToHex(c)} 自動配色");
+                continue;
             }
-            """;
-        File.WriteAllText(Path.Combine(dir, "pet.json"), json.Replace("\r\n", "\n") + "\n");
-        Console.WriteLine($"已建立 {Path.Combine(dir, "pet.json")}");
-        Console.WriteLine($"下一步：petkit render {id} 然後看 preview/{id}/ 的圖");
+            else if (value.Length == 0) draft.Reset(path);
+            else
+            {
+                JsonNode? node;
+                try { node = JsonNode.Parse(value); }
+                catch (System.Text.Json.JsonException) { node = JsonValue.Create(value); } // 不是 JSON 就當字串
+                draft.Set(path, node);
+            }
+            Console.WriteLine($"  {path} = {draft.Get(path.Split('[')[0])?.ToJsonString() ?? "（繼承）"}");
+        }
+        var problems = draft.SmokeTest(60);
+        foreach (var d in problems) (d.Severity == Severity.Error ? Console.Error : Console.Out).WriteLine(d);
+        if (problems.Any(d => d.Severity == Severity.Error))
+        {
+            Console.Error.WriteLine("✘ 有錯誤，沒有存檔");
+            return 1;
+        }
+        draft.Save();
+        Console.WriteLine($"✔ 已存檔 {draft.FilePath}");
         return 0;
     }
 
@@ -351,6 +420,7 @@ public sealed class Args
     public List<string> Positional { get; } = new();
     public string[] Raw { get; }
     private readonly Dictionary<string, string?> _opts = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "force", "user", "cursor", "trace", "gif" };
 
     public Args(string[] args)
     {
@@ -361,7 +431,8 @@ public sealed class Args
             if (args[i].StartsWith("--"))
             {
                 var key = args[i][2..];
-                string? val = i + 1 < args.Length && !args[i + 1].StartsWith("--") ? args[++i] : null;
+                // 開關型選項不吃後面的參數（不然 set --force a=1 會把 a=1 當成 --force 的值）
+                string? val = !Flags.Contains(key) && i + 1 < args.Length && !args[i + 1].StartsWith("--") ? args[++i] : null;
                 _opts[key] = val;
             }
             else Positional.Add(args[i]);

@@ -137,6 +137,15 @@ public sealed class AnimationPlayer
         _lastEventTime = -1e-6;
     }
 
+    /// <summary>跳到目前動畫的某個時間點（不觸發之前的事件）。編輯器換定義時用來接著播。</summary>
+    public void Seek(double time)
+    {
+        if (Current == null) return;
+        Time = Math.Clamp(time, 0, Current.Length);
+        _lastEventTime = Time;
+        Finished = false;
+    }
+
     public void Update(double dt, Action<ClipEvent>? onEvent)
     {
         var c = Current;

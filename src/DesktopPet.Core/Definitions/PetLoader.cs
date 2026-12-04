@@ -26,12 +26,30 @@ public sealed class PetLibrary
     public IReadOnlyList<Diagnostic> Diagnostics { get; }
     public IReadOnlyList<string> Directories { get; }
 
-    private PetLibrary(Dictionary<string, PetDefinition> all, List<Diagnostic> diags, List<string> dirs)
+    private readonly Dictionary<string, (string Dir, JsonObject Json)> _raw;
+    private readonly Dictionary<string, JsonObject> _merged;
+
+    private PetLibrary(Dictionary<string, PetDefinition> all, List<Diagnostic> diags, List<string> dirs,
+        Dictionary<string, (string Dir, JsonObject Json)> raw, Dictionary<string, JsonObject> merged)
     {
         All = all;
         Diagnostics = diags;
         Directories = dirs;
+        _raw = raw;
+        _merged = merged;
     }
+
+    /// <summary>所有定義的 id（包含 abstract 範本與載入失敗的）。</summary>
+    public IEnumerable<string> Ids => _raw.Keys;
+
+    /// <summary>這隻寵物自己的 pet.json 內容（還沒套用繼承；回傳複本）。</summary>
+    public JsonObject? OwnJson(string id) => _raw.TryGetValue(id, out var r) ? (JsonObject)r.Json.DeepClone() : null;
+
+    /// <summary>套用繼承後的完整 JSON（回傳複本）。</summary>
+    public JsonObject? ResolvedJson(string id) => _merged.TryGetValue(id, out var m) ? (JsonObject)m.DeepClone() : null;
+
+    /// <summary>這隻寵物的 pet.json 所在資料夾。</summary>
+    public string? SourceDirectory(string id) => _raw.TryGetValue(id, out var r) ? r.Dir : null;
 
     /// <summary>可放到桌面上的寵物（排除 abstract 範本），依 id 排序。</summary>
     public IEnumerable<PetDefinition> Playable => All.Values.Where(p => !p.Abstract).OrderBy(p => p.Id, StringComparer.Ordinal);
@@ -120,7 +138,7 @@ public sealed class PetLibrary
                 diags.Add(new(Severity.Error, id, "", "載入失敗：" + ex.Message));
             }
         }
-        return new PetLibrary(all, diags, dirs);
+        return new PetLibrary(all, diags, dirs, raw, merged);
     }
 }
 

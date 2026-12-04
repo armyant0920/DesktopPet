@@ -40,6 +40,13 @@ internal sealed partial class PetApp : ApplicationContext
     private string? _lastFrameError;
     private int _frameErrorCount;
 
+    // 效能統計（每秒結算一次，顯示在除錯圖層、偏低時寫進記錄檔）
+    private double _perfFrameSum, _perfFrameMax, _perfPresentSum, _perfLatSum, _perfLatMax, _perfOverlaySum;
+    private int _perfFrames, _perfOverlayCount, _perfPostedAt;
+    private double _perfLastLog = -999;
+    private bool _perfAllAsleep;
+    private string _perfText = "";
+
     public PetApp()
     {
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
@@ -294,6 +301,14 @@ internal sealed partial class PetApp : ApplicationContext
 
     private void OnTick()
     {
+        long start = Stopwatch.GetTimestamp();
+        // 節拍送出到這裡被處理，中間等了多久（UI 執行緒在忙別的事時會變大）
+        double latency = (start - _pacer.LastPostTimestamp) * 1000.0 / Stopwatch.Frequency;
+        if (latency is >= 0 and < 5000)
+        {
+            _perfLatSum += latency;
+            _perfLatMax = Math.Max(_perfLatMax, latency);
+        }
         try { Frame(); }
         catch (Exception ex)
         {
@@ -302,7 +317,14 @@ internal sealed partial class PetApp : ApplicationContext
             if (key != _lastFrameError || ++_frameErrorCount % 600 == 0) Log.Error("Frame", ex);
             _lastFrameError = key;
         }
-        finally { _pacer.Ack(); }
+        finally
+        {
+            _pacer.Ack();
+            double ms = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            _perfFrameSum += ms;
+            _perfFrameMax = Math.Max(_perfFrameMax, ms);
+            _perfFrames++;
+        }
     }
 
     private void Frame()
@@ -330,7 +352,9 @@ internal sealed partial class PetApp : ApplicationContext
                 pet.ForcedSleep = true;
             }
             h.Update(dt, cursor);
+            long p0 = Stopwatch.GetTimestamp();
             h.Present(opacity);
+            _perfPresentSum += Stopwatch.GetElapsedTime(p0).TotalMilliseconds;
             allAsleep &= pet.Asleep && !h.IsDragging;
         }
 
@@ -344,19 +368,47 @@ internal sealed partial class PetApp : ApplicationContext
             KeepFeatureWindowsOnTop();
         }
 
+        _perfAllAsleep = allAsleep;
         _frames++;
         if (now - _fpsTime >= 1)
         {
             _fps = _frames / (now - _fpsTime);
+            SummarizePerf(now - _fpsTime);
             _frames = 0;
             _fpsTime = now;
         }
 
-        if (_overlay != null && now - _lastOverlay > 0.25)
+        if (_overlay != null && now - _lastOverlay > 0.5)
         {
             _lastOverlay = now;
+            _perfOverlaySum += _overlay.LastPaintMs;
+            _perfOverlayCount++;
             _overlay.UpdateScene(_world, _pets, DebugStatus());
         }
+    }
+
+    /// <summary>
+    /// 每秒結算：節拍器送了幾次、UI 執行緒延遲多久才處理、每格花多久、更新視窗花多久、除錯圖層重畫花多久。
+    /// FPS 偏低時，看哪一項大就知道卡在哪裡。
+    /// </summary>
+    private void SummarizePerf(double seconds)
+    {
+        int posted = _pacer.PostedCount;
+        int n = Math.Max(1, _perfFrames);
+        double ticks = (posted - _perfPostedAt) / seconds;
+        _perfPostedAt = posted;
+        _perfText = $"節拍 {ticks:0}/s（{_pacer.TimerKind}）　等待 平均 {_perfLatSum / n:0.0} 最大 {_perfLatMax:0} ms　"
+            + $"每格 平均 {_perfFrameSum / n:0.0} 最大 {_perfFrameMax:0} ms（更新視窗 {_perfPresentSum / n:0.0} ms）"
+            + (_perfOverlayCount > 0 ? $"　除錯圖層重畫 {_perfOverlaySum / _perfOverlayCount:0} ms" : "")
+            + (SystemInformation.TerminalServerSession ? "　遠端桌面" : "");
+        double now = _clock.Elapsed.TotalSeconds;
+        if (_fps < 40 && !_perfAllAsleep && now - _perfLastLog > 60)
+        {
+            _perfLastLog = now;
+            Log.Info($"效能偏低：FPS {_fps:0}　{_perfText}");
+        }
+        _perfFrameSum = _perfFrameMax = _perfPresentSum = _perfLatSum = _perfLatMax = _perfOverlaySum = 0;
+        _perfFrames = _perfOverlayCount = 0;
     }
 
     private string DebugStatus()
@@ -368,6 +420,7 @@ internal sealed partial class PetApp : ApplicationContext
             $"螢幕 {string.Join("  ", _world.Screens.Select(x => $"{x.Bounds.Left:0},{x.Bounds.Top:0} {x.Bounds.Width:0}x{x.Bounds.Height:0} 工作區底 {x.WorkArea.Bottom:0}"))}",
             $"圖示 {_world.Icons.Count}（被擋 {_world.Icons.Count(i => i.Covered)}）　平台 {_world.Platforms.Count}　圖示當平台 {(_world.IconsArePlatforms ? "開" : "關")}",
             $"全螢幕 {(_fullscreen ? "是" : "否")}　專注 {(_settings.FocusMode ? "開" : "關")}",
+            _perfText,
         };
         if (s?.Error != null) lines.Add("圖示讀取錯誤：" + s.Error);
         if (s != null)
@@ -524,6 +577,7 @@ internal sealed partial class PetApp : ApplicationContext
         Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
         _settings.Save();
         ShutdownFeatures();
+        _studio?.Close();
         _pacer.Dispose();
         _scanner.Dispose();
         _watcher.Dispose();

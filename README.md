@@ -84,7 +84,8 @@ dotnet publish src/DesktopPet.App -f net8.0-windows -c Release -o publish
 | 滑鼠在寵物身上來回移動 | 摸摸 |
 | 右鍵點寵物 | 找檔案、整理桌面、換種類、調大小、去睡覺、移除… |
 | 把檔案拖到寵物身上 | 自動分類收進「桌面收納」（可在設定關閉） |
-| 系統匣圖示 | 搜尋、整理、復原、新增寵物、設定、開發者工具；左鍵雙擊 = 隱藏/顯示 |
+| 系統匣圖示 | 搜尋、整理、復原、新增寵物、寵物工作室、設定、開發者工具；左鍵雙擊 = 隱藏/顯示 |
+| 右鍵寵物 →「編輯這隻…」 | 用寵物工作室打開這隻寵物 |
 
 快捷鍵若和其他程式衝突（例如 JetBrains IDE 的 `Ctrl+Alt+S`），可在 `settings.json` 的 `hotkeys` 修改，清空字串 = 不註冊。
 
@@ -92,10 +93,33 @@ dotnet publish src/DesktopPet.App -f net8.0-windows -c Release -o publish
 
 ## 製作新的寵物
 
+### 寵物工作室（不用寫程式）
+
+系統匣 →「寵物工作室」，或在寵物上按右鍵 →「編輯這隻…」。
+
+- **左邊**：寵物清單。「內建寵物」只能看；選一隻按「以這隻為基礎做新寵物」，就會在「我的寵物」多一隻可以改的。
+- **中間**：即時預覽，用真正的引擎播放。可以輪播常用動作或指定一段動畫、換背景（深色背景方便檢查外框）、按「模擬測試」讓牠在假桌面上跑 30 秒找問題。
+- **右邊**：
+  - 「外觀與個性」：顏色（**一鍵配色**：選一個主色，自動產生陰影、亮部、外框和看得清楚的眼睛顏色）、身體形狀、果凍感、臉、移動方式、個性。粗體的欄位是這隻寵物自己改過的，按 ↺ 恢復成繼承的值。
+  - 「JSON（進階）」：直接編輯 pet.json，打完字會自動套用到預覽。
+- **儲存**（`Ctrl+S`）前會先模擬檢查；存檔後桌面上同種類的寵物會立刻換成新樣子。「放到桌面」把牠加到桌面上。
+
+自己做的寵物存在 `%APPDATA%\DesktopPet\pets\<id>\pet.json`，檔案裡只記和「基礎寵物」不同的地方。刪除的寵物不會真的刪掉，而是移到 `%APPDATA%\DesktopPet\pets-trash\`，想救回來就把資料夾搬回 `pets\`。
+
+> 工作室和 `petkit set` 存檔時會重新排版 pet.json，檔案裡的 `//` 註解會不見；想保留註解就用文字編輯器改。
+
+### 用 petkit（文字檔 + 命令列，適合 AI 協作）
+
 寵物是純文字的 JSON（`pets/<id>/pet.json`），用 `extends` 繼承範本後只要寫不一樣的部分：
 
 ```bash
-./petkit.sh new jelly --from bobo --name 果凍
+./petkit.sh new jelly --from bobo --name 果凍 --color "#e0609a"
+```
+
+`--color` 和工作室的一鍵配色一樣，依主色自動配好整組顏色。改欄位可以直接改 JSON，或用和工作室相同邏輯的 `set`（和繼承來的值一樣時會自動省略，存檔前先模擬檢查）：
+
+```bash
+./petkit.sh set jelly body.peak=0.7 movement.mode=slide face.blush.always=true
 ```
 
 ```bash
@@ -114,7 +138,7 @@ Windows 上用 `petkit` 代替 `./petkit.sh`。`render` 會在 `preview/jelly/` 
 - 給 AI 協作者的工作流程：[AGENTS.md](AGENTS.md)
 - JSON Schema：[pets/pet.schema.json](pets/pet.schema.json)（VS Code 會自動提示欄位）
 
-自己做的寵物可以放在 `%APPDATA%\DesktopPet\pets\`（同 id 會覆蓋內建的），或在 `settings.json` 的 `extraPetFolders` 加上任何資料夾。
+自己做的寵物可以放在 `%APPDATA%\DesktopPet\pets\`（同 id 會覆蓋內建的），或在 `settings.json` 的 `extraPetFolders` 加上任何資料夾。petkit 加上 `--user` 會一起載入工作室做的寵物，`--extra <資料夾>` 載入其他資料夾。
 
 ## 專案結構
 
@@ -122,7 +146,8 @@ Windows 上用 `petkit` 代替 `./petkit.sh`。`render` 會在 `preview/jelly/` 
 pets/                     寵物定義（JSON）＋ schema
 src/DesktopPet.Core/      跨平台核心：像素繪製、動畫、物理、行為 AI、定義檔載入（不依賴 UI）
   Features/               實用功能的邏輯：檔案分類、整理/復原（Organizer）、檔名索引（FileIndex）
-src/DesktopPet.App/       Windows 程式：分層視窗、系統匣、快捷鍵、讀取桌面圖示、搜尋與整理視窗
+  Editing/                編輯寵物的邏輯（PetDraft、一鍵配色、欄位清單）：寵物工作室和 petkit set 共用
+src/DesktopPet.App/       Windows 程式：分層視窗、系統匣、快捷鍵、讀取桌面圖示、搜尋與整理視窗、寵物工作室
 src/DesktopPet.Tools/     petkit 命令列工具（驗證、輸出 PNG/GIF、模擬）
 tests/                    單元測試（含「所有內建寵物都能載入、模擬 2 分鐘不出錯」）
 docs/                     文件與圖片
@@ -140,7 +165,7 @@ docs/                     文件與圖片
 
 - **M1（完成）**：桌面寵物本體、8 種史萊姆、互動、專注模式、petkit、熱重載。
 - **M3（進行中）**：✔ 搜尋檔案、✔ 整理桌面 + 復原、✔ 把檔案拖給寵物收納；接下來：提醒／番茄鐘、自訂分類規則。
-- **M2**：視覺化編輯器（即時預覽、調色盤、關鍵影格曲線）、更多寵物種類（非史萊姆的骨架）、站在視窗標題列上。
+- **M2（進行中）**：✔ 寵物工作室（即時預覽、一鍵配色、形狀與個性滑桿、JSON 編輯）；接下來：關鍵影格曲線編輯、更多寵物種類（非史萊姆的骨架）、站在視窗標題列上。
 
 ## 已知限制
 

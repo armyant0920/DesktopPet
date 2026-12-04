@@ -37,7 +37,10 @@ tests/                   xUnit 測試
 ## 工作流程
 
 1. 讀 `docs/PET_FORMAT.md`，再讀範本 `pets/_slime/pet.json` 和一兩個現有品種（例如 `spark`、`mochi`）。
-2. 新寵物：`./petkit.sh new <id> --from <最像的現有品種> --name <中文名>`，再修改。
+2. 新寵物：`./petkit.sh new <id> --from <最像的現有品種> --name <中文名> [--color #主色]`，再修改。
+   - `--color` 依主色自動產生整組調色盤（陰影往藍紫、亮部往黃偏移，身體偏暗時眼睛自動用亮色）。
+   - 改欄位可以直接編輯 JSON，或用 `./petkit.sh set <id> body.peak=0.7 movement.mode=slide color=#5fd3b0`：和繼承值相同會自動省略、存檔前先模擬檢查。`set` 會重新排版並移除 `//` 註解，檔案有註解時要加 `--force`。
+   - 使用者用「寵物工作室」做的寵物在 `%APPDATA%\DesktopPet\pets`：petkit 加 `--user` 載入；其他資料夾用 `--extra <dir>`。
 3. 小步修改 → `validate` → `render`/`sheet` → **看圖** → 再修改。一次改一個面向（先形狀與顏色，再表情，再動畫節奏，最後特效）。
 4. 完成前：
    - `./petkit.sh validate` 全部通過（0 個錯誤）
@@ -71,6 +74,7 @@ tests/                   xUnit 測試
 - `DesktopPet.Core` 不可依賴任何 UI 或 Windows API，也不加 NuGet 套件。
 - 新的行為：在 `Simulation/Behaviors.cs` 繼承 `Behavior`，用 `yield return` 寫成一步一步的流程，然後在 `BehaviorRegistry` 註冊名稱；`pet.json` 的 `brain` 就能用。
 - 新的動畫通道：`DefinitionParser.NumericChannels` + `Pet.BuildPose()` + `SlimeRig`。
+- 編輯寵物的邏輯在 `DesktopPet.Core/Editing/`：`PetDraft`（只寫和父定義不同的欄位、有錯誤時保留上一個好的定義）、`PaletteGenerator`（一鍵配色）、`EditorFields`（工作室右邊的欄位清單）。工作室的視窗只負責顯示；要加新的可調欄位，在 `EditorFields.All` 加一行，`EditorFieldTests` 會自動把滑桿拉到兩端跑模擬。
 - 新的實用功能（搜尋、整理…）：邏輯放 `DesktopPet.Core/Features/`（純 C#、寫單元測試），視窗與選單放 `DesktopPet.App`（`PetApp.Features.cs`、`UI/`）。寵物要對功能做反應時用 `Pet.React(...)`。
 - 會動到使用者檔案的功能：**絕不刪除**，先給預覽，執行後寫紀錄（`MoveJournal`）讓使用者可以復原。
 - 建置與測試：

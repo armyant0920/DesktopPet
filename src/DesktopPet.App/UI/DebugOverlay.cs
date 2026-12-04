@@ -14,6 +14,9 @@ internal sealed class DebugOverlay : Form
     private string _status = "";
     private static readonly Color Key = Color.FromArgb(255, 1, 0, 1);
 
+    /// <summary>上一次重畫花了多久（毫秒）。整個螢幕大小的圖層重畫可能很花時間。</summary>
+    public double LastPaintMs { get; private set; }
+
     public DebugOverlay()
     {
         FormBorderStyle = FormBorderStyle.None;
@@ -54,6 +57,13 @@ internal sealed class DebugOverlay : Form
     }
 
     protected override void OnPaint(PaintEventArgs e)
+    {
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        try { PaintScene(e); }
+        finally { LastPaintMs = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds; }
+    }
+
+    private void PaintScene(PaintEventArgs e)
     {
         var w = _world;
         if (w == null) return;

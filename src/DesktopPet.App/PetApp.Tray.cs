@@ -25,6 +25,7 @@ internal sealed partial class PetApp
         _miFocus = Item("專注模式（睡覺、不擋滑鼠）", () => SetFocusMode(!_settings.FocusMode), _settings.Hotkeys.FocusMode);
         var miSummon = Item("叫過來", () => { SetHidden(false); Summon(); }, _settings.Hotkeys.Summon);
         _miAdd = new ToolStripMenuItem("新增寵物");
+        var miStudio = Item("寵物工作室（做新寵物、改顏色和個性）…", () => ShowStudio());
         _miPets = new ToolStripMenuItem("桌面上的寵物");
         _miSize = new ToolStripMenuItem("大小（全部）");
         foreach (var (level, label) in AppSettings.SizeLevels)
@@ -60,6 +61,7 @@ internal sealed partial class PetApp
         dev.DropDownItems.AddRange(new ToolStripItem[]
         {
             _miDebug,
+            Item("寵物工作室…", () => ShowStudio()),
             Item("重新載入寵物定義", () => LoadLibrary(initial: false)),
             new ToolStripSeparator(),
             Item("開啟內建寵物資料夾", () => OpenPath(AppPaths.BuiltInPets)),
@@ -72,7 +74,7 @@ internal sealed partial class PetApp
             header, new ToolStripSeparator(),
             _miVisible, _miFocus, miSummon, new ToolStripSeparator(),
             miSearch, miOrganize, _miUndo, miOpenBox, new ToolStripSeparator(),
-            _miAdd, _miPets, _miSize, new ToolStripSeparator(),
+            _miAdd, _miPets, _miSize, miStudio, new ToolStripSeparator(),
             settings, dev, new ToolStripSeparator(),
             Item("結束", Quit),
         });
@@ -185,6 +187,7 @@ internal sealed partial class PetApp
             size.DropDownItems.Add(mi);
         }
         yield return size;
+        yield return Item("編輯這隻…（寵物工作室）", () => ShowStudio(pet.Def.Id));
         yield return Item("移除這隻", () => RemovePet(host));
     }
 
