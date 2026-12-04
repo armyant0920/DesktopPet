@@ -121,6 +121,14 @@ public sealed class World
     public bool CursorKnown { get; set; }
     public bool MouseButtonDown { get; set; }
 
+    /// <summary>
+    /// 使用者正在打字的地方（null = 沒有在打字）。擋到的寵物會變淡、讓滑鼠穿透，然後走開；
+    /// 其他寵物不會走進來。由 <see cref="TypingTracker"/> 算出。
+    /// </summary>
+    public RectD? KeepClear { get; set; }
+    /// <summary>擋到打字的寵物變淡到多少（0～1）。</summary>
+    public double KeepClearOpacity { get; set; } = 0.3;
+
     private readonly List<Platform> _platforms = new();
     private readonly List<RectD> _obstacles = new();
     private readonly List<WindowSurface> _windows = new();

@@ -324,6 +324,9 @@ public static class ClimbPlanner
             double sx = pet.ClingX(w);
             if (sx < g.Left || sx > g.Right) continue; // 走不到牆邊
             if (sx - pet.HalfWidth < b.Left || sx + pet.HalfWidth > b.Right) continue;
+            // 活動範圍外的視窗不爬；爬牆的路線會擋到打字的地方也不爬
+            if (!pet.InArea(sx)) continue;
+            if (pet.World.KeepClear is { } zone && new RectD(sx - pet.HalfWidth, w.Top - pet.BodyHeight, sx + pet.HalfWidth, g.Top).Intersects(zone)) continue;
             if (w.Bottom < g.Top - reach) continue; // 牆底太高，跳不到
             if (w.Top > g.Top - pet.BodyHeight * 1.5) continue; // 太矮了，不用爬
             double d = Math.Abs(sx - pet.Pos.X);

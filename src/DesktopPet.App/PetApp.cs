@@ -178,6 +178,7 @@ internal sealed partial class PetApp : ApplicationContext
         host.Released = OnPetReleased;
         host.Window.ClickThrough = _settings.FocusMode;
         if (_settings.FocusMode) host.Pet.ForcedSleep = true;
+        host.Pet.Area = AreaOf(entry);
         // 住在資料夾裡的寵物：等那個資料夾打開才出現
         host.Pet.HomeKey = WindowSurface.KeyOf(entry.Home);
         host.Away = host.Pet.IsResident;
@@ -345,6 +346,7 @@ internal sealed partial class PetApp : ApplicationContext
         _world.CursorKnown = true;
         int button = Native.GetSystemMetrics(Native.SM_SWAPBUTTON) != 0 ? 0x02 : 0x01;
         _world.MouseButtonDown = Native.GetAsyncKeyState(button) < 0;
+        UpdateTyping(now, dt, cursor);
 
         PollWindows(now);
         RefreshPetHandles();
@@ -356,14 +358,15 @@ internal sealed partial class PetApp : ApplicationContext
             var pet = h.Pet;
             if (!UpdatePresence(h)) continue; // 住在資料夾裡、但資料夾沒開著
             // 專注模式時，剛好在空中的寵物落地後也要睡
-            if (_settings.FocusMode && !pet.Asleep && !pet.IsBusyInAir && !h.IsDragging && pet.Brain.CurrentName != "sleep(dnd)")
+            if (_settings.FocusMode && !pet.Asleep && !pet.IsBusyInAir && !h.IsDragging && !pet.MakingWay && pet.Brain.CurrentName != "sleep(dnd)")
             {
                 pet.ForcedSleep = false;
                 pet.ForcedSleep = true;
             }
             h.Update(dt, cursor);
+            ApplyPassThrough(h);
             long p0 = Stopwatch.GetTimestamp();
-            h.Present(opacity);
+            h.Present(opacity * pet.Fade);
             KeepZOrder(h, now);
             _perfPresentSum += Stopwatch.GetElapsedTime(p0).TotalMilliseconds;
             allAsleep &= pet.Asleep && !h.IsDragging;
@@ -433,6 +436,7 @@ internal sealed partial class PetApp : ApplicationContext
             $"螢幕 {string.Join("  ", _world.Screens.Select(x => $"{x.Bounds.Left:0},{x.Bounds.Top:0} {x.Bounds.Width:0}x{x.Bounds.Height:0} 工作區底 {x.WorkArea.Bottom:0}"))}",
             $"圖示 {_world.Icons.Count}（被擋 {_world.Icons.Count(i => i.Covered)}）　平台 {_world.Platforms.Count}　圖示當平台 {(_world.IconsArePlatforms ? "開" : "關")}",
             $"全螢幕 {(_fullscreen ? "是（" + _lastSnapshot?.FullscreenReason + "）" : "否")}　專注 {(_settings.FocusMode ? "開" : "關")}",
+            TypingDebugLine(),
             _perfText,
         };
         if (s?.Error != null) lines.Add("圖示讀取錯誤：" + s.Error);
@@ -489,7 +493,8 @@ internal sealed partial class PetApp : ApplicationContext
     {
         if (_disposed) return;
         _world.SetScreens(ReadScreens());
-        _scanner.DpiScale = PrimaryDpiScale();
+        _dpi = PrimaryDpiScale();
+        _scanner.DpiScale = _dpi;
         foreach (var h in _pets)
         {
             h.SetPixelScale(PixelScaleFor(h.Entry));

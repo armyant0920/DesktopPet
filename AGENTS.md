@@ -28,6 +28,7 @@ tests/                   xUnit 測試
 ./petkit.sh lineup                        # 4. 和其他寵物排在一起比較大小、色調
 ./petkit.sh sim --pets <id> --seconds 30 --cursor --trace   # 5. 在模擬桌面跑真正的 AI，看行為是否合理
 ./petkit.sh sim --pets <id> --windows 3 --home --move-windows --trace   # 6. 爬資料夾視窗、住在資料夾裡、視窗被拖動
+./petkit.sh sim --pets all --typing --area right --trace                # 7. 打字時讓路、活動範圍
 ```
 
 - Windows 上用 `petkit` 取代 `./petkit.sh`。
@@ -80,6 +81,12 @@ tests/                   xUnit 測試
   - 寵物有四種狀態：站著／在空中／抓著牆（`Clinging`）／由步驟直接控制位置（`Scripted`，不跑物理）。在步驟裡要放手時用 `LetGo`、`TumbleOff`，**不要**在步驟裡呼叫 `Brain.Interrupt`。
   - 住在資料夾裡：`Pet.HomeKey`（資料夾路徑的 key）、`HomeWindow`、`AtHome()`、`MoveInto()`、`ArriveHome()`。
   - 測試在 `tests/.../WindowTests.cs`；`TestDesktop.WindowMover` 會模擬使用者拖動、縮放、最小化視窗。
+- 打字時讓路與活動範圍（`Simulation/KeepClear.cs`、`Pet.Limits.cs`、`LimitBehaviors.cs`）：
+  - App 只負責找出打字的位置（`Platform/TypingWatcher.cs`：「有輸入但滑鼠沒動」+ 系統的文字插入點；**不讀按鍵、不裝鍵盤掛鉤**），交給 `TypingTracker`（停手後維持幾秒、連續打字時合併範圍）→ `World.KeepClear`。範圍怎麼算在 `TypingZone`（純函式，有測試）。
+  - 擋到的寵物：`Pet.InTheWay`、`Pet.Fade`（App 拿來調透明度與滑鼠穿透），由 `Pet` 直接打斷目前的行為改做 `MakeWayBehavior`。
+  - `Pet.Area`（螢幕 x 範圍）；`ActiveArea` 是實際生效的範圍（住在資料夾裡、家開著時是 null）。在外面時 `Brain` 會先排 `ReturnToAreaBehavior`。
+  - 走路、漂浮時由物理層擋住（`CrossesLimit`）；新的行為挑目標時用 `SafeWalkTarget`／`SafeFloatTarget`／`InArea`／`WouldBeInTheWay`。讓路、回範圍、回家的行為把 `KeepsToArea` 設成 false。
+  - 測試在 `tests/.../KeepClearTests.cs`；`TestDesktop.SmokeTest` 也會隨機開關打字範圍與活動範圍。
 - 新的動畫通道：`DefinitionParser.NumericChannels` + `Pet.BuildPose()` + `SlimeRig`。
 - 編輯寵物的邏輯在 `DesktopPet.Core/Editing/`：`PetDraft`（只寫和父定義不同的欄位、有錯誤時保留上一個好的定義）、`PaletteGenerator`（一鍵配色）、`EditorFields`（工作室右邊的欄位清單）、`Decorations`（裝飾目錄與混搭：複製像素圖、調色盤字元衝突時改字元、拿掉時清理）、`FaceStyles`（眼睛與嘴巴樣式，像素圖在範本 `_slime`）。工作室的視窗只負責顯示；要加新的可調欄位，在 `EditorFields.All` 加一行，`EditorFieldTests` 會自動把滑桿拉到兩端跑模擬；新品種的裝飾不用寫程式，加上 `"label"` 就會出現在混搭清單，`DecorationTests` 會自動把每個裝飾加到每隻寵物身上測試。
 - 新的實用功能（搜尋、整理…）：邏輯放 `DesktopPet.Core/Features/`（純 C#、寫單元測試），視窗與選單放 `DesktopPet.App`（`PetApp.Features.cs`、`UI/`）。寵物要對功能做反應時用 `Pet.React(...)`。

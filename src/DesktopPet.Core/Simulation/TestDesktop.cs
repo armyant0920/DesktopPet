@@ -172,6 +172,15 @@ public static class TestDesktop
                 pet.EndDrag(new Vec2(rng.Range(-1500, 1500), rng.Range(-1500, 500)));
             }
             if (rng.Chance(0.001)) pet.ForcedSleep = !pet.ForcedSleep;
+            // 使用者打字（要讓路）、設定活動範圍
+            if (rng.Chance(0.003))
+                world.KeepClear = world.KeepClear == null
+                    ? RectD.FromXYWH(rng.Range(0, 1000), rng.Range(100, 650), rng.Range(80, 500), rng.Range(30, 160)) : null;
+            if (rng.Chance(0.002))
+            {
+                double a = rng.Range(0, 1200);
+                pet.Area = pet.Area == null ? new Range2(a, a + rng.Range(10, 600)) : null;
+            }
             mover.Update(dt);
             pet.Update(dt);
             if (!MathX.IsFinite(pet.Pos.X) || !MathX.IsFinite(pet.Pos.Y))

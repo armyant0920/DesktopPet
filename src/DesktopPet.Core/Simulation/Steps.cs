@@ -210,12 +210,14 @@ public sealed class FloatTo : Step
         int dir = Math.Sign(_target.X - pet.Pos.X);
         if (dir != 0) pet.Facing = dir;
         pet.Motor = new Motor(MotorKind.FloatTo, _target.X, _target, _speedMul, true);
+        pet.LastMove = MoveResult.None;
     }
 
     public override bool Update(Pet pet, double dt)
     {
         _t += dt;
-        return (pet.Pos - _target).Length < 3 * pet.Scale || _t > 25;
+        // Edge = 被打字的地方或活動範圍擋住
+        return (pet.Pos - _target).Length < 3 * pet.Scale || pet.LastMove == MoveResult.Edge || _t > 25;
     }
 
     public override void End(Pet pet) => pet.Motor = Motor.None;

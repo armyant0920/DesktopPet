@@ -103,11 +103,27 @@ internal sealed class DebugOverlay : Form
         foreach (var wall in w.Walls)
             g.DrawLine(winPen, (int)wall.X - ox, (int)wall.Top - oy, (int)wall.X - ox, (int)wall.Bottom - oy);
 
+        // 打字時讓路：要讓開的範圍（橘紅色虛線）
+        if (w.KeepClear is { } zone)
+        {
+            using var zonePen = new Pen(Color.OrangeRed, 2) { DashStyle = System.Drawing.Drawing2D.DashStyle.Dash };
+            g.DrawRectangle(zonePen, R(zone.Left, zone.Top, zone.Right, zone.Bottom));
+            g.DrawString("打字中：寵物讓開", font, Brushes.OrangeRed, (float)(zone.Left - ox + 4), (float)(zone.Top - oy + 3));
+        }
+        using var areaPen = new Pen(Color.MediumSpringGreen, 2);
         foreach (var h in _pets)
         {
             var pet = h.Pet;
             var br = pet.BodyRect;
-            g.DrawRectangle(Pens.Magenta, R(br.Left, br.Top, br.Right, br.Bottom));
+            g.DrawRectangle(pet.InTheWay ? Pens.OrangeRed : Pens.Magenta, R(br.Left, br.Top, br.Right, br.Bottom));
+            if (pet.ActiveArea is { } area)
+            {
+                // 活動範圍：寵物腳下的綠色括號
+                int y = (int)pet.Pos.Y - oy + 2, l = (int)area.Min - ox, r = (int)area.Max - ox;
+                g.DrawLine(areaPen, l, y, r, y);
+                g.DrawLine(areaPen, l, y - 8, l, y);
+                g.DrawLine(areaPen, r, y - 8, r, y);
+            }
             string where = pet.Clinging ? "wall" : pet.Scripted ? "script" : pet.Grounded ? pet.Ground?.Kind.ToString() ?? "" : "air";
             string text = $"{pet.Def.Id} {pet.Brain.CurrentName ?? "-"}/{pet.Anim.Current?.Name} {where}"
                 + (pet.IsResident ? $" 家:{h.Entry.Home}{(pet.AtHome() ? "" : "（不在家）")}" : "");

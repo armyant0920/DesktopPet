@@ -12,6 +12,7 @@ public sealed class Brain
     private string? _lastName;
 
     public string? CurrentName => _current?.Name;
+    public Behavior? Current => _current;
     public Step? CurrentStep => _step;
     public IReadOnlyList<Behavior> Behaviors => _behaviors;
 
@@ -97,9 +98,13 @@ public sealed class Brain
 
     private Behavior? PickNext(Pet pet)
     {
-        // 內建的優先事項：抓在牆上就先處理好；住在資料夾裡的寵物不在家就回家
+        // 內建的優先事項：抓在牆上就先處理好；專注模式繼續睡；住在資料夾裡的寵物不在家就回家；
+        // 在活動範圍外面就回去（打字時讓路是 Pet 直接打斷，不在這裡）
         if (pet.Clinging) return new HoldOnBehavior();
+        if (pet.ForcedSleep && (pet.Grounded || pet.Def.Movement.Mode == MoveMode.Float))
+            return new SleepBehavior { Forced = true, Config = new BehaviorConfig { Name = "sleep" } };
         if (HomeBehavior.ShouldStart(pet)) return new HomeBehavior();
+        if (ReturnToAreaBehavior.ShouldStart(pet)) return new ReturnToAreaBehavior();
         var candidates = _behaviors.Where(b => b.CanStart(pet)).ToList();
         if (candidates.Count == 0) return null;
         return pet.Rng.PickWeighted(candidates, b =>

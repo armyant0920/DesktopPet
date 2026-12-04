@@ -19,6 +19,10 @@ public static class Simulator
         public bool Home;
         /// <summary>模擬使用者移動、縮放、最小化視窗。</summary>
         public bool MoveWindows;
+        /// <summary>模擬使用者在畫面下方的輸入框打字（寵物要讓路）。</summary>
+        public bool Typing;
+        /// <summary>所有寵物的活動範圍（螢幕 x）；null = 不限。</summary>
+        public Range2? Area;
     }
 
     public sealed record Result(List<PixelCanvas> Frames, PixelCanvas Snapshots, List<string> Log);
@@ -39,6 +43,8 @@ public static class Simulator
         }
         if (o.Home && pets.Count > 0 && world.Windows.Count > 0)
             pets[0].HomeKey = world.Windows[Math.Min(1, world.Windows.Count - 1)].FolderKey;
+        foreach (var p in pets) p.Area = o.Area;
+        var typing = o.Typing ? new FakeTyping(world, o.Seed) : null;
 
         var log = new List<string>();
         var last = pets.Select(_ => "").ToArray();
@@ -56,6 +62,7 @@ public static class Simulator
             double t = step * simDt;
             if (o.Cursor) DriveCursor(world, pets, t, ref clicked);
             mover?.Update(simDt);
+            typing?.Update(t, simDt);
             foreach (var p in pets) p.Update(simDt);
 
             for (int i = 0; i < pets.Count; i++)
@@ -64,14 +71,14 @@ public static class Simulator
                 string state = $"{p.Brain.CurrentName ?? "-"}/{p.Anim.Current?.Name}";
                 if (state != last[i])
                 {
-                    if (o.Trace) log.Add($"{t,6:0.00}s {p.Def.Id,-7} {state,-28} pos={p.Pos} {(p.Grounded ? p.Ground?.Kind.ToString() : p.Clinging ? "Wall" : p.Scripted ? "Script" : "air")}{(p.IsResident ? (p.AtHome() ? " 在家" : " 不在家") : "")}");
+                    if (o.Trace) log.Add($"{t,6:0.00}s {p.Def.Id,-7} {state,-28} pos={p.Pos} {(p.Grounded ? p.Ground?.Kind.ToString() : p.Clinging ? "Wall" : p.Scripted ? "Script" : "air")}{(p.IsResident ? (p.AtHome() ? " 在家" : " 不在家") : "")}{(p.InTheWay ? " 擋到打字" : "")}");
                     last[i] = state;
                 }
             }
 
             if (step % stepsPerFrame == 0 || step % snapEvery == 0)
             {
-                var scene = DrawScene(world, pets, canvas, o);
+                var scene = DrawScene(world, pets, canvas, o, typing);
                 if (step % stepsPerFrame == 0) frames.Add(scene);
                 if (step % snapEvery == 0 && snaps.Count < 8) snaps.Add(scene);
             }
@@ -116,7 +123,7 @@ public static class Simulator
         }
     }
 
-    private static PixelCanvas DrawScene(World world, List<Pet> pets, PixelCanvas petCanvas, Options o)
+    private static PixelCanvas DrawScene(World world, List<Pet> pets, PixelCanvas petCanvas, Options o, FakeTyping? typing)
     {
         var c = new PixelCanvas(o.Width, o.Height);
         for (int y = 0; y < o.Height; y++)
@@ -151,11 +158,29 @@ public static class Simulator
                 c.FillRect(ix - 2, iy + 26, 30, 3, 0xFFB8BFCC, blend: false);
             }
         }
+        if (o.Area is { } area)
+        {
+            // 活動範圍：工作列上的綠色帶子
+            int l = (int)Math.Max(0, area.Min), r = (int)Math.Min(o.Width, area.Max), top = o.Height - TestDesktop.Taskbar;
+            c.FillRect(l, top, r - l, 5, 0xC060D080);
+            c.FillRect(l, top - 10, 2, 15, 0xFF60D080, blend: false);
+            c.FillRect(r - 2, top - 10, 2, 15, 0xFF60D080, blend: false);
+            MiniFont.Draw(c, "AREA", l + 4, top + 8, 0xFF60D080);
+        }
+        typing?.Draw(c);
         foreach (var p in pets)
         {
             p.Render(petCanvas);
             var (ox, oy) = p.CanvasOrigin;
-            c.Draw(petCanvas, ox, oy, (int)p.Scale);
+            c.Draw(petCanvas, ox, oy, (int)p.Scale, p.Fade);
+        }
+        if (world.KeepClear is { } zone)
+        {
+            // 要讓開的範圍：橘色虛線
+            int zl = (int)zone.Left, zt = (int)zone.Top, zr = (int)zone.Right - 1, zb = (int)zone.Bottom - 1;
+            for (int x = zl; x <= zr; x++) if ((x / 4) % 2 == 0) { c.Set(x, zt, 0xFFFF9A3C); c.Set(x, zb, 0xFFFF9A3C); }
+            for (int y = zt; y <= zb; y++) if ((y / 4) % 2 == 0) { c.Set(zl, y, 0xFFFF9A3C); c.Set(zr, y, 0xFFFF9A3C); }
+            MiniFont.Draw(c, "TYPING", zl + 3, zt + 3, 0xFFFF9A3C);
         }
         if (world.CursorKnown)
         {
@@ -165,6 +190,74 @@ public static class Simulator
             c.Set(cx, cy, 0xFF000000);
         }
         return c;
+    }
+
+    /// <summary>
+    /// 假的打字：畫面下方有兩個輸入框（像聊天程式的輸入列、搜尋框），分兩段時間打字，中間停下來。
+    /// 和 App 一樣只把「插入點在哪」交給 <see cref="TypingTracker"/>。
+    /// </summary>
+    private sealed class FakeTyping
+    {
+        private readonly World _world;
+        private readonly Rng _rng;
+        private readonly RectD[] _boxes;
+        private readonly (double From, double To, int Box)[] _bursts = { (2.5, 8.5, 0), (15, 20, 1) };
+        private readonly TypingTracker _tracker = new();
+        private readonly int[] _chars;
+        private double _next;
+        private double _t;
+
+        public FakeTyping(World world, int seed)
+        {
+            _world = world;
+            _rng = new Rng(seed * 7 + 1);
+            var b = world.Bounds;
+            double floor = world.NearestFloor(b.CenterX).Top;
+            _boxes = new[]
+            {
+                new RectD(Math.Round(b.Width * 0.34), floor - 36, Math.Round(b.Width * 0.74), floor - 10),
+                new RectD(Math.Round(b.Width * 0.04), floor - 36, Math.Round(b.Width * 0.30), floor - 10),
+            };
+            _chars = new int[_boxes.Length];
+        }
+
+        private static RectD Caret(RectD box, int chars) => RectD.FromXYWH(box.Left + 8 + chars * 6, box.Top + 6, 1, box.Height - 12);
+
+        public void Update(double t, double dt)
+        {
+            _t = t;
+            foreach (var (from, to, i) in _bursts)
+            {
+                if (t < from || t >= to || t < _next) continue;
+                var box = _boxes[i];
+                // 打滿一行 = 送出，清空
+                if (box.Left + 8 + (_chars[i] + 1) * 6 > box.Right - 8) _chars[i] = 0;
+                _chars[i]++;
+                if (TypingZone.From(Caret(box, _chars[i]), box, null, _world.Bounds) is var (zone, source))
+                    _tracker.Typed(zone, source);
+                _next = t + _rng.Range(0.06, 0.2) + (_rng.Chance(0.08) ? 0.6 : 0);
+            }
+            _tracker.Update(dt);
+            _world.KeepClear = _tracker.Zone;
+        }
+
+        public void Draw(PixelCanvas c)
+        {
+            for (int i = 0; i < _boxes.Length; i++)
+            {
+                var box = _boxes[i];
+                c.FillRect((int)box.Left, (int)box.Top, (int)box.Width, (int)box.Height, 0xFFFDFDFD, blend: false);
+                c.StrokeRect((int)box.Left, (int)box.Top, (int)box.Width, (int)box.Height, 0xFF8C96A8);
+                for (int k = 0; k < _chars[i]; k++)
+                    if (k % 7 != 6) c.FillRect((int)box.Left + 8 + k * 6, (int)box.Top + 9, 5, 8, 0xFF3A4150, blend: false);
+                bool typingHere = _bursts.Any(x => x.Box == i && _t >= x.From && _t < x.To + 1);
+                if (typingHere && (int)(_t * 2.5) % 2 == 0)
+                {
+                    var caret = Caret(box, _chars[i]);
+                    c.FillRect((int)caret.Left + 1, (int)caret.Top, 1, (int)caret.Height, 0xFF1A1E26, blend: false);
+                }
+            }
+        }
     }
 
     /// <summary>快速壓力測試：隨機點擊、拖曳、丟擲，確認不會當掉或跑出畫面。</summary>

@@ -138,13 +138,14 @@ public sealed class PixelCanvas
     }
 
     /// <summary>把另一張畫布以整數倍放大後疊上來（最近鄰，保持像素銳利）。</summary>
-    public void Draw(PixelCanvas src, int dx, int dy, int scale = 1)
+    public void Draw(PixelCanvas src, int dx, int dy, int scale = 1, double opacity = 1)
     {
         for (int sy = 0; sy < src.Height; sy++)
         for (int sx = 0; sx < src.Width; sx++)
         {
             uint c = src.Pixels[sy * src.Width + sx];
             if (Argb.A(c) == 0) continue;
+            if (opacity < 1) c = Argb.WithAlpha(c, opacity);
             for (int oy = 0; oy < scale; oy++)
             for (int ox = 0; ox < scale; ox++)
                 Blend(dx + sx * scale + ox, dy + sy * scale + oy, c);

@@ -17,7 +17,7 @@ public readonly record struct Motor(MotorKind Kind, double TargetX, Vec2 Target,
 /// 這個類別不依賴任何 UI，平台層只需要：每幀呼叫 Update()、Render()，並轉送滑鼠事件。
 /// 座標：世界座標為螢幕實體像素；Pos 是「腳底中心」。
 /// </summary>
-public sealed class Pet
+public sealed partial class Pet
 {
     private static int _nextId;
 
@@ -533,6 +533,7 @@ public sealed class Pet
         }
 
         UpdatePetting(dt);
+        UpdateKeepClear(dt);
 
         if (Dragged) UpdateDrag(dt);
         else
@@ -670,6 +671,14 @@ public sealed class Pet
         double nx = Math.Clamp(Pos.X + Vel.X * dt, b.Left + HalfWidth, b.Right - HalfWidth);
         var floor = World.NearestFloor(nx);
         double ny = Math.Clamp(Pos.Y + Vel.Y * dt, b.Top + BodyHeight * 1.3, floor.Top - 2 * Scale);
+        if (CrossesLimit(nx, ny))
+        {
+            // 不飄進打字的地方、不飄出活動範圍
+            nx = Pos.X;
+            ny = Pos.Y;
+            Vel = Vec2.Zero;
+            LastMove = MoveResult.Edge;
+        }
         Pos = new Vec2(nx, ny);
         if (!MathX.IsFinite(Pos.X) || !MathX.IsFinite(Pos.Y)) Rescue();
     }
@@ -692,6 +701,11 @@ public sealed class Pet
                 BlockedBy = o;
                 return;
             }
+        }
+        if (CrossesLimit(nx, Pos.Y))
+        {
+            LastMove = MoveResult.Edge;
+            return;
         }
         if (Motor.Kind == MotorKind.Walk && !Motor.AllowDrop && World.FindSupport(nx, Pos.Y, 3) == null)
         {
@@ -737,7 +751,7 @@ public sealed class Pet
     {
         var w = World;
         _petAccum = Math.Max(0, _petAccum - dt * 25 * Scale);
-        if (w.CursorKnown && !w.MouseButtonDown && !Dragged)
+        if (w.CursorKnown && !w.MouseButtonDown && !Dragged && !InTheWay) // 讓路時滑鼠穿透，不能摸
         {
             var r = BodyRect.Inflate(4 * Scale, 2 * Scale);
             if (r.Contains(w.Cursor.X, w.Cursor.Y) && r.Contains(_lastCursor.X, _lastCursor.Y))

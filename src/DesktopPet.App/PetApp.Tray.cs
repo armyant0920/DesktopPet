@@ -46,6 +46,8 @@ internal sealed partial class PetApp
         _miIcons = Item("可以站在桌面圖示上", () => SetIconsArePlatforms(!_settings.IconsArePlatforms));
         _miWindows = Item("和資料夾視窗互動（爬上去、住進資料夾）", () => SetWindowsArePlatforms(!_settings.WindowsArePlatforms));
         _miFullscreen = Item("全螢幕程式執行時自動隱藏", () => SetHideWhenFullscreen(!_settings.HideWhenFullscreen));
+        _miMakeWay = Item("打字時讓路（擋到的寵物變淡、走開）", () => SetMakeWayWhileTyping(!_settings.MakeWayWhileTyping));
+        _miMakeWay.ToolTipText = "只看「有沒有在打字」和文字游標的位置，不會讀取或記錄按了哪些鍵。";
         _miAutostart = Item("開機時自動啟動", () =>
         {
             try { Autostart.Set(!Autostart.IsEnabled); } catch (Exception ex) { Log.Error("Autostart", ex); }
@@ -53,7 +55,7 @@ internal sealed partial class PetApp
         });
         settings.DropDownItems.AddRange(new ToolStripItem[]
         {
-            _miIcons, _miWindows, _miFullscreen, _miDropOrganize, _miAutostart, new ToolStripSeparator(),
+            _miMakeWay, _miIcons, _miWindows, _miFullscreen, _miDropOrganize, _miAutostart, new ToolStripSeparator(),
             Item("開啟設定檔 settings.json", () => { _settings.Save(); OpenPath(AppPaths.SettingsFile); }),
         });
 
@@ -75,7 +77,7 @@ internal sealed partial class PetApp
             header, new ToolStripSeparator(),
             _miVisible, _miFocus, miSummon, new ToolStripSeparator(),
             miSearch, miOrganize, _miUndo, miOpenBox, new ToolStripSeparator(),
-            _miAdd, _miPets, _miSize, miStudio, new ToolStripSeparator(),
+            _miAdd, _miPets, _miSize, AreaMenuAll(), miStudio, new ToolStripSeparator(),
             settings, dev, new ToolStripSeparator(),
             Item("結束", Quit),
         });
@@ -191,6 +193,7 @@ internal sealed partial class PetApp
             size.DropDownItems.Add(mi);
         }
         yield return size;
+        yield return AreaMenu(host);
         yield return HomeMenu(host);
         yield return Item("編輯這隻…（寵物工作室）", () => ShowStudio(pet.Def.Id));
         yield return Item("移除這隻", () => RemovePet(host));
@@ -281,6 +284,7 @@ internal sealed partial class PetApp
         _miIcons.Checked = _settings.IconsArePlatforms;
         _miWindows.Checked = _settings.WindowsArePlatforms;
         _miFullscreen.Checked = _settings.HideWhenFullscreen;
+        _miMakeWay.Checked = _settings.MakeWayWhileTyping;
         _miDebug.Checked = _settings.DebugOverlay;
         _miDropOrganize.Checked = _settings.Features.DropToOrganize;
         _miUndo.Enabled = CanUndo();

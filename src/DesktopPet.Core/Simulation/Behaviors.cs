@@ -11,6 +11,8 @@ public abstract class Behavior
     public BehaviorConfig Config { get; init; } = new();
     public virtual string Name => Config.Name;
     public virtual bool CanStart(Pet pet) => true;
+    /// <summary>走路時不走出活動範圍（回到範圍、讓路、回家這類行為是 false）。</summary>
+    public virtual bool KeepsToArea => true;
     public abstract IEnumerable<Step> Run(Pet pet);
     public virtual void OnStop(Pet pet) { }
 }
@@ -82,6 +84,8 @@ public sealed class WanderBehavior : Behavior
                 to = new Vec2(Math.Clamp(to.X, lo, hi),
                     Math.Max(pet.World.Bounds.Top + pet.BodyHeight * 1.5, f.Top - pet.Rng.Range(pet.Def.Movement.FloatHeight) * pet.Scale));
             }
+            to = pet.SafeFloatTarget(to);
+            if ((to - pet.Pos).Length < pet.Scale * 6) yield break;
             yield return new FloatTo(to, speed);
             yield break;
         }
@@ -90,18 +94,30 @@ public sealed class WanderBehavior : Behavior
         double margin = pet.HalfWidth * 0.5;
         double d = pet.Rng.Range(dist) * pet.Scale;
         int dir = pet.Rng.Sign();
-        // 靠近邊緣時傾向往反方向走
-        if (pet.Pos.X + dir * d > g.Right - margin && pet.Pos.X - d > g.Left + margin) dir = -1;
-        else if (pet.Pos.X + dir * d < g.Left + margin && pet.Pos.X + d < g.Right - margin) dir = 1;
+        // 靠近邊緣（平台或活動範圍）時傾向往反方向走
+        double left = g.Left + margin, right = g.Right - margin;
+        if (pet.ActiveArea is { } area)
+        {
+            left = Math.Max(left, area.Min);
+            right = Math.Min(right, area.Max);
+        }
+        if (pet.Pos.X + dir * d > right && pet.Pos.X - d > left) dir = -1;
+        else if (pet.Pos.X + dir * d < left && pet.Pos.X + d < right) dir = 1;
         bool drop = g.Kind != PlatformKind.Floor && !pet.IsResident && pet.Rng.Chance(Config.Num("dropChance", 0.25));
         double target = pet.Pos.X + dir * d;
+        if (drop)
+        {
+            target = dir > 0 ? Math.Max(target, g.Right + pet.HalfWidth * 2) : Math.Min(target, g.Left - pet.HalfWidth * 2);
+            drop = pet.InArea(target);
+        }
         if (!drop) target = Math.Clamp(target, g.Left + margin, g.Right - margin);
-        else target = dir > 0 ? Math.Max(target, g.Right + pet.HalfWidth * 2) : Math.Min(target, g.Left - pet.HalfWidth * 2);
+        target = pet.SafeWalkTarget(target);
         if (Math.Abs(target - pet.Pos.X) < pet.Scale * 6) yield break;
 
         var walk = new WalkTo(target, speed, allowDrop: drop);
         yield return walk;
-        if (walk.Result == MoveResult.Blocked && pet.BlockedBy is { } box && pet.Rng.Chance(Config.Num("jumpOnBump", 0.6)))
+        if (walk.Result == MoveResult.Blocked && pet.BlockedBy is { } box && pet.InArea(box.CenterX) && !pet.WouldBeInTheWay(box.CenterX, box.Top)
+            && pet.Rng.Chance(Config.Num("jumpOnBump", 0.6)))
         {
             double rise = pet.Pos.Y - box.Top;
             var m = pet.Def.Movement;
@@ -132,6 +148,7 @@ public sealed class ClimbBehavior : Behavior
             double takeoff = Math.Clamp(p.CenterX, g.Left + margin, g.Right - margin);
             if (Math.Abs(p.CenterX - takeoff) > maxDx) continue;
             if (Math.Abs(takeoff - pet.Pos.X) > Config.Num("maxWalk", 220) * pet.Scale) continue;
+            if (!pet.InArea(p.CenterX) || pet.WouldBeInTheWay(p.CenterX, p.Top) || pet.SafeWalkTarget(takeoff) != takeoff) continue;
             list.Add((p, takeoff, rise));
         }
         if (list.Count == 0) return null;
@@ -147,10 +164,10 @@ public sealed class ClimbBehavior : Behavior
         {
             var w = new WalkTo(takeoff);
             yield return w;
-            if (w.Result is MoveResult.Blocked or MoveResult.Fell) yield break;
+            if (w.Result is MoveResult.Blocked or MoveResult.Fell or MoveResult.Edge) yield break;
         }
         rise = pet.Pos.Y - p.Top;
-        double x = p.CenterX + pet.Rng.Range(-0.25, 0.25) * p.Width;
+        double x = Math.Clamp(pet.ClampToArea(p.CenterX + pet.Rng.Range(-0.25, 0.25) * p.Width), p.Left, p.Right);
         bool super = rise > pet.Def.Movement.MaxRise * pet.Scale;
         yield return new JumpTo(new Vec2(x, p.Top), super);
         yield return new IdleStep(pet.Rng.Range(1, 3));
@@ -171,10 +188,12 @@ public sealed class HopDownBehavior : Behavior
         if (g.Window is { } win)
         {
             int side = pet.Rng.Sign();
+            // 從活動範圍裡的那一角爬下去
+            if (!pet.InArea(side > 0 ? g.Right : g.Left)) side = -side;
             double drop = pet.World.NearestFloor(pet.Pos.X).Top - g.Top;
             bool corner = Math.Abs((side > 0 ? g.Right : g.Left) - (side > 0 ? win.Frame.Right : win.Frame.Left)) < 3
                 && pet.World.FindWall(win, side, g.Top + pet.BodyHeight) is { } wall && wall.Top <= g.Top + 2;
-            if (corner && drop > pet.Def.Movement.MaxRise * pet.Scale * 1.5)
+            if (corner && pet.InArea(side > 0 ? g.Right : g.Left) && drop > pet.Def.Movement.MaxRise * pet.Scale * 1.5)
             {
                 // 太高了：走到角落，抓著側邊爬下去
                 var walk = new WalkTo(side > 0 ? g.Right - pet.HalfWidth * 0.3 : g.Left + pet.HalfWidth * 0.3);
@@ -194,6 +213,7 @@ public sealed class HopDownBehavior : Behavior
             x = Math.Clamp(x, pet.World.Bounds.Left + pet.HalfWidth, pet.World.Bounds.Right - pet.HalfWidth);
             var below = pet.World.PlatformBelow(x, pet.Pos.Y + 2);
             if (below == null || below == g || below.Top <= pet.Pos.Y + 2) continue;
+            if (!pet.InArea(x) || pet.WouldBeInTheWay(x, below.Top)) continue;
             yield return new JumpTo(new Vec2(x, below.Top));
             yield break;
         }
@@ -237,7 +257,8 @@ public sealed class FollowCursorBehavior : Behavior
         return Math.Abs(w.Cursor.X - pet.Pos.X) < range && w.Cursor.Y > pet.Pos.Y - range && w.Cursor.Y < pet.Pos.Y + 20 * pet.Scale;
     }
 
-    public override bool CanStart(Pet pet) => pet.Grounded && pet.Def.Movement.Mode != MoveMode.Float && CursorNear(pet);
+    // 打字時滑鼠常常就停在輸入框上，這時不要跟過去
+    public override bool CanStart(Pet pet) => pet.Grounded && pet.Def.Movement.Mode != MoveMode.Float && pet.World.KeepClear == null && CursorNear(pet);
 
     public override IEnumerable<Step> Run(Pet pet)
     {
@@ -247,7 +268,7 @@ public sealed class FollowCursorBehavior : Behavior
         {
             var g = pet.Ground;
             if (g == null) yield break;
-            double target = Math.Clamp(pet.World.Cursor.X, g.Left + pet.HalfWidth * 0.5, g.Right - pet.HalfWidth * 0.5);
+            double target = pet.SafeWalkTarget(Math.Clamp(pet.World.Cursor.X, g.Left + pet.HalfWidth * 0.5, g.Right - pet.HalfWidth * 0.5));
             if (Math.Abs(target - pet.Pos.X) < pet.HalfWidth)
             {
                 pet.Facing = Math.Sign(pet.World.Cursor.X - pet.Pos.X) is var s && s != 0 ? s : pet.Facing;
@@ -268,7 +289,6 @@ public sealed class TeleportBehavior : Behavior
 {
     public override IEnumerable<Step> Run(Pet pet)
     {
-        var w = pet.World;
         if (pet.HomeWindow is { } home)
         {
             if (HomeBehavior.Spot(pet, home) is { } spot)
@@ -279,20 +299,37 @@ public sealed class TeleportBehavior : Behavior
             }
             yield break;
         }
-        var icons = w.Platforms.Where(p => p.Kind is PlatformKind.Icon or PlatformKind.Window && p != pet.Ground && p.Width > pet.HalfWidth * 2).ToList();
-        Platform target;
-        if (icons.Count > 0 && pet.Rng.Chance(Config.Num("iconChance", 0.6))) target = icons[pet.Rng.Int(0, icons.Count)];
-        else
-        {
-            var floors = w.Platforms.Where(p => p.Kind == PlatformKind.Floor).ToList();
-            target = floors[pet.Rng.Int(0, floors.Count)];
-        }
-        double margin = Math.Min(pet.HalfWidth, target.Width * 0.3);
-        double x = pet.Rng.Range(target.Left + margin, Math.Max(target.Left + margin, target.Right - margin));
-        double y = target.Top;
-        if (pet.Def.Movement.Mode == MoveMode.Float) y -= pet.Rng.Range(pet.Def.Movement.FloatHeight) * pet.Scale;
-        yield return new TeleportTo(new Vec2(x, y));
+        if (Pick(pet) is not { } to) yield break;
+        yield return new TeleportTo(to);
         yield return new IdleStep(pet.Rng.Range(1, 2.5));
+    }
+
+    /// <summary>隨便挑一個圖示、視窗頂邊或地板（在活動範圍裡、不擋到打字）；試幾次都不行 = null。</summary>
+    private Vec2? Pick(Pet pet)
+    {
+        var w = pet.World;
+        var icons = w.Platforms.Where(p => p.Kind is PlatformKind.Icon or PlatformKind.Window && p != pet.Ground && p.Width > pet.HalfWidth * 2).ToList();
+        var floors = w.Platforms.Where(p => p.Kind == PlatformKind.Floor).ToList();
+        for (int tries = 0; tries < 10; tries++)
+        {
+            var list = icons.Count > 0 && pet.Rng.Chance(Config.Num("iconChance", 0.6)) ? icons : floors;
+            if (list.Count == 0) continue;
+            var target = list[pet.Rng.Int(0, list.Count)];
+            double margin = Math.Min(pet.HalfWidth, target.Width * 0.3);
+            double lo = target.Left + margin, hi = Math.Max(lo, target.Right - margin);
+            if (pet.ActiveArea is { } area)
+            {
+                lo = Math.Max(lo, area.Min);
+                hi = Math.Min(hi, area.Max);
+                if (hi < lo) continue;
+            }
+            double x = pet.Rng.Range(lo, hi);
+            double y = target.Top;
+            if (pet.Def.Movement.Mode == MoveMode.Float) y -= pet.Rng.Range(pet.Def.Movement.FloatHeight) * pet.Scale;
+            if (pet.WouldBeInTheWay(x, y)) continue;
+            return new Vec2(x, y);
+        }
+        return null;
     }
 }
 
@@ -307,8 +344,8 @@ public sealed class DashBehavior : Behavior
         double d = pet.Rng.Range(Config.Range("distance", new Range2(60, 160))) * pet.Scale;
         int dir = pet.Rng.Sign();
         double margin = pet.HalfWidth;
-        double target = Math.Clamp(pet.Pos.X + dir * d, g.Left + margin, g.Right - margin);
-        if (Math.Abs(target - pet.Pos.X) < 20 * pet.Scale) target = Math.Clamp(pet.Pos.X - dir * d, g.Left + margin, g.Right - margin);
+        double target = pet.SafeWalkTarget(Math.Clamp(pet.Pos.X + dir * d, g.Left + margin, g.Right - margin));
+        if (Math.Abs(target - pet.Pos.X) < 20 * pet.Scale) target = pet.SafeWalkTarget(Math.Clamp(pet.Pos.X - dir * d, g.Left + margin, g.Right - margin));
         if (Math.Abs(target - pet.Pos.X) < 20 * pet.Scale) yield break;
         pet.Facing = Math.Sign(target - pet.Pos.X);
         yield return new PlayStep("dash_prep");

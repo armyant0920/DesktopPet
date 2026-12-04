@@ -23,6 +23,12 @@ internal sealed class AppSettings
     public bool FocusMode { get; set; }
     /// <summary>專注模式下寵物的不透明度。</summary>
     public double FocusOpacity { get; set; } = 0.45;
+    /// <summary>打字時讓路：擋到正在打字的地方的寵物變淡、讓滑鼠穿透，然後走開。</summary>
+    public bool MakeWayWhileTyping { get; set; } = true;
+    /// <summary>讓路時的不透明度（0.05～1）。</summary>
+    public double TypingOpacity { get; set; } = 0.3;
+    /// <summary>停止打字幾秒後，寵物才可以回來（1～30）。</summary>
+    public double TypingLinger { get; set; } = 4;
     public bool DebugOverlay { get; set; }
 
     public HotkeySettings Hotkeys { get; set; } = new();
@@ -43,6 +49,9 @@ internal sealed class AppSettings
         public int? Size { get; set; }
         /// <summary>住在哪個資料夾（完整路徑；null = 桌面寵物）。只有打開這個資料夾時才會出現。</summary>
         public string? Home { get; set; }
+        /// <summary>活動範圍：腳底的 x 要在這之間（螢幕像素）；任一個是 null = 不限。</summary>
+        public double? AreaLeft { get; set; }
+        public double? AreaRight { get; set; }
     }
 
     public sealed class HotkeySettings
