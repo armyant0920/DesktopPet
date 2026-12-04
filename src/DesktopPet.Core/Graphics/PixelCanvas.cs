@@ -182,4 +182,36 @@ public sealed class PixelCanvas
                 }
         return maxX < 0 ? null : (minX, minY, maxX - minX + 1, maxY - minY + 1);
     }
+
+    /// <summary>放進 size×size：放大用最近鄰（保持像素感），縮小用超取樣平均。</summary>
+    public PixelCanvas FitSquare(int size)
+    {
+        int side = Math.Max(Width, Height);
+        if (size >= side)
+        {
+            int k = size / side;
+            var big = Scaled(k);
+            var c = new PixelCanvas(size, size);
+            c.Draw(big, (size - big.Width) / 2, (size - big.Height) / 2);
+            return c;
+        }
+        var o = new PixelCanvas(size, size);
+        const int ss = 4;
+        double step = (double)side / size;
+        for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                double r = 0, g = 0, b = 0, a = 0;
+                for (int j = 0; j < ss; j++)
+                    for (int i = 0; i < ss; i++)
+                    {
+                        uint p = Get((int)((x + (i + 0.5) / ss) * step), (int)((y + (j + 0.5) / ss) * step));
+                        double pa = Argb.A(p) / 255.0;
+                        r += Argb.R(p) * pa; g += Argb.G(p) * pa; b += Argb.B(p) * pa; a += pa;
+                    }
+                if (a <= 0) continue;
+                o.Pixels[y * size + x] = Argb.Make((int)Math.Round(a / (ss * ss) * 255), (int)(r / a), (int)(g / a), (int)(b / a));
+            }
+        return o;
+    }
 }

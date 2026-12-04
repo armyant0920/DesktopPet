@@ -151,4 +151,15 @@ public static class Previewer
             }
         return c;
     }
+
+    /// <summary>圖示用的單張畫面：idle 的一格，裁掉透明邊後補成正方形。</summary>
+    public static PixelCanvas IconArt(PetDefinition def)
+    {
+        var frame = RenderClip(def, def.Clip("idle") != null ? "idle" : def.Animations.Keys.First(), 30, 1, 0.5)[^1];
+        var b = frame.OpaqueBounds() ?? (0, 0, frame.Width, frame.Height);
+        int side = Math.Max(b.W, b.H) + 2;
+        var c = new PixelCanvas(side, side);
+        c.Draw(frame.Crop(b.X, b.Y, b.W, b.H), (side - b.W) / 2, side - b.H - 1);
+        return c;
+    }
 }

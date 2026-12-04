@@ -36,6 +36,7 @@ public static class Program
                 "sim" => Sim(a),
                 "new" => New(a),
                 "watch" => Watch(a),
+                "icon" => IconCmd(a),
                 _ => Help(),
             };
         }
@@ -60,6 +61,7 @@ public static class Program
                                             在模擬桌面上跑真實 AI，輸出 GIF 與快照
               new <id> --from <id> [--name 名稱]  建立新寵物
               watch <id>                    存檔時自動重新 render
+              icon <id> --file app.ico      用寵物產生 Windows 圖示（16～256px）
 
             共通參數：
               --pets <dir>    寵物資料夾（預設自動尋找 repo 的 pets/）
@@ -223,6 +225,37 @@ public static class Program
             GifWriter.Save(frames, new[] { 5 }, gif);
             Console.WriteLine(gif);
         }
+        return 0;
+    }
+
+    private static int IconCmd(Args a)
+    {
+        var lib = Load(a, print: false);
+        var id = a.Positional.FirstOrDefault() ?? "bobo";
+        var def = lib.Get(id) ?? throw new ToolException($"找不到寵物「{id}」");
+        var art = Previewer.IconArt(def);
+        var sizes = new[] { 16, 20, 24, 32, 40, 48, 64, 256 };
+        var images = sizes.Select(s => PngWriter.Encode(art.FitSquare(s))).ToList();
+        var path = a.Get("file") ?? Path.Combine(OutDir(a), id + ".ico");
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        using (var fs = File.Create(path))
+        using (var w = new BinaryWriter(fs))
+        {
+            w.Write((short)0); w.Write((short)1); w.Write((short)sizes.Length);
+            int offset = 6 + 16 * sizes.Length;
+            for (int i = 0; i < sizes.Length; i++)
+            {
+                w.Write((byte)(sizes[i] >= 256 ? 0 : sizes[i]));
+                w.Write((byte)(sizes[i] >= 256 ? 0 : sizes[i]));
+                w.Write((byte)0); w.Write((byte)0);
+                w.Write((short)1); w.Write((short)32);
+                w.Write(images[i].Length);
+                w.Write(offset);
+                offset += images[i].Length;
+            }
+            foreach (var img in images) w.Write(img);
+        }
+        Console.WriteLine(path);
         return 0;
     }
 

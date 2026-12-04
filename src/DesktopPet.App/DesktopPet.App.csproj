@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Windows 桌面程式本體：每隻寵物是一個「逐像素透明」的分層視窗（Win32 layered window），
+    系統匣選單用 WinForms。只能在 Windows 執行；在其他系統只能編譯。
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFrameworks>$(PetWinTfms)</TargetFrameworks>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>DesktopPet</AssemblyName>
+    <RootNamespace>DesktopPet.App</RootNamespace>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <Product>DesktopPet</Product>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\DesktopPet.Core\DesktopPet.Core.csproj" />
+  </ItemGroup>
+  <!-- 內建寵物：把 repo 的 pets/ 複製到輸出資料夾 -->
+  <ItemGroup>
+    <None Include="..\..\pets\**\*.json" LinkBase="pets" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

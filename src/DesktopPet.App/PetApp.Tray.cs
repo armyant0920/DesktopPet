@@ -1,0 +1,237 @@
+using System.Diagnostics;
+using DesktopPet.App.Platform;
+using DesktopPet.App.UI;
+using DesktopPet.Core.Definitions;
+using DesktopPet.Core.Simulation;
+
+namespace DesktopPet.App;
+
+/// <summary>系統匣圖示與所有右鍵選單。</summary>
+internal sealed partial class PetApp
+{
+    private NotifyIcon _tray = null!;
+    private ContextMenuStrip _trayMenu = null!;
+    private ToolStripMenuItem _miVisible = null!, _miFocus = null!, _miIcons = null!, _miFullscreen = null!, _miAutostart = null!, _miDebug = null!;
+    private ToolStripMenuItem _miAdd = null!, _miPets = null!, _miSize = null!;
+    private readonly Dictionary<string, Image> _thumbs = new();
+    private ContextMenuStrip? _petMenu;
+
+    private void CreateTray()
+    {
+        _trayMenu = new ContextMenuStrip { ShowImageMargin = true };
+        var header = new ToolStripMenuItem("DesktopPet 桌面寵物") { Enabled = false };
+        _miVisible = Item("顯示寵物", () => SetHidden(!_settings.Hidden), _settings.Hotkeys.ToggleVisible);
+        _miFocus = Item("專注模式（睡覺、不擋滑鼠）", () => SetFocusMode(!_settings.FocusMode), _settings.Hotkeys.FocusMode);
+        var miSummon = Item("叫過來", () => { SetHidden(false); Summon(); }, _settings.Hotkeys.Summon);
+        _miAdd = new ToolStripMenuItem("新增寵物");
+        _miPets = new ToolStripMenuItem("桌面上的寵物");
+        _miSize = new ToolStripMenuItem("大小（全部）");
+        foreach (var (level, label) in AppSettings.SizeLevels)
+            _miSize.DropDownItems.Add(Item(label, () => SetSize(null, level)));
+
+        var settings = new ToolStripMenuItem("設定");
+        _miIcons = Item("可以站在桌面圖示上", () => SetIconsArePlatforms(!_settings.IconsArePlatforms));
+        _miFullscreen = Item("全螢幕程式執行時自動隱藏", () => SetHideWhenFullscreen(!_settings.HideWhenFullscreen));
+        _miAutostart = Item("開機時自動啟動", () =>
+        {
+            try { Autostart.Set(!Autostart.IsEnabled); } catch (Exception ex) { Log.Error("Autostart", ex); }
+            UpdateTrayChecks();
+        });
+        settings.DropDownItems.AddRange(new ToolStripItem[]
+        {
+            _miIcons, _miFullscreen, _miAutostart, new ToolStripSeparator(),
+            Item("開啟設定檔 settings.json", () => { _settings.Save(); OpenPath(AppPaths.SettingsFile); }),
+        });
+
+        var dev = new ToolStripMenuItem("開發者 / 編輯寵物");
+        _miDebug = Item("顯示除錯圖層（平台、圖示框線）", () => SetDebugOverlay(!_settings.DebugOverlay));
+        dev.DropDownItems.AddRange(new ToolStripItem[]
+        {
+            _miDebug,
+            Item("重新載入寵物定義", () => LoadLibrary(initial: false)),
+            new ToolStripSeparator(),
+            Item("開啟內建寵物資料夾", () => OpenPath(AppPaths.BuiltInPets)),
+            Item("開啟我的寵物資料夾", () => { Directory.CreateDirectory(AppPaths.UserPets); OpenPath(AppPaths.UserPets); }),
+            Item("開啟記錄檔", () => OpenPath(Log.FilePath)),
+        });
+
+        _trayMenu.Items.AddRange(new ToolStripItem[]
+        {
+            header, new ToolStripSeparator(),
+            _miVisible, _miFocus, miSummon, new ToolStripSeparator(),
+            _miAdd, _miPets, _miSize, new ToolStripSeparator(),
+            settings, dev, new ToolStripSeparator(),
+            Item("結束", Quit),
+        });
+        _trayMenu.Opening += (_, _) => { RebuildPetMenus(); UpdateTrayChecks(); };
+
+        Icon icon;
+        try
+        {
+            var def = _library.Get("bobo") ?? _library.Playable.FirstOrDefault();
+            icon = def != null ? IconFactory.ToIcon(IconFactory.Render(def, 32)) : SystemIcons.Application;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("產生系統匣圖示失敗", ex);
+            icon = SystemIcons.Application;
+        }
+        _tray = new NotifyIcon
+        {
+            Icon = icon,
+            Text = "DesktopPet 桌面寵物",
+            ContextMenuStrip = _trayMenu,
+            Visible = true,
+        };
+        _tray.MouseDoubleClick += (_, e) => { if (e.Button == MouseButtons.Left) SetHidden(!_settings.Hidden); };
+        RebuildPetMenus();
+        UpdateTrayChecks();
+    }
+
+    private static ToolStripMenuItem Item(string text, Action onClick, string? shortcut = null)
+    {
+        var mi = new ToolStripMenuItem(text);
+        if (!string.IsNullOrWhiteSpace(shortcut)) mi.ShortcutKeyDisplayString = shortcut;
+        mi.Click += (_, _) =>
+        {
+            try { onClick(); }
+            catch (Exception ex) { Log.Error("選單動作失敗：" + text, ex); }
+        };
+        return mi;
+    }
+
+    private Image? Thumb(PetDefinition def)
+    {
+        if (_thumbs.TryGetValue(def.Id, out var img)) return img;
+        try
+        {
+            int size = Math.Max(16, (int)Math.Round(16 * PrimaryDpiScale()));
+            img = IconFactory.Render(def, size);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("產生縮圖失敗：" + def.Id, ex);
+            img = null;
+        }
+        if (img != null) _thumbs[def.Id] = img;
+        return img;
+    }
+
+    private void RebuildPetMenus()
+    {
+        if (_miAdd == null) return;
+
+        _miAdd.DropDownItems.Clear();
+        foreach (var def in _library.Playable)
+        {
+            var id = def.Id;
+            var mi = Item(def.Name, () => AddPet(id));
+            mi.Image = Thumb(def);
+            mi.ToolTipText = def.Description;
+            _miAdd.DropDownItems.Add(mi);
+        }
+
+        _miPets.DropDownItems.Clear();
+        foreach (var h in _pets)
+        {
+            var host = h;
+            var mi = new ToolStripMenuItem(h.Pet.Def.Name) { Image = Thumb(h.Pet.Def) };
+            mi.DropDownItems.AddRange(PetActions(host).ToArray());
+            _miPets.DropDownItems.Add(mi);
+        }
+        _miPets.Enabled = _pets.Count > 0;
+    }
+
+    /// <summary>針對單一寵物的動作（寵物右鍵選單、系統匣子選單共用）。</summary>
+    private IEnumerable<ToolStripItem> PetActions(PetHost host)
+    {
+        var pet = host.Pet;
+        yield return Item(pet.Asleep ? "叫醒" : "戳一下", () => pet.Click());
+        if (!pet.Asleep)
+            yield return Item("去睡覺", () => pet.Brain.Run(pet, new SleepBehavior { Config = new BehaviorConfig { Name = "sleep" } }));
+
+        var change = new ToolStripMenuItem("換成");
+        foreach (var def in _library.Playable)
+        {
+            var id = def.Id;
+            var mi = Item(def.Name, () => ChangePet(host, id));
+            mi.Image = Thumb(def);
+            mi.Checked = id == pet.Def.Id;
+            change.DropDownItems.Add(mi);
+        }
+        yield return change;
+
+        var size = new ToolStripMenuItem("大小");
+        var follow = Item("跟隨全部", () => { host.Entry.Size = null; SetSize(null, _settings.Size); });
+        follow.Checked = host.Entry.Size == null;
+        size.DropDownItems.Add(follow);
+        foreach (var (level, label) in AppSettings.SizeLevels)
+        {
+            var mi = Item(label, () => SetSize(host, level));
+            mi.Checked = host.Entry.Size == level;
+            size.DropDownItems.Add(mi);
+        }
+        yield return size;
+        yield return Item("移除這隻", () => RemovePet(host));
+    }
+
+    private void ShowPetMenu(PetHost host)
+    {
+        _petMenu?.Dispose();
+        var menu = new ContextMenuStrip { ShowImageMargin = true };
+        var title = new ToolStripMenuItem(host.Pet.Def.Name) { Enabled = false, Image = Thumb(host.Pet.Def) };
+        menu.Items.Add(title);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.AddRange(PetActions(host).ToArray());
+        menu.Items.Add(new ToolStripSeparator());
+        var add = new ToolStripMenuItem("新增寵物");
+        foreach (var def in _library.Playable)
+        {
+            var id = def.Id;
+            var mi = Item(def.Name, () => AddPet(id));
+            mi.Image = Thumb(def);
+            add.DropDownItems.Add(mi);
+        }
+        menu.Items.Add(add);
+        menu.Items.Add(Item("隱藏全部", () => SetHidden(true), _settings.Hotkeys.ToggleVisible));
+        menu.Items.Add(Item("專注模式", () => SetFocusMode(true), _settings.Hotkeys.FocusMode));
+        _petMenu = menu;
+        // 寵物視窗不會取得焦點；先讓它成為前景，點選單外面時選單才會自動關閉
+        Native.SetForegroundWindow(host.Window.Handle);
+        menu.Show(Control.MousePosition);
+    }
+
+    private void UpdateTrayChecks()
+    {
+        if (_miVisible == null) return;
+        _miVisible.Checked = !_settings.Hidden;
+        _miFocus.Checked = _settings.FocusMode;
+        _miIcons.Checked = _settings.IconsArePlatforms;
+        _miFullscreen.Checked = _settings.HideWhenFullscreen;
+        _miDebug.Checked = _settings.DebugOverlay;
+        try { _miAutostart.Checked = Autostart.IsEnabled; } catch { _miAutostart.Enabled = false; }
+        for (int i = 0; i < _miSize.DropDownItems.Count; i++)
+            ((ToolStripMenuItem)_miSize.DropDownItems[i]).Checked = AppSettings.SizeLevels[i].Level == _settings.Size;
+        _tray.Text = _settings.Hidden ? "DesktopPet（已隱藏）" : _settings.FocusMode ? "DesktopPet（專注模式）" : "DesktopPet 桌面寵物";
+    }
+
+    private void ShowBalloon(string title, string text, ToolTipIcon icon = ToolTipIcon.Info)
+    {
+        try { _tray?.ShowBalloonTip(5000, title, text.Length > 250 ? text[..250] + "…" : text, icon); }
+        catch (Exception ex) { Log.Error("ShowBalloon", ex); }
+    }
+
+    private static void OpenPath(string path)
+    {
+        try
+        {
+            if (!File.Exists(path) && !Directory.Exists(path))
+            {
+                MessageBox.Show("找不到：" + path, "DesktopPet");
+                return;
+            }
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+        }
+        catch (Exception ex) { Log.Error("OpenPath " + path, ex); }
+    }
+}

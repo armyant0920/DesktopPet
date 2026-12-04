@@ -1,0 +1,169 @@
+using DesktopPet.App.Platform;
+using DesktopPet.Core;
+using DesktopPet.Core.Definitions;
+using DesktopPet.Core.Graphics;
+using DesktopPet.Core.Simulation;
+
+namespace DesktopPet.App.UI;
+
+/// <summary>一隻桌面寵物 = 模擬（Pet）+ 畫布 + 分層視窗 + 滑鼠互動。</summary>
+internal sealed class PetHost : IDisposable
+{
+    public Pet Pet { get; }
+    public AppSettings.PetEntry Entry { get; }
+    public PetWindow Window { get; }
+    public int PixelScale { get; private set; }
+
+    private PixelCanvas _canvas;
+
+    /// <summary>使用者對這隻寵物按右鍵。</summary>
+    public event Action<PetHost>? MenuRequested;
+
+    public PetHost(PetDefinition def, World world, AppSettings.PetEntry entry, int pixelScale, int seed)
+    {
+        Entry = entry;
+        PixelScale = pixelScale;
+        Pet = new Pet(def, world, pixelScale, seed);
+        _canvas = new PixelCanvas(def.Canvas.Width, def.Canvas.Height);
+        Window = new PetWindow(this);
+    }
+
+    public bool IsDragging => Window.Dragging;
+
+    public void SetPixelScale(int scale)
+    {
+        if (scale == PixelScale) return;
+        PixelScale = scale;
+        Pet.Scale = scale;
+        // 換尺寸後重新找立足點（腳底位置不變）
+        Pet.Warp(Pet.Pos);
+    }
+
+    public void Reload(PetDefinition def)
+    {
+        Pet.Reload(def);
+        if (_canvas.Width != def.Canvas.Width || _canvas.Height != def.Canvas.Height)
+            _canvas = new PixelCanvas(def.Canvas.Width, def.Canvas.Height);
+    }
+
+    public void Update(double dt, Vec2 cursor)
+    {
+        if (Window.Dragging) Pet.DragTo(cursor);
+        Pet.Update(dt);
+    }
+
+    public void Present(double opacity)
+    {
+        Pet.Render(_canvas);
+        var (x, y) = Pet.CanvasOrigin;
+        Window.Present(_canvas, PixelScale, x, y, opacity);
+    }
+
+    internal void RaiseMenu() => MenuRequested?.Invoke(this);
+
+    public void Dispose()
+    {
+        Window.Close();
+        Window.Dispose();
+    }
+}
+
+/// <summary>寵物的視窗：處理點擊、拖曳、拋擲、右鍵選單。</summary>
+internal sealed class PetWindow : LayeredWindow
+{
+    private readonly PetHost _host;
+    private bool _pressed;
+    private Point _pressPos;
+    private readonly Queue<(double T, Vec2 P)> _trail = new();
+    private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
+
+    public bool Dragging { get; private set; }
+
+    public PetWindow(PetHost host)
+    {
+        _host = host;
+        Text = host.Pet.Def.Name;
+        Cursor = Cursors.Hand;
+    }
+
+    private static Vec2 CursorNow()
+    {
+        var p = Control.MousePosition;
+        return new Vec2(p.X, p.Y);
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        if (e.Button != MouseButtons.Left) return;
+        _pressed = true;
+        _pressPos = Control.MousePosition;
+        Capture = true;
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (!_pressed) return;
+        var p = Control.MousePosition;
+        var drag = SystemInformation.DragSize;
+        if (!Dragging && (Math.Abs(p.X - _pressPos.X) > drag.Width || Math.Abs(p.Y - _pressPos.Y) > drag.Height))
+        {
+            Dragging = true;
+            _trail.Clear();
+            _host.Pet.BeginDrag(CursorNow());
+        }
+        if (Dragging) Track();
+    }
+
+    private void Track()
+    {
+        double t = _clock.Elapsed.TotalSeconds;
+        _trail.Enqueue((t, CursorNow()));
+        while (_trail.Count > 2 && t - _trail.Peek().T > 0.09) _trail.Dequeue();
+    }
+
+    /// <summary>放開時的拋擲速度（最近約 0.1 秒的平均滑鼠速度）。</summary>
+    private Vec2 ThrowVelocity()
+    {
+        // 停住不動一陣子才放開 = 輕輕放下
+        if (_trail.Count == 0 || _clock.Elapsed.TotalSeconds - _trail.Last().T > 0.1) return Vec2.Zero;
+        Track();
+        if (_trail.Count < 2) return Vec2.Zero;
+        var first = _trail.Peek();
+        var last = _trail.Last();
+        double dt = last.T - first.T;
+        return dt < 0.005 ? Vec2.Zero : (last.P - first.P) / dt;
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        base.OnMouseUp(e);
+        if (e.Button == MouseButtons.Right)
+        {
+            _host.RaiseMenu();
+            return;
+        }
+        if (e.Button != MouseButtons.Left || !_pressed) return;
+        _pressed = false;
+        bool wasDragging = Dragging;
+        Dragging = false;
+        var velocity = wasDragging ? ThrowVelocity() : Vec2.Zero;
+        Capture = false;
+        if (wasDragging) _host.Pet.EndDrag(velocity);
+        else _host.Pet.Click();
+    }
+
+    protected override void OnMouseCaptureChanged(EventArgs e)
+    {
+        base.OnMouseCaptureChanged(e);
+        if (Capture) return;
+        // 拖曳中途失去滑鼠（例如跳出系統對話框）：輕輕放下
+        _pressed = false;
+        if (Dragging)
+        {
+            Dragging = false;
+            _host.Pet.EndDrag(Vec2.Zero);
+        }
+    }
+}

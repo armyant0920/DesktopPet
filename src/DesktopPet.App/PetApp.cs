@@ -1,0 +1,535 @@
+using System.Diagnostics;
+using DesktopPet.App.Platform;
+using DesktopPet.App.UI;
+using DesktopPet.Core;
+using DesktopPet.Core.Definitions;
+using DesktopPet.Core.Simulation;
+
+namespace DesktopPet.App;
+
+/// <summary>
+/// 程式主體：管理寵物、世界（螢幕、工作列、桌面圖示）、影格迴圈、系統匣、快捷鍵、熱重載。
+/// 所有東西都在 UI 執行緒上跑；背景執行緒只負責「節拍」與「掃描桌面」。
+/// </summary>
+internal sealed partial class PetApp : ApplicationContext
+{
+    private readonly AppSettings _settings;
+    private readonly SynchronizationContext _ui;
+    private readonly MessageWindow _msg;
+    private readonly FramePacer _pacer;
+    private readonly Hotkeys _hotkeys;
+    private readonly DesktopScanner _scanner;
+    private readonly PetLibraryWatcher _watcher;
+    private readonly World _world;
+    private readonly List<PetHost> _pets = new();
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly Random _seed = new();
+
+    private PetLibrary _library = null!;
+    private DebugOverlay? _overlay;
+    private double _lastFrame;
+    private double _lastTopmost;
+    private double _lastOverlay;
+    private bool _fullscreen;
+    private bool _shown;
+    private int _frames;
+    private double _fpsTime;
+    private double _fps;
+    private DesktopSnapshot? _lastSnapshot;
+    private bool _disposed;
+    private string? _lastFrameError;
+    private int _frameErrorCount;
+
+    public PetApp()
+    {
+        _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
+        _settings = AppSettings.Load();
+        Log.Info($"啟動 v{Application.ProductVersion}，.NET {Environment.Version}，設定檔：{AppPaths.SettingsFile}");
+
+        _world = new World(ReadScreens()) { IconsArePlatforms = _settings.IconsArePlatforms };
+        LoadLibrary(initial: true);
+
+        _msg = new MessageWindow();
+        _msg.Tick += OnTick;
+        _msg.Hotkey += id => _hotkeys!.Handle(id);
+        _msg.ShowRequested += () => { SetHidden(false); Summon(); };
+
+        _pacer = new FramePacer(_msg.Handle) { MaxFps = _settings.MaxFps };
+        _hotkeys = new Hotkeys(_msg.Handle);
+        RegisterHotkeys();
+
+        CreateTray();
+        SpawnInitialPets();
+
+        _scanner = new DesktopScanner(_ui, OnSnapshot)
+        {
+            DpiScale = PrimaryDpiScale(),
+            IconImageScale = _settings.IconCalibration.ImageScale,
+            IconOffsetX = _settings.IconCalibration.OffsetX,
+            IconOffsetY = _settings.IconCalibration.OffsetY,
+            ReadIcons = _settings.IconsArePlatforms || _settings.DebugOverlay,
+        };
+        _scanner.Start();
+
+        _watcher = new PetLibraryWatcher(LibraryFolders(), _ui, () => LoadLibrary(initial: false));
+
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
+
+        if (_settings.DebugOverlay) SetDebugOverlay(true);
+        ApplyVisibility();
+        _pacer.Start();
+
+        if (_settings.IsFirstRun)
+            ShowBalloon("桌面寵物來了！", "右鍵點寵物或系統匣圖示可以打開選單。\n"
+                + $"{_settings.Hotkeys.ToggleVisible}：隱藏/顯示　{_settings.Hotkeys.FocusMode}：專注模式");
+        _settings.Save();
+    }
+
+    // ───────── 寵物資料 ─────────
+
+    private IEnumerable<string> LibraryFolders()
+    {
+        yield return AppPaths.BuiltInPets;
+        yield return AppPaths.UserPets;
+        foreach (var f in _settings.ExtraPetFolders) yield return Environment.ExpandEnvironmentVariables(f);
+    }
+
+    private void LoadLibrary(bool initial)
+    {
+        var lib = PetLibrary.Load(LibraryFolders());
+        foreach (var d in lib.Diagnostics) Log.Warn(d.ToString());
+
+        if (initial)
+        {
+            _library = lib;
+            if (!lib.Playable.Any())
+                MessageBox.Show($"找不到任何寵物定義。\n\n內建寵物資料夾：{AppPaths.BuiltInPets}", "DesktopPet", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        // 熱重載：有錯誤的寵物保留舊版本，其餘套用新定義
+        var broken = lib.Diagnostics.Where(d => d.Severity == Severity.Error).Select(d => d.PetId).ToHashSet();
+        int reloaded = 0;
+        foreach (var h in _pets)
+        {
+            var id = h.Pet.Def.Id;
+            if (broken.Contains(id) || broken.Contains(h.Pet.Def.Extends ?? "")) continue;
+            if (lib.Get(id) is { } def)
+            {
+                h.Reload(def);
+                reloaded++;
+            }
+        }
+        _library = lib;
+        _thumbs.Clear(); // 舊縮圖可能還掛在開著的選單上，交給 GC 回收
+        RebuildPetMenus();
+        var firstError = lib.Diagnostics.FirstOrDefault(d => d.Severity == Severity.Error);
+        if (firstError != null)
+            ShowBalloon("寵物定義有錯誤", firstError.ToString(), ToolTipIcon.Warning);
+        Log.Info($"熱重載：{reloaded} 隻寵物已更新，{broken.Count} 個定義有錯誤");
+    }
+
+    // ───────── 寵物管理 ─────────
+
+    private void SpawnInitialPets()
+    {
+        if (_settings.Pets.Count == 0 && _settings.IsFirstRun)
+        {
+            foreach (var id in new[] { "bobo", "mochi", "wisp" })
+                if (_library.Get(id) != null) _settings.Pets.Add(new AppSettings.PetEntry { Id = id });
+            if (_settings.Pets.Count == 0 && _library.Playable.FirstOrDefault() is { } any)
+                _settings.Pets.Add(new AppSettings.PetEntry { Id = any.Id });
+        }
+        var floorWidth = _world.Bounds.Width;
+        int n = _settings.Pets.Count, i = 0;
+        foreach (var entry in _settings.Pets.ToList())
+        {
+            var def = _library.Get(entry.Id);
+            if (def == null)
+            {
+                Log.Warn($"找不到寵物「{entry.Id}」，略過");
+                continue;
+            }
+            var primary = Screen.PrimaryScreen!.WorkingArea;
+            double x = primary.Left + primary.Width * (0.25 + 0.5 * (i + 0.5) / Math.Max(1, n));
+            AddHost(def, entry, x);
+            i++;
+        }
+    }
+
+    private PetHost AddHost(PetDefinition def, AppSettings.PetEntry entry, double x)
+    {
+        var host = new PetHost(def, _world, entry, PixelScaleFor(entry), _seed.Next());
+        host.Pet.PlaceOnFloor(x);
+        host.MenuRequested += ShowPetMenu;
+        host.Window.ClickThrough = _settings.FocusMode;
+        if (_settings.FocusMode) host.Pet.ForcedSleep = true;
+        _pets.Add(host);
+        if (IsVisible) host.Window.Show();
+        return host;
+    }
+
+    public void AddPet(string id)
+    {
+        var def = _library.Get(id);
+        if (def == null) return;
+        var entry = new AppSettings.PetEntry { Id = id };
+        _settings.Pets.Add(entry);
+        var host = AddHost(def, entry, CursorPos().X);
+        // 從滑鼠位置掉下來
+        DropAt(host, CursorPos());
+        if (_settings.Hidden) SetHidden(false);
+        _settings.Save();
+        RebuildPetMenus();
+    }
+
+    public void RemovePet(PetHost host)
+    {
+        _pets.Remove(host);
+        _settings.Pets.Remove(host.Entry);
+        host.Dispose();
+        _settings.Save();
+        RebuildPetMenus();
+    }
+
+    public void ChangePet(PetHost host, string id)
+    {
+        var def = _library.Get(id);
+        if (def == null) return;
+        host.Entry.Id = id;
+        host.Reload(def);
+        host.Window.Text = def.Name;
+        _settings.Save();
+        RebuildPetMenus();
+    }
+
+    /// <summary>大小等級 → 每個美術像素在螢幕上幾個像素（依主螢幕 DPI）。</summary>
+    private int PixelScaleFor(AppSettings.PetEntry entry)
+    {
+        int level = Math.Clamp(entry.Size ?? _settings.Size, -1, 2);
+        double basis = 3 * PrimaryDpiScale();
+        return Math.Max(1, (int)Math.Round(basis * (1 + level / 3.0), MidpointRounding.AwayFromZero));
+    }
+
+    public void SetSize(PetHost? host, int level)
+    {
+        if (host != null) host.Entry.Size = level;
+        else
+        {
+            _settings.Size = level;
+            foreach (var h in _pets) h.Entry.Size = null;
+        }
+        foreach (var h in _pets) h.SetPixelScale(PixelScaleFor(h.Entry));
+        _settings.Save();
+    }
+
+    private void DropAt(PetHost host, Vec2 p)
+    {
+        var pet = host.Pet;
+        double x = Math.Clamp(p.X, _world.Bounds.Left + pet.HalfWidth, _world.Bounds.Right - pet.HalfWidth);
+        double y = Math.Max(_world.Bounds.Top + pet.BodyHeight, p.Y + pet.BodyHeight * 0.6);
+        pet.Warp(new Vec2(x, y));
+        pet.BeginDrag(new Vec2(x, y));
+        pet.EndDrag(Vec2.Zero);
+    }
+
+    /// <summary>把所有寵物叫到滑鼠旁邊。</summary>
+    public void Summon()
+    {
+        var c = CursorPos();
+        for (int i = 0; i < _pets.Count; i++)
+        {
+            var h = _pets[i];
+            double dx = (i - (_pets.Count - 1) / 2.0) * h.Pet.HalfWidth * 2.6;
+            DropAt(h, new Vec2(c.X + dx, c.Y));
+        }
+    }
+
+    // ───────── 顯示狀態 ─────────
+
+    private bool IsVisible => !_settings.Hidden && !(_settings.HideWhenFullscreen && _fullscreen);
+
+    public void SetHidden(bool hidden)
+    {
+        _settings.Hidden = hidden;
+        ApplyVisibility();
+        UpdateTrayChecks();
+        _settings.Save();
+    }
+
+    private void ApplyVisibility()
+    {
+        bool visible = IsVisible;
+        if (visible == _shown) return;
+        _shown = visible;
+        foreach (var h in _pets)
+        {
+            if (visible) h.Window.Show();
+            else h.Window.Hide();
+        }
+        if (_overlay != null) _overlay.Visible = visible;
+        // 看不見的時候整個停下來（不耗 CPU）
+        _pacer.Enabled = visible;
+        _lastFrame = _clock.Elapsed.TotalSeconds;
+    }
+
+    public void SetFocusMode(bool on)
+    {
+        _settings.FocusMode = on;
+        foreach (var h in _pets)
+        {
+            h.Window.ClickThrough = on;
+            h.Pet.ForcedSleep = on;
+        }
+        UpdateTrayChecks();
+        _settings.Save();
+    }
+
+    // ───────── 每一格 ─────────
+
+    private void OnTick()
+    {
+        try { Frame(); }
+        catch (Exception ex)
+        {
+            // 同樣的錯誤不要每一格都寫一次
+            var key = ex.GetType().Name + ex.Message;
+            if (key != _lastFrameError || ++_frameErrorCount % 600 == 0) Log.Error("Frame", ex);
+            _lastFrameError = key;
+        }
+        finally { _pacer.Ack(); }
+    }
+
+    private void Frame()
+    {
+        double now = _clock.Elapsed.TotalSeconds;
+        double dt = Math.Min(0.1, now - _lastFrame);
+        _lastFrame = now;
+        if (!_shown || dt <= 0) return;
+
+        var cursor = CursorPos();
+        _world.Cursor = cursor;
+        _world.CursorKnown = true;
+        int button = Native.GetSystemMetrics(Native.SM_SWAPBUTTON) != 0 ? 0x02 : 0x01;
+        _world.MouseButtonDown = Native.GetAsyncKeyState(button) < 0;
+
+        double opacity = _settings.FocusMode ? _settings.FocusOpacity : 1;
+        bool allAsleep = _pets.Count > 0;
+        foreach (var h in _pets)
+        {
+            var pet = h.Pet;
+            // 專注模式時，剛好在空中的寵物落地後也要睡
+            if (_settings.FocusMode && !pet.Asleep && !pet.IsBusyInAir && !h.IsDragging && pet.Brain.CurrentName != "sleep(dnd)")
+            {
+                pet.ForcedSleep = false;
+                pet.ForcedSleep = true;
+            }
+            h.Update(dt, cursor);
+            h.Present(opacity);
+            allAsleep &= pet.Asleep && !h.IsDragging;
+        }
+
+        // 全部睡著時降低影格率（省電）
+        _pacer.MaxFps = allAsleep ? 20 : Math.Clamp(_settings.MaxFps, 30, 144);
+
+        if (now - _lastTopmost > 3)
+        {
+            _lastTopmost = now;
+            foreach (var h in _pets) h.Window.BringToTopmost();
+        }
+
+        _frames++;
+        if (now - _fpsTime >= 1)
+        {
+            _fps = _frames / (now - _fpsTime);
+            _frames = 0;
+            _fpsTime = now;
+        }
+
+        if (_overlay != null && now - _lastOverlay > 0.25)
+        {
+            _lastOverlay = now;
+            _overlay.UpdateScene(_world, _pets, DebugStatus());
+        }
+    }
+
+    private string DebugStatus()
+    {
+        var s = _lastSnapshot;
+        var lines = new List<string>
+        {
+            $"DesktopPet 除錯　FPS {_fps:0}　寵物 {_pets.Count}　DPI {PrimaryDpiScale() * 100:0}%",
+            $"螢幕 {string.Join("  ", _world.Screens.Select(x => $"{x.Bounds.Left:0},{x.Bounds.Top:0} {x.Bounds.Width:0}x{x.Bounds.Height:0} 工作區底 {x.WorkArea.Bottom:0}"))}",
+            $"圖示 {_world.Icons.Count}（被擋 {_world.Icons.Count(i => i.Covered)}）　平台 {_world.Platforms.Count}　圖示當平台 {(_world.IconsArePlatforms ? "開" : "關")}",
+            $"全螢幕 {(_fullscreen ? "是" : "否")}　專注 {(_settings.FocusMode ? "開" : "關")}",
+        };
+        if (s?.Error != null) lines.Add("圖示讀取錯誤：" + s.Error);
+        foreach (var icon in _world.Icons.Take(6))
+            lines.Add($"  {icon.Name}  圖 {icon.ImageRect.Left:0},{icon.ImageRect.Top:0} {icon.ImageRect.Width:0}x{icon.ImageRect.Height:0}  格 {icon.ItemRect.Width:0}x{icon.ItemRect.Height:0}{(icon.Covered ? " 被擋" : "")}");
+        return string.Join("\n", lines);
+    }
+
+    // ───────── 桌面狀態 ─────────
+
+    private void OnSnapshot(DesktopSnapshot snap)
+    {
+        if (_disposed) return;
+        _lastSnapshot = snap;
+        // 螢幕/工作列變動
+        var screens = ReadScreens();
+        if (!screens.SequenceEqual(_world.Screens)) _world.SetScreens(screens);
+        if (!SameIcons(_world.Icons, snap.Icons)) _world.SetIcons(snap.Icons);
+
+        if (_fullscreen != snap.Fullscreen)
+        {
+            _fullscreen = snap.Fullscreen;
+            Log.Info(_fullscreen ? "偵測到全螢幕程式" : "全螢幕程式結束");
+            ApplyVisibility();
+        }
+    }
+
+    private static bool SameIcons(IReadOnlyList<DesktopIcon> a, IReadOnlyList<DesktopIcon> b)
+    {
+        if (a.Count != b.Count) return false;
+        for (int i = 0; i < a.Count; i++)
+            if (a[i].ImageRect != b[i].ImageRect || a[i].Covered != b[i].Covered || a[i].Name != b[i].Name) return false;
+        return true;
+    }
+
+    private static List<ScreenArea> ReadScreens()
+        => Screen.AllScreens.Select(s => new ScreenArea(
+            new RectD(s.Bounds.Left, s.Bounds.Top, s.Bounds.Right, s.Bounds.Bottom),
+            new RectD(s.WorkingArea.Left, s.WorkingArea.Top, s.WorkingArea.Right, s.WorkingArea.Bottom))).ToList();
+
+    private void OnDisplayChanged(object? sender, EventArgs e) => _ui.Post(_ => RefreshScreens(), null);
+
+    private void OnUserPreferenceChanged(object? sender, Microsoft.Win32.UserPreferenceChangedEventArgs e)
+    {
+        if (e.Category is Microsoft.Win32.UserPreferenceCategory.Desktop or Microsoft.Win32.UserPreferenceCategory.General)
+            _ui.Post(_ => RefreshScreens(), null);
+    }
+
+    private void RefreshScreens()
+    {
+        if (_disposed) return;
+        _world.SetScreens(ReadScreens());
+        _scanner.DpiScale = PrimaryDpiScale();
+        foreach (var h in _pets)
+        {
+            h.SetPixelScale(PixelScaleFor(h.Entry));
+            // 螢幕拔掉後跑到外面的寵物：拉回來
+            if (!_world.Bounds.Inflate(-4, -4).Contains(h.Pet.Pos.X, h.Pet.Pos.Y - 1))
+                h.Pet.PlaceOnFloor(Math.Clamp(h.Pet.Pos.X, _world.Bounds.Left + 100, _world.Bounds.Right - 100));
+        }
+        _scanner.Poke();
+    }
+
+    private static Vec2 CursorPos()
+        => Native.GetCursorPos(out var p) ? new Vec2(p.X, p.Y) : Vec2.Zero;
+
+    private static double PrimaryDpiScale()
+    {
+        try
+        {
+            using var g = Graphics.FromHwnd(IntPtr.Zero);
+            return Math.Max(1, g.DpiX / 96.0);
+        }
+        catch { return 1; }
+    }
+
+    // ───────── 快捷鍵 ─────────
+
+    private void RegisterHotkeys()
+    {
+        _hotkeys.UnregisterAll();
+        var failed = new List<string>();
+        void Reg(string spec, Action a)
+        {
+            if (!string.IsNullOrWhiteSpace(spec) && !_hotkeys.Register(spec, a)) failed.Add(spec);
+        }
+        Reg(_settings.Hotkeys.ToggleVisible, () => SetHidden(!_settings.Hidden));
+        Reg(_settings.Hotkeys.FocusMode, () => SetFocusMode(!_settings.FocusMode));
+        Reg(_settings.Hotkeys.Summon, () => { SetHidden(false); Summon(); });
+        if (failed.Count > 0)
+        {
+            Log.Warn("快捷鍵註冊失敗（格式錯誤或已被其他程式使用）：" + string.Join(", ", failed));
+            ShowBalloon("快捷鍵無法使用", string.Join(", ", failed) + " 已被其他程式佔用，可在 settings.json 修改。", ToolTipIcon.Warning);
+        }
+    }
+
+    // ───────── 除錯 ─────────
+
+    public void SetDebugOverlay(bool on)
+    {
+        _settings.DebugOverlay = on;
+        _scanner.ReadIcons = _settings.IconsArePlatforms || on;
+        if (on && _overlay == null)
+        {
+            _overlay = new DebugOverlay();
+            if (_shown) _overlay.Show();
+        }
+        else if (!on && _overlay != null)
+        {
+            _overlay.Close();
+            _overlay.Dispose();
+            _overlay = null;
+        }
+        UpdateTrayChecks();
+        _settings.Save();
+    }
+
+    public void SetIconsArePlatforms(bool on)
+    {
+        _settings.IconsArePlatforms = on;
+        _world.IconsArePlatforms = on;
+        _world.Rebuild();
+        _scanner.ReadIcons = on || _settings.DebugOverlay;
+        UpdateTrayChecks();
+        _settings.Save();
+    }
+
+    public void SetHideWhenFullscreen(bool on)
+    {
+        _settings.HideWhenFullscreen = on;
+        ApplyVisibility();
+        UpdateTrayChecks();
+        _settings.Save();
+    }
+
+    // ───────── 結束 ─────────
+
+    public void Quit() => ExitThread();
+
+    protected override void ExitThreadCore()
+    {
+        Shutdown();
+        base.ExitThreadCore();
+    }
+
+    private void Shutdown()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        Log.Info("結束");
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
+        _settings.Save();
+        _pacer.Dispose();
+        _scanner.Dispose();
+        _watcher.Dispose();
+        _hotkeys.Dispose();
+        _tray.Visible = false;
+        _tray.Dispose();
+        foreach (var h in _pets) h.Dispose();
+        _pets.Clear();
+        _overlay?.Dispose();
+        _msg.Dispose();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) Shutdown();
+        base.Dispose(disposing);
+    }
+}

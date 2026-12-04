@@ -1,0 +1,101 @@
+using DesktopPet.Core.Simulation;
+using static DesktopPet.App.Platform.Native;
+
+namespace DesktopPet.App.UI;
+
+/// <summary>
+/// 除錯用的全螢幕透明圖層：畫出平台（綠）、圖示（黃/灰=被擋住）、寵物狀態。
+/// 截圖給開發者（或 AI）看，就能知道桌面圖示的位置有沒有對準。
+/// </summary>
+internal sealed class DebugOverlay : Form
+{
+    private World? _world;
+    private IReadOnlyList<PetHost> _pets = Array.Empty<PetHost>();
+    private string _status = "";
+    private static readonly Color Key = Color.FromArgb(255, 1, 0, 1);
+
+    public DebugOverlay()
+    {
+        FormBorderStyle = FormBorderStyle.None;
+        ShowInTaskbar = false;
+        StartPosition = FormStartPosition.Manual;
+        AutoScaleMode = AutoScaleMode.None;
+        BackColor = Key;
+        TransparencyKey = Key;
+        DoubleBuffered = true;
+        Bounds = SystemInformation.VirtualScreen;
+    }
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var cp = base.CreateParams;
+            cp.ExStyle |= WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE;
+            return cp;
+        }
+    }
+
+    protected override bool ShowWithoutActivation => true;
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == WM_DPICHANGED) { m.Result = IntPtr.Zero; return; }
+        base.WndProc(ref m);
+    }
+
+    public void UpdateScene(World world, IReadOnlyList<PetHost> pets, string status)
+    {
+        _world = world;
+        _pets = pets;
+        _status = status;
+        if (Bounds != SystemInformation.VirtualScreen) Bounds = SystemInformation.VirtualScreen;
+        Invalidate();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var w = _world;
+        if (w == null) return;
+        var g = e.Graphics;
+        int ox = Bounds.X, oy = Bounds.Y;
+        Rectangle R(double l, double t, double r, double b) => new((int)l - ox, (int)t - oy, Math.Max(1, (int)(r - l)), Math.Max(1, (int)(b - t)));
+
+        using var iconPen = new Pen(Color.Gold, 1);
+        using var coveredPen = new Pen(Color.Gray, 1) { DashStyle = System.Drawing.Drawing2D.DashStyle.Dash };
+        using var itemPen = new Pen(Color.FromArgb(255, 90, 90, 200), 1);
+        using var platPen = new Pen(Color.Lime, 3);
+        using var floorPen = new Pen(Color.DeepSkyBlue, 3);
+        using var font = new Font("Consolas", 9f);
+        using var bg = new SolidBrush(Color.FromArgb(255, 20, 20, 24));
+
+        foreach (var icon in w.Icons)
+        {
+            var ir = icon.ItemRect;
+            g.DrawRectangle(itemPen, R(ir.Left, ir.Top, ir.Right, ir.Bottom));
+            var r = icon.ImageRect;
+            g.DrawRectangle(icon.Covered ? coveredPen : iconPen, R(r.Left, r.Top, r.Right, r.Bottom));
+        }
+        foreach (var p in w.Platforms)
+            g.DrawLine(p.Kind == PlatformKind.Floor ? floorPen : platPen, (int)p.Left - ox, (int)p.Top - oy, (int)p.Right - ox, (int)p.Top - oy);
+
+        foreach (var h in _pets)
+        {
+            var pet = h.Pet;
+            var br = pet.BodyRect;
+            g.DrawRectangle(Pens.Magenta, R(br.Left, br.Top, br.Right, br.Bottom));
+            string text = $"{pet.Def.Id} {pet.Brain.CurrentName ?? "-"}/{pet.Anim.Current?.Name} {(pet.Grounded ? pet.Ground?.Kind.ToString() : "air")}";
+            var size = g.MeasureString(text, font);
+            float tx = (float)(pet.Pos.X - ox - size.Width / 2), ty = (float)(pet.Pos.Y - oy + 4);
+            g.FillRectangle(bg, tx - 2, ty, size.Width + 4, size.Height);
+            g.DrawString(text, font, Brushes.White, tx, ty);
+        }
+
+        var lines = _status;
+        var ss = g.MeasureString(lines, font);
+        var primary = Screen.PrimaryScreen!.WorkingArea;
+        float sx = primary.Left - ox + 12, sy = primary.Top - oy + 12;
+        g.FillRectangle(bg, sx - 4, sy - 4, ss.Width + 8, ss.Height + 8);
+        g.DrawString(lines, font, Brushes.White, sx, sy);
+    }
+}
