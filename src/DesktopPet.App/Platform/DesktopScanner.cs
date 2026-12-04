@@ -9,6 +9,7 @@ internal sealed record DesktopSnapshot(
     IReadOnlyList<DesktopIcon> Icons,
     bool IconsAvailable,
     bool Fullscreen,
+    string? FullscreenReason,
     IReadOnlyList<string> Blockers,
     string? Error,
     IReadOnlyList<WindowSurface> Windows,
@@ -80,7 +81,7 @@ internal sealed class DesktopScanner : IDisposable
                     _lastBlockers = blockerKey;
                     if (blockerInfo.Count > 0) Log.Info("擋住桌面圖示的視窗：" + string.Join("；", blockerInfo));
                 }
-                bool fullscreen = IsFullscreenAppActive();
+                string? fullscreen = FullscreenReason();
                 string? err = icons == null ? reader.LastError ?? "無法讀取桌面圖示" : null;
                 if (err != null && err != lastError) Log.Warn("讀取桌面圖示失敗：" + err);
                 lastError = err;
@@ -88,7 +89,7 @@ internal sealed class DesktopScanner : IDisposable
                 string? winErr = ReadWindows ? explorer.LastError : null;
                 if (winErr != null && winErr != lastWindowError) Log.Warn("讀取資料夾視窗失敗：" + winErr);
                 lastWindowError = winErr;
-                var snap = new DesktopSnapshot(icons ?? new List<DesktopIcon>(), icons != null, fullscreen, blockerInfo, err,
+                var snap = new DesktopSnapshot(icons ?? new List<DesktopIcon>(), icons != null, fullscreen != null, fullscreen, blockerInfo, err,
                     windows, ReadWindows && winErr == null, winErr);
                 _ui.Post(_ => { if (_running) _onSnapshot(snap); }, null);
             }
@@ -141,26 +142,46 @@ internal sealed class DesktopScanner : IDisposable
         return $"{proc}「{title}」[{ClassNameOf(hwnd)}] {r.Left},{r.Top} {r.Width}x{r.Height} 擋 {count} 個";
     }
 
-    /// <summary>是否有全螢幕程式（遊戲、簡報、影片）在前景。</summary>
-    private bool IsFullscreenAppActive()
+    /// <summary>
+    /// 有全螢幕程式（遊戲、簡報、影片）在前景時，回傳是哪一個（記錄與除錯圖層用）；沒有 = null。
+    /// 不採用 SHQueryUserNotificationState 的「忙碌」（QUNS_BUSY）：桌面本身在前景時
+    /// （所有視窗都縮到最小、或點了一下桌面）它也會回報忙碌，寵物就會被誤藏起來。
+    /// </summary>
+    private string? FullscreenReason()
     {
-        if (SHQueryUserNotificationState(out int state) == 0
-            && state is QUNS_BUSY or QUNS_RUNNING_D3D_FULL_SCREEN or QUNS_PRESENTATION_MODE)
-            return true;
+        if (SHQueryUserNotificationState(out int state) == 0)
+        {
+            if (state == QUNS_RUNNING_D3D_FULL_SCREEN) return "Direct3D 全螢幕程式";
+            if (state == QUNS_PRESENTATION_MODE) return "Windows 簡報模式";
+        }
 
         var fg = GetForegroundWindow();
-        if (fg == IntPtr.Zero || fg == GetShellWindow()) return false;
+        if (fg == IntPtr.Zero || fg == GetShellWindow()) return null;
         GetWindowThreadProcessId(fg, out uint pid);
-        if (pid == _ownPid) return false;
+        if (pid == _ownPid) return null;
         string cls = ClassNameOf(fg);
-        if (cls is "Progman" or "WorkerW" or "Shell_TrayWnd") return false;
+        if (cls is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd") return null;
+        if (!IsWindowVisible(fg) || IsIconic(fg) || IsCloaked(fg) || IsInvisibleLayered(fg)) return null;
+        // 點得穿的透明覆蓋層（錄影、遊戲疊加資訊）不算
+        if ((GetWindowLong(fg, GWL_EXSTYLE) & WS_EX_TRANSPARENT) != 0) return null;
         // 有標題列的視窗只是「最大化」（工作列自動隱藏時也會蓋滿螢幕），不是全螢幕
-        if ((GetWindowLong(fg, GWL_STYLE) & WS_CAPTION) == WS_CAPTION) return false;
-        if (!GetWindowRect(fg, out var r)) return false;
+        if ((GetWindowLong(fg, GWL_STYLE) & WS_CAPTION) == WS_CAPTION) return null;
+        if (!GetWindowRect(fg, out var r)) return null;
         var mon = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
         var mi = new MONITORINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<MONITORINFO>() };
-        if (!GetMonitorInfo(mon, ref mi)) return false;
-        return r.Left <= mi.rcMonitor.Left && r.Top <= mi.rcMonitor.Top && r.Right >= mi.rcMonitor.Right && r.Bottom >= mi.rcMonitor.Bottom;
+        if (!GetMonitorInfo(mon, ref mi)) return null;
+        bool covers = r.Left <= mi.rcMonitor.Left && r.Top <= mi.rcMonitor.Top && r.Right >= mi.rcMonitor.Right && r.Bottom >= mi.rcMonitor.Bottom;
+        return covers ? "蓋滿螢幕的視窗：" + Describe(fg) : null;
+    }
+
+    private static string Describe(IntPtr hwnd)
+    {
+        GetWindowThreadProcessId(hwnd, out uint pid);
+        string proc = "";
+        try { proc = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch { }
+        string title = TitleOf(hwnd);
+        if (title.Length > 24) title = title[..24] + "…";
+        return $"{proc}「{title}」[{ClassNameOf(hwnd)}]";
     }
 
     public void Dispose()

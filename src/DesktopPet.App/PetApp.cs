@@ -432,7 +432,7 @@ internal sealed partial class PetApp : ApplicationContext
             $"DesktopPet 除錯　FPS {_fps:0}　寵物 {_pets.Count}　DPI {PrimaryDpiScale() * 100:0}%",
             $"螢幕 {string.Join("  ", _world.Screens.Select(x => $"{x.Bounds.Left:0},{x.Bounds.Top:0} {x.Bounds.Width:0}x{x.Bounds.Height:0} 工作區底 {x.WorkArea.Bottom:0}"))}",
             $"圖示 {_world.Icons.Count}（被擋 {_world.Icons.Count(i => i.Covered)}）　平台 {_world.Platforms.Count}　圖示當平台 {(_world.IconsArePlatforms ? "開" : "關")}",
-            $"全螢幕 {(_fullscreen ? "是" : "否")}　專注 {(_settings.FocusMode ? "開" : "關")}",
+            $"全螢幕 {(_fullscreen ? "是（" + _lastSnapshot?.FullscreenReason + "）" : "否")}　專注 {(_settings.FocusMode ? "開" : "關")}",
             _perfText,
         };
         if (s?.Error != null) lines.Add("圖示讀取錯誤：" + s.Error);
@@ -459,7 +459,7 @@ internal sealed partial class PetApp : ApplicationContext
         if (_fullscreen != snap.Fullscreen)
         {
             _fullscreen = snap.Fullscreen;
-            Log.Info(_fullscreen ? "偵測到全螢幕程式" : "全螢幕程式結束");
+            Log.Info(_fullscreen ? "偵測到全螢幕程式，寵物先躲起來：" + snap.FullscreenReason : "全螢幕程式結束");
             ApplyVisibility();
         }
     }
