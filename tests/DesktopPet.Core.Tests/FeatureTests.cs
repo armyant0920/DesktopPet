@@ -84,6 +84,51 @@ public sealed class OrganizerTests : IDisposable
         var again = Organizer.PlanItems(new[] { Path.Combine(Target, "圖片", "照片.JPG") }, new OrganizeOptions { TargetRoot = Target });
         Assert.Empty(again);
     }
+
+    [Fact]
+    public void OrganizeFolderInPlaceAndUndoKeepsTheFolder()
+    {
+        // 住在「專案B」資料夾的寵物：分類資料夾建在同一個資料夾裡
+        var folder = Path.Combine(_root, "專案B");
+        Directory.CreateDirectory(Path.Combine(folder, "圖片")); // 上次整理留下的分類資料夾
+        File.WriteAllText(Path.Combine(folder, "圖片", "舊.png"), "x");
+        Directory.CreateDirectory(Path.Combine(folder, "原始碼"));
+        foreach (var f in new[] { "a.png", "b.docx", "c.xyz" }) File.WriteAllText(Path.Combine(folder, f), f);
+
+        var o = new OrganizeOptions { TargetRoot = folder, IncludeFolders = true };
+        var plan = Organizer.PlanFolder(folder, o);
+        var names = plan.Select(p => p.Name).ToHashSet();
+        Assert.Equal(new[] { "a.png", "b.docx", "c.xyz", "原始碼" }.ToHashSet(), names);
+        Assert.Equal(Path.Combine(folder, "圖片"), plan.Single(p => p.Name == "a.png").TargetFolder);
+
+        var j = Organizer.Execute(plan, "整理「專案B」", folder);
+        Assert.Equal(4, j.Moves.Count);
+        Assert.True(File.Exists(Path.Combine(folder, "圖片", "a.png")));
+        Assert.Empty(Organizer.PlanFolder(folder, new OrganizeOptions { TargetRoot = folder }));
+
+        // 拖給住在這裡的寵物：資料夾裡最上層的檔案也會被分類
+        File.WriteAllText(Path.Combine(folder, "d.txt"), "d");
+        var drop = Organizer.PlanItems(new[] { Path.Combine(folder, "d.txt"), Path.Combine(folder, "圖片"), folder }, o);
+        Assert.Equal("d.txt", Assert.Single(drop).Name);
+
+        var undo = Organizer.Undo(j);
+        Assert.Equal(4, undo.Restored);
+        Assert.True(Directory.Exists(folder));
+        Assert.True(File.Exists(Path.Combine(folder, "a.png")));
+        Assert.True(Directory.Exists(Path.Combine(folder, "原始碼")));
+        // 原本就有東西的分類資料夾留著，整理時才建的空資料夾清掉
+        Assert.True(File.Exists(Path.Combine(folder, "圖片", "舊.png")));
+        Assert.False(Directory.Exists(Path.Combine(folder, "文件")));
+
+        // 資料夾整個變空的時候，也不能把使用者的資料夾刪掉
+        var empty = Path.Combine(_root, "空的");
+        Directory.CreateDirectory(empty);
+        File.WriteAllText(Path.Combine(empty, "x.txt"), "x");
+        var j2 = Organizer.Execute(Organizer.PlanFolder(empty, new OrganizeOptions { TargetRoot = empty }), "t", empty);
+        File.Delete(Path.Combine(empty, "文件", "x.txt")); // 使用者後來把檔案刪了
+        Organizer.Undo(j2);
+        Assert.True(Directory.Exists(empty));
+    }
 }
 
 public sealed class FileIndexTests : IDisposable

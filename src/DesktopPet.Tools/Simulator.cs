@@ -11,17 +11,24 @@ public static class Simulator
     public sealed class Options
     {
         public int Width = 960, Height = 540, Scale = 2, Icons = 10, Seed = 7;
+        /// <summary>假的資料夾視窗數量（0～3）。</summary>
+        public int Windows;
         public double Seconds = 20, Fps = 15;
         public bool Cursor, Trace;
+        /// <summary>第一隻寵物住在第一個視窗裡。</summary>
+        public bool Home;
+        /// <summary>模擬使用者移動、縮放、最小化視窗。</summary>
+        public bool MoveWindows;
     }
 
     public sealed record Result(List<PixelCanvas> Frames, PixelCanvas Snapshots, List<string> Log);
 
-    public static World MakeWorld(int w, int h, int icons, int seed, double scale) => TestDesktop.MakeWorld(w, h, icons, seed, scale);
+    public static World MakeWorld(int w, int h, int icons, int seed, double scale, int windows = 0) => TestDesktop.MakeWorld(w, h, icons, seed, scale, windows);
 
     public static Result Run(List<PetDefinition> defs, Options o)
     {
-        var world = MakeWorld(o.Width, o.Height, o.Icons, o.Seed, o.Scale);
+        var world = MakeWorld(o.Width, o.Height, o.Icons, o.Seed, o.Scale, o.Windows);
+        var mover = o.MoveWindows ? new TestDesktop.WindowMover(world, o.Seed) : null;
         var rng = new Rng(o.Seed);
         var pets = new List<Pet>();
         for (int i = 0; i < defs.Count; i++)
@@ -30,6 +37,8 @@ public static class Simulator
             p.PlaceOnFloor(o.Width * (0.2 + 0.7 * (i + 0.5) / defs.Count));
             pets.Add(p);
         }
+        if (o.Home && pets.Count > 0 && world.Windows.Count > 0)
+            pets[0].HomeKey = world.Windows[Math.Min(1, world.Windows.Count - 1)].FolderKey;
 
         var log = new List<string>();
         var last = pets.Select(_ => "").ToArray();
@@ -46,6 +55,7 @@ public static class Simulator
         {
             double t = step * simDt;
             if (o.Cursor) DriveCursor(world, pets, t, ref clicked);
+            mover?.Update(simDt);
             foreach (var p in pets) p.Update(simDt);
 
             for (int i = 0; i < pets.Count; i++)
@@ -54,7 +64,7 @@ public static class Simulator
                 string state = $"{p.Brain.CurrentName ?? "-"}/{p.Anim.Current?.Name}";
                 if (state != last[i])
                 {
-                    if (o.Trace) log.Add($"{t,6:0.00}s {p.Def.Id,-7} {state,-28} pos={p.Pos} {(p.Grounded ? p.Ground?.Kind.ToString() : "air")}");
+                    if (o.Trace) log.Add($"{t,6:0.00}s {p.Def.Id,-7} {state,-28} pos={p.Pos} {(p.Grounded ? p.Ground?.Kind.ToString() : p.Clinging ? "Wall" : p.Scripted ? "Script" : "air")}{(p.IsResident ? (p.AtHome() ? " 在家" : " 不在家") : "")}");
                     last[i] = state;
                 }
             }
@@ -121,6 +131,25 @@ public static class Simulator
             c.FillRect((int)r.Left, (int)r.Top, (int)r.Width, (int)r.Height, 0xFFF2D27A, blend: false);
             c.StrokeRect((int)r.Left, (int)r.Top, (int)r.Width, (int)r.Height, 0xFF8A6A1C);
             c.FillRect((int)r.Left + 3, (int)(r.Bottom + 4), (int)r.Width - 6, 4, 0xC0FFFFFF);
+        }
+        // 視窗：由後往前畫
+        for (int i = world.Windows.Count - 1; i >= 0; i--)
+        {
+            var w = world.Windows[i];
+            if (!w.Visible) continue;
+            var f = w.Frame;
+            int x = (int)f.Left, y = (int)f.Top, ww = (int)f.Width, hh = (int)f.Height;
+            c.FillRect(x, y, ww, hh, 0xFFF7F8FA, blend: false);
+            c.FillRect(x, y, ww, 22, 0xFFE3E7EE, blend: false);
+            c.StrokeRect(x, y, ww, hh, 0xFF8C96A8);
+            c.FillRect(x + 8, y + 8, Math.Min(60, ww - 16), 6, 0xFF7A8396, blend: false);
+            for (int k = 0; k < 6; k++)
+            {
+                int ix = x + 14 + (k % 3) * 44, iy = y + 34 + (k / 3) * 46;
+                if (ix + 30 > x + ww || iy + 30 > y + hh) continue;
+                c.FillRect(ix, iy, 26, 22, k % 2 == 0 ? 0xFFF2D27A : 0xFF9CC3EE, blend: false);
+                c.FillRect(ix - 2, iy + 26, 30, 3, 0xFFB8BFCC, blend: false);
+            }
         }
         foreach (var p in pets)
         {

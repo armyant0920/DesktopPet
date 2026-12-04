@@ -97,6 +97,9 @@ public sealed class Brain
 
     private Behavior? PickNext(Pet pet)
     {
+        // 內建的優先事項：抓在牆上就先處理好；住在資料夾裡的寵物不在家就回家
+        if (pet.Clinging) return new HoldOnBehavior();
+        if (HomeBehavior.ShouldStart(pet)) return new HomeBehavior();
         var candidates = _behaviors.Where(b => b.CanStart(pet)).ToList();
         if (candidates.Count == 0) return null;
         return pet.Rng.PickWeighted(candidates, b =>

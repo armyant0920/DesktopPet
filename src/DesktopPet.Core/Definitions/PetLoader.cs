@@ -658,6 +658,8 @@ internal sealed class DefinitionParser
         m.FloatHeight = Range(o["floatHeight"], m.FloatHeight, "movement.floatHeight");
         m.Bounciness = Num(o["bounciness"], m.Bounciness, "movement.bounciness");
         m.Weight = Num(o["weight"], m.Weight, "movement.weight");
+        m.ClimbSpeed = Num(o["climbSpeed"], m.ClimbSpeed, "movement.climbSpeed");
+        if (m.ClimbSpeed < 0) Err("movement.climbSpeed", "不能是負數");
         return m;
     }
 

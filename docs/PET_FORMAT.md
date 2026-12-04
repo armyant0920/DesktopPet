@@ -226,6 +226,7 @@ JSON 可以寫註解（`//`）和結尾逗號。加上 `"$schema": "../pet.schem
 | `gravity` | 重力 |
 | `maxRise` | 一般跳躍最高能跳多高；`superRise` 蓄力大跳（0 = 不會） |
 | `maxJumpDistance` | 最遠跳多遠 |
+| `climbSpeed` | 爬資料夾視窗側邊的速度（0 或不寫 = `speed` × 0.7）；重的寵物爬得慢比較有「努力」的感覺 |
 | `jumpClearance` | 跳躍弧線比較高的那端再高出多少 |
 | `floatHeight` | 漂浮型離地高度範圍 |
 | `bounciness` | 被丟出去撞牆時的反彈 |
@@ -289,7 +290,15 @@ JSON 可以寫註解（`//`）和結尾逗號。加上 `"$schema": "../pet.schem
 | `petted` | 被摸摸（持續到滑鼠離開） |
 | `teleport_out` → `teleport_in` | 瞬間移動 |
 | `dash_prep` → `dash` → `dash_stop` | 衝刺 |
+| `climb` | 抓著資料夾視窗的側邊往上爬（循環；`drive` 大 = 這一刻往上移動快，做出一蹬一蹬的感覺） |
+| `hang` | 掛在視窗邊上：爬到一半滑下來、在頂邊探出去太多時（循環，冒汗） |
+| `pull_up` | 爬到頂邊、翻上去 |
+| `edge_peek` | 走到視窗頂邊的邊緣往下看 |
+| `edge_panic` | 發現太邊緣了、驚慌（之後可能掉下去，落地後 `dizzy`） |
+| `nibble` | 啃視窗邊緣（循環；`crumbs` 特效掉碎屑） |
 | 其他名稱 | 可以在 `brain.idle.variants` 或 `brain.emote.clips` 引用 |
+
+範本 `_slime` 已經有上面所有的動畫；品種只需要覆寫想要不一樣的部分（例如熔熔爬得特別吃力）。
 
 ---
 
@@ -310,12 +319,17 @@ JSON 可以寫註解（`//`）和結尾逗號。加上 `"$schema": "../pet.schem
 | `idle` | `duration` 秒、`variants`（穿插的小動作與權重）、`variantChance` |
 | `wander` | `distance`、`speed`（倍率）、`dropChance`（站在圖示上時，直接走出邊緣掉下去的機率）、`jumpOnBump`（走路撞到圖示時跳上去的機率） |
 | `climb` | 跳到附近的圖示上；`maxWalk` 最遠走多遠去找 |
-| `hopDown` | 從圖示上跳下來 |
+| `hopDown` | 從圖示（或資料夾視窗）上跳下來；太高時沿著視窗側邊爬下來 |
+| `climbWindow` | 走到資料夾視窗旁邊、跳上側邊、爬上去、翻上頂邊；`maxWalk` 最遠走多遠去找（爬不到頂時爬一段、看看風景再爬下來） |
+| `peekEdge` | 在視窗頂邊走到邊緣往下看：有時退回來、有時掛在邊上爬回去、有時驚慌地掉下去 |
+| `nibble` | 站在視窗頂邊啃一啃 |
 | `sleep` | `duration`、`minAwake`（醒著多久之後才會想睡） |
 | `followCursor` | 追滑鼠一小段：`range`、`duration`、`speed` |
 | `teleport` | 瞬間移動：`iconChance`（落在圖示上的機率） |
 | `dash` | 衝刺：`distance`、`speed` |
 | `emote` | 播一段動作：`clips` `{ 動畫: 權重 }` |
+
+另外有兩個不用設定、引擎自動做的行為：抓著牆卻沒事做時會翻上去或爬下來（`holdOn`）；住在資料夾裡的寵物離家太遠時會走回去、爬上去，爬不上去就瞬間移動回家（`home`）。
 
 要停用父定義的某個行為：`"teleport": null`。整個重寫：`"brain": { "$replace": true, ... }`。
 

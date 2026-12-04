@@ -76,6 +76,8 @@ internal sealed class DebugOverlay : Form
         using var itemPen = new Pen(Color.FromArgb(255, 90, 90, 200), 1);
         using var platPen = new Pen(Color.Lime, 3);
         using var floorPen = new Pen(Color.DeepSkyBlue, 3);
+        using var winPen = new Pen(Color.Orange, 3);
+        using var framePen = new Pen(Color.FromArgb(255, 255, 160, 60), 1) { DashStyle = System.Drawing.Drawing2D.DashStyle.Dot };
         using var font = new Font("Consolas", 9f);
         using var bg = new SolidBrush(Color.FromArgb(255, 20, 20, 24));
 
@@ -86,15 +88,29 @@ internal sealed class DebugOverlay : Form
             var r = icon.ImageRect;
             g.DrawRectangle(icon.Covered ? coveredPen : iconPen, R(r.Left, r.Top, r.Right, r.Bottom));
         }
+        // 資料夾視窗：虛線外框 + 名稱；可以站的頂邊、可以爬的側邊用橘色
+        foreach (var win in w.Windows)
+        {
+            if (!win.Visible) continue;
+            var f = win.Frame;
+            g.DrawRectangle(framePen, R(f.Left, f.Top, f.Right, f.Bottom));
+            string label = win.Title + (win.FolderPath == null ? "（虛擬資料夾）" : "");
+            g.DrawString(label, font, Brushes.Orange, (float)(f.Left - ox + 6), (float)(f.Top - oy + 6));
+        }
         foreach (var p in w.Platforms)
-            g.DrawLine(p.Kind == PlatformKind.Floor ? floorPen : platPen, (int)p.Left - ox, (int)p.Top - oy, (int)p.Right - ox, (int)p.Top - oy);
+            g.DrawLine(p.Kind switch { PlatformKind.Floor => floorPen, PlatformKind.Window => winPen, _ => platPen },
+                (int)p.Left - ox, (int)p.Top - oy, (int)p.Right - ox, (int)p.Top - oy);
+        foreach (var wall in w.Walls)
+            g.DrawLine(winPen, (int)wall.X - ox, (int)wall.Top - oy, (int)wall.X - ox, (int)wall.Bottom - oy);
 
         foreach (var h in _pets)
         {
             var pet = h.Pet;
             var br = pet.BodyRect;
             g.DrawRectangle(Pens.Magenta, R(br.Left, br.Top, br.Right, br.Bottom));
-            string text = $"{pet.Def.Id} {pet.Brain.CurrentName ?? "-"}/{pet.Anim.Current?.Name} {(pet.Grounded ? pet.Ground?.Kind.ToString() : "air")}";
+            string where = pet.Clinging ? "wall" : pet.Scripted ? "script" : pet.Grounded ? pet.Ground?.Kind.ToString() ?? "" : "air";
+            string text = $"{pet.Def.Id} {pet.Brain.CurrentName ?? "-"}/{pet.Anim.Current?.Name} {where}"
+                + (pet.IsResident ? $" 家:{h.Entry.Home}{(pet.AtHome() ? "" : "（不在家）")}" : "");
             var size = g.MeasureString(text, font);
             float tx = (float)(pet.Pos.X - ox - size.Width / 2), ty = (float)(pet.Pos.Y - oy + 4);
             g.FillRectangle(bg, tx - 2, ty, size.Width + 4, size.Height);

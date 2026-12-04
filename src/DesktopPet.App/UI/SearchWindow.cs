@@ -11,6 +11,7 @@ namespace DesktopPet.App.UI;
 internal sealed class SearchWindow : Form
 {
     private readonly FileIndex _index;
+    private readonly string? _scopeRoot;
     private readonly TextBox _box;
     private readonly ListView _list;
     private readonly Label _status;
@@ -25,13 +26,16 @@ internal sealed class SearchWindow : Form
     /// <summary>使用者開啟了某個結果。</summary>
     public event Action<FileHit>? Opened;
 
-    public SearchWindow(FileIndex index)
+    /// <param name="title">視窗標題（預設「搜尋檔案」）。</param>
+    /// <param name="scopeRoot">只在某個資料夾裡找時傳入：位置欄顯示相對於這個資料夾的路徑。</param>
+    public SearchWindow(FileIndex index, string? title = null, string? scopeRoot = null)
     {
         _index = index;
+        _scopeRoot = scopeRoot?.TrimEnd('\\', '/');
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
-        Text = "搜尋檔案";
+        Text = title ?? "搜尋檔案";
         FormBorderStyle = FormBorderStyle.SizableToolWindow;
         ShowInTaskbar = false;
         TopMost = true;
@@ -191,9 +195,14 @@ internal sealed class SearchWindow : Form
         UpdateStatus(hits.Count);
     }
 
-    private static string ShortDir(string path)
+    private string ShortDir(string path)
     {
         var dir = Path.GetDirectoryName(path) ?? "";
+        if (_scopeRoot != null && dir.StartsWith(_scopeRoot, StringComparison.OrdinalIgnoreCase))
+        {
+            var rest = dir[_scopeRoot.Length..].TrimStart('\\', '/');
+            return rest.Length == 0 ? "（這裡）" : "." + Path.DirectorySeparatorChar + rest;
+        }
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         return dir.StartsWith(home, StringComparison.OrdinalIgnoreCase) ? "~" + dir[home.Length..] : dir;
     }

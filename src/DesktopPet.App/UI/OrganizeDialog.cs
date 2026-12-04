@@ -11,6 +11,7 @@ internal sealed class OrganizeDialog : Form
 {
     private readonly Func<OrganizeOptions, List<PlannedMove>> _planner;
     private readonly string _targetRoot;
+    private readonly string _scope;
     private readonly CheckBox _folders, _shortcuts;
     private readonly ListView _list;
     private readonly Label _summary, _empty;
@@ -21,15 +22,19 @@ internal sealed class OrganizeDialog : Form
     /// <summary>使用者按了「開始整理」：要搬的項目與當時的選項。</summary>
     public event Action<List<PlannedMove>, OrganizeOptions>? Confirmed;
 
+    /// <param name="scope">顯示用的範圍名稱（「桌面」或「「文件」」）。</param>
     public OrganizeDialog(string sourceFolder, string targetRoot, bool includeFolders, bool includeShortcuts,
-        Func<OrganizeOptions, List<PlannedMove>> planner)
+        Func<OrganizeOptions, List<PlannedMove>> planner, string scope = "桌面")
     {
         _planner = planner;
         _targetRoot = targetRoot;
+        _scope = scope;
+        bool inPlace = string.Equals(Path.GetFullPath(sourceFolder).TrimEnd('\\', '/'), Path.GetFullPath(targetRoot).TrimEnd('\\', '/'),
+            StringComparison.OrdinalIgnoreCase);
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
-        Text = "整理桌面";
+        Text = "整理" + scope;
         StartPosition = FormStartPosition.CenterScreen;
         ShowInTaskbar = true;
         TopMost = true;
@@ -43,7 +48,9 @@ internal sealed class OrganizeDialog : Form
             Dock = DockStyle.Top,
             AutoSize = false,
             Height = 58,
-            Text = $"會把「{sourceFolder}」上的檔案依類型移到：\n{targetRoot}\\（分類）\n"
+            Text = (inPlace
+                    ? $"會把{scope}裡的檔案依類型放進同一個資料夾裡的分類資料夾：\n{targetRoot}\\（分類）\n"
+                    : $"會把「{sourceFolder}」上的檔案依類型移到：\n{targetRoot}\\（分類）\n")
                 + "不會刪除任何檔案；同名的檔案會自動改名。整理完可以從選單「復原上次整理」放回原位。",
         };
         var options = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 30, WrapContents = false, Padding = new Padding(0, 4, 0, 0) };
@@ -70,7 +77,7 @@ internal sealed class OrganizeDialog : Form
         {
             Dock = DockStyle.Fill,
             TextAlign = ContentAlignment.MiddleCenter,
-            Text = "桌面已經很整齊了！沒有需要整理的檔案。",
+            Text = $"{scope}已經很整齊了！沒有需要整理的檔案。",
             Visible = false,
         };
 
@@ -122,7 +129,7 @@ internal sealed class OrganizeDialog : Form
         {
             Log.Error("規劃整理失敗", ex);
             plan = new List<PlannedMove>();
-            _empty.Text = "讀取桌面失敗：" + ex.Message;
+            _empty.Text = $"讀取{_scope}失敗：" + ex.Message;
         }
 
         _filling = true;

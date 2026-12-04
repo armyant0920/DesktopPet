@@ -205,6 +205,8 @@ public sealed class MovementDef
     public Range2 FloatHeight = new(10, 70);
     public double Bounciness = 0.35;
     public double Weight = 1;
+    /// <summary>爬視窗側邊的速度（美術像素/秒）；0 = 走路速度的 70%（至少 14）。</summary>
+    public double ClimbSpeed;
 }
 
 public sealed class BehaviorConfig

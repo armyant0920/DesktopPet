@@ -28,6 +28,9 @@ public static class BehaviorRegistry
         ["teleport"] = c => new TeleportBehavior { Config = c },
         ["dash"] = c => new DashBehavior { Config = c },
         ["emote"] = c => new EmoteBehavior { Config = c },
+        ["climbWindow"] = c => new ClimbWindowBehavior { Config = c },
+        ["peekEdge"] = c => new PeekEdgeBehavior { Config = c },
+        ["nibble"] = c => new NibbleBehavior { Config = c },
     };
 
     public static IEnumerable<string> Names => Factories.Keys;
@@ -70,7 +73,16 @@ public sealed class WanderBehavior : Behavior
         double speed = Config.Num("speed", 1);
         if (pet.Def.Movement.Mode == MoveMode.Float)
         {
-            yield return new FloatTo(pet.PickFloatPoint(pet.Rng.Range(dist) * pet.Scale), speed);
+            var to = pet.PickFloatPoint(pet.Rng.Range(dist) * pet.Scale);
+            if (pet.HomeWindow is { } home)
+            {
+                // 住在資料夾裡：在家（視窗頂邊）上方飄來飄去
+                var f = home.Frame;
+                double lo = f.Left + pet.HalfWidth * 2, hi = Math.Max(lo, f.Right - pet.HalfWidth * 2);
+                to = new Vec2(Math.Clamp(to.X, lo, hi),
+                    Math.Max(pet.World.Bounds.Top + pet.BodyHeight * 1.5, f.Top - pet.Rng.Range(pet.Def.Movement.FloatHeight) * pet.Scale));
+            }
+            yield return new FloatTo(to, speed);
             yield break;
         }
         var g = pet.Ground;
@@ -81,7 +93,7 @@ public sealed class WanderBehavior : Behavior
         // 靠近邊緣時傾向往反方向走
         if (pet.Pos.X + dir * d > g.Right - margin && pet.Pos.X - d > g.Left + margin) dir = -1;
         else if (pet.Pos.X + dir * d < g.Left + margin && pet.Pos.X + d < g.Right - margin) dir = 1;
-        bool drop = g.Kind != PlatformKind.Floor && pet.Rng.Chance(Config.Num("dropChance", 0.25));
+        bool drop = g.Kind != PlatformKind.Floor && !pet.IsResident && pet.Rng.Chance(Config.Num("dropChance", 0.25));
         double target = pet.Pos.X + dir * d;
         if (!drop) target = Math.Clamp(target, g.Left + margin, g.Right - margin);
         else target = dir > 0 ? Math.Max(target, g.Right + pet.HalfWidth * 2) : Math.Min(target, g.Left - pet.HalfWidth * 2);
@@ -126,7 +138,7 @@ public sealed class ClimbBehavior : Behavior
         return pet.Rng.PickWeighted(list, x => (x.Item3 > 0 ? 2.0 : 1.0) / (1 + Math.Abs(x.Item2 - pet.Pos.X) / (60 * pet.Scale)));
     }
 
-    public override bool CanStart(Pet pet) => pet.Def.Movement.Mode != MoveMode.Float && Choose(pet) != null;
+    public override bool CanStart(Pet pet) => pet.Def.Movement.Mode != MoveMode.Float && !pet.IsResident && Choose(pet) != null;
 
     public override IEnumerable<Step> Run(Pet pet)
     {
@@ -145,15 +157,35 @@ public sealed class ClimbBehavior : Behavior
     }
 }
 
-/// <summary>從圖示上跳下來。</summary>
+/// <summary>從圖示或視窗上下來。很高的視窗會從角落爬下去。</summary>
 public sealed class HopDownBehavior : Behavior
 {
-    public override bool CanStart(Pet pet) => pet.Grounded && pet.Ground?.Kind == PlatformKind.Icon && pet.Def.Movement.Mode != MoveMode.Float;
+    public override bool CanStart(Pet pet)
+        => pet.Grounded && pet.Def.Movement.Mode != MoveMode.Float && !pet.IsResident
+            && pet.Ground?.Kind is PlatformKind.Icon or PlatformKind.Window;
 
     public override IEnumerable<Step> Run(Pet pet)
     {
         var g = pet.Ground;
         if (g == null) yield break;
+        if (g.Window is { } win)
+        {
+            int side = pet.Rng.Sign();
+            double drop = pet.World.NearestFloor(pet.Pos.X).Top - g.Top;
+            bool corner = Math.Abs((side > 0 ? g.Right : g.Left) - (side > 0 ? win.Frame.Right : win.Frame.Left)) < 3
+                && pet.World.FindWall(win, side, g.Top + pet.BodyHeight) is { } wall && wall.Top <= g.Top + 2;
+            if (corner && drop > pet.Def.Movement.MaxRise * pet.Scale * 1.5)
+            {
+                // 太高了：走到角落，抓著側邊爬下去
+                var walk = new WalkTo(side > 0 ? g.Right - pet.HalfWidth * 0.3 : g.Left + pet.HalfWidth * 0.3);
+                yield return walk;
+                if (!pet.Grounded || pet.Ground?.Window != win) yield break;
+                yield return new HangAt(side, 0.3);
+                if (!pet.Clinging) yield break;
+                foreach (var s in ClimbPlanner.Finish(pet, preferUp: false)) yield return s;
+                yield break;
+            }
+        }
         double reach = pet.Def.Movement.MaxJumpDistance * pet.Scale * 0.7;
         for (int tries = 0; tries < 6; tries++)
         {
@@ -237,7 +269,17 @@ public sealed class TeleportBehavior : Behavior
     public override IEnumerable<Step> Run(Pet pet)
     {
         var w = pet.World;
-        var icons = w.Platforms.Where(p => p.Kind == PlatformKind.Icon && p != pet.Ground).ToList();
+        if (pet.HomeWindow is { } home)
+        {
+            if (HomeBehavior.Spot(pet, home) is { } spot)
+            {
+                yield return new TeleportTo(pet.Def.Movement.Mode == MoveMode.Float
+                    ? spot with { Y = spot.Y - pet.Rng.Range(pet.Def.Movement.FloatHeight) * pet.Scale } : spot);
+                yield return new IdleStep(pet.Rng.Range(1, 2.5));
+            }
+            yield break;
+        }
+        var icons = w.Platforms.Where(p => p.Kind is PlatformKind.Icon or PlatformKind.Window && p != pet.Ground && p.Width > pet.HalfWidth * 2).ToList();
         Platform target;
         if (icons.Count > 0 && pet.Rng.Chance(Config.Num("iconChance", 0.6))) target = icons[pet.Rng.Int(0, icons.Count)];
         else

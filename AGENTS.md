@@ -27,6 +27,7 @@ tests/                   xUnit 測試
 ./petkit.sh sheet <id>                    # 3. 所有動畫一張總覽圖 preview/<id>/sheet.png
 ./petkit.sh lineup                        # 4. 和其他寵物排在一起比較大小、色調
 ./petkit.sh sim --pets <id> --seconds 30 --cursor --trace   # 5. 在模擬桌面跑真正的 AI，看行為是否合理
+./petkit.sh sim --pets <id> --windows 3 --home --move-windows --trace   # 6. 爬資料夾視窗、住在資料夾裡、視窗被拖動
 ```
 
 - Windows 上用 `petkit` 取代 `./petkit.sh`。
@@ -73,6 +74,11 @@ tests/                   xUnit 測試
 - C# 12、`Nullable` 開啟；所有專案都要能用 **.NET 8** 建置（不要用 C# 13/14 語法或 .NET 9+ 才有的 API）。
 - `DesktopPet.Core` 不可依賴任何 UI 或 Windows API，也不加 NuGet 套件。
 - 新的行為：在 `Simulation/Behaviors.cs` 繼承 `Behavior`，用 `yield return` 寫成一步一步的流程，然後在 `BehaviorRegistry` 註冊名稱；`pet.json` 的 `brain` 就能用。
+- 和資料夾視窗有關的在 `Simulation/WindowBehaviors.cs`：爬牆的步驟（`GrabWall`、`ClimbTo`、`PullUp`、`HangAt`）、規劃路線的 `ClimbPlanner`、行為 `climbWindow` `peekEdge` `nibble`、住在資料夾裡的寵物回家（`HomeBehavior`）。
+  - 視窗是 `World.Windows`（`WindowSurface`）：頂邊變成 `PlatformKind.Window` 的平台、左右兩側變成 `Wall`。被擋住的部分由 `TopExposed` 等區段描述（相對於視窗外框）。
+  - 寵物有四種狀態：站著／在空中／抓著牆（`Clinging`）／由步驟直接控制位置（`Scripted`，不跑物理）。在步驟裡要放手時用 `LetGo`、`TumbleOff`，**不要**在步驟裡呼叫 `Brain.Interrupt`。
+  - 住在資料夾裡：`Pet.HomeKey`（資料夾路徑的 key）、`HomeWindow`、`AtHome()`、`MoveInto()`、`ArriveHome()`。
+  - 測試在 `tests/.../WindowTests.cs`；`TestDesktop.WindowMover` 會模擬使用者拖動、縮放、最小化視窗。
 - 新的動畫通道：`DefinitionParser.NumericChannels` + `Pet.BuildPose()` + `SlimeRig`。
 - 編輯寵物的邏輯在 `DesktopPet.Core/Editing/`：`PetDraft`（只寫和父定義不同的欄位、有錯誤時保留上一個好的定義）、`PaletteGenerator`（一鍵配色）、`EditorFields`（工作室右邊的欄位清單）。工作室的視窗只負責顯示；要加新的可調欄位，在 `EditorFields.All` 加一行，`EditorFieldTests` 會自動把滑桿拉到兩端跑模擬。
 - 新的實用功能（搜尋、整理…）：邏輯放 `DesktopPet.Core/Features/`（純 C#、寫單元測試），視窗與選單放 `DesktopPet.App`（`PetApp.Features.cs`、`UI/`）。寵物要對功能做反應時用 `Pet.React(...)`。
@@ -92,5 +98,6 @@ dotnet test
 `src/DesktopPet.App` 只能在 Windows 執行（在 Linux 可以編譯，不能跑）。改到這部分時：
 
 - 確認 `dotnet build DesktopPet.sln` 對 `net8.0-windows`（以及有 .NET 10 SDK 時的 `net10.0-windows`）都沒有錯誤與警告。
-- 請使用者在 Windows 上執行，並打開 系統匣 →「開發者」→「顯示除錯圖層」後截圖：圖上會畫出平台（綠）、地板（藍）、圖示框線（黃；灰色虛線 = 被視窗擋住）以及每隻寵物目前的行為與動畫名稱。
+- 請使用者在 Windows 上執行，並打開 系統匣 →「開發者」→「顯示除錯圖層」後截圖：圖上會畫出平台（綠）、地板（藍）、圖示框線（黃；灰色虛線 = 被視窗擋住）、資料夾視窗（橘色虛線框；可以站的頂邊與可以爬的側邊是橘色粗線）以及每隻寵物目前的行為與動畫名稱；左上的文字會列出讀到的資料夾視窗與住在資料夾裡的寵物。
+- 讀取資料夾視窗的程式在 `Platform/ExplorerWindows.cs`（Shell COM，在掃描執行緒上），每一格的位置更新、住在資料夾裡的寵物、拖進資料夾在 `PetApp.Windows.cs`。
 - 記錄檔在 `%LOCALAPPDATA%\DesktopPet\desktoppet.log`。

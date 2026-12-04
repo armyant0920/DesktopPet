@@ -27,6 +27,8 @@ internal static class Native
     public const int MA_NOACTIVATE = 3;
 
     public static readonly IntPtr HWND_TOPMOST = new(-1);
+    public static readonly IntPtr HWND_NOTOPMOST = new(-2);
+    public static readonly IntPtr HWND_TOP = IntPtr.Zero;
     public static readonly IntPtr HWND_MESSAGE = new(-3);
     public const uint SWP_NOSIZE = 0x0001, SWP_NOMOVE = 0x0002, SWP_NOACTIVATE = 0x0010, SWP_NOOWNERZORDER = 0x0200;
 
@@ -166,6 +168,17 @@ internal static class Native
     [DllImport("user32.dll")]
     public static extern IntPtr WindowFromPoint(POINT p);
 
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool IsWindow(IntPtr hWnd);
+
+    public const uint GW_HWNDNEXT = 2, GW_HWNDPREV = 3;
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetWindow(IntPtr hWnd, uint cmd);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetTopWindow(IntPtr hWnd);
+
     public const uint GA_ROOT = 2;
     [DllImport("user32.dll")]
     public static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
@@ -257,6 +270,13 @@ internal static class Native
         if (DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, out r, Marshal.SizeOf<RECT>()) == 0 && r.Width > 0)
             return true;
         return GetWindowRect(hwnd, out r);
+    }
+
+    /// <summary>整個視窗透明度接近 0 的分層視窗（有些程式會留著當作隱形的容器）。</summary>
+    public static bool IsInvisibleLayered(IntPtr hwnd)
+    {
+        if ((GetWindowLong(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED) == 0) return false;
+        return GetLayeredWindowAttributes(hwnd, out _, out byte alpha, out uint flags) && (flags & LWA_ALPHA) != 0 && alpha < 16;
     }
 
     public static bool IsCloaked(IntPtr hwnd)

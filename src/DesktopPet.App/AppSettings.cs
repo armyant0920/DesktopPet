@@ -16,6 +16,8 @@ internal sealed class AppSettings
     public int MaxFps { get; set; } = 60;
 
     public bool IconsArePlatforms { get; set; } = true;
+    /// <summary>和開著的資料夾視窗互動：爬上去、站在上面、住進資料夾。</summary>
+    public bool WindowsArePlatforms { get; set; } = true;
     public bool HideWhenFullscreen { get; set; } = true;
     public bool Hidden { get; set; }
     public bool FocusMode { get; set; }
@@ -39,6 +41,8 @@ internal sealed class AppSettings
         public string Id { get; set; } = "";
         /// <summary>個別大小（null = 跟隨全域）。</summary>
         public int? Size { get; set; }
+        /// <summary>住在哪個資料夾（完整路徑；null = 桌面寵物）。只有打開這個資料夾時才會出現。</summary>
+        public string? Home { get; set; }
     }
 
     public sealed class HotkeySettings

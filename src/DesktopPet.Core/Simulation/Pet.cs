@@ -5,7 +5,7 @@ using DesktopPet.Core.Rendering;
 
 namespace DesktopPet.Core.Simulation;
 
-public enum MotorKind { None, Walk, FloatTo }
+public enum MotorKind { None, Walk, FloatTo, Climb }
 
 public readonly record struct Motor(MotorKind Kind, double TargetX, Vec2 Target, double SpeedMul, bool AllowDrop)
 {
@@ -53,10 +53,28 @@ public sealed class Pet
     /// <summary>有東西（例如拖曳中的檔案）停在身上：寵物停下來看著它。由外部設定與清除。</summary>
     public bool Attention { get; private set; }
 
+    /// <summary>住在哪個資料夾（<see cref="WindowSurface.FolderKey"/>）；null = 自由的桌面寵物。</summary>
+    public string? HomeKey { get; set; }
+    public bool IsResident => HomeKey != null;
+    /// <summary>家（顯示著那個資料夾或它的子資料夾、看得到的視窗）；沒開著就是 null。</summary>
+    public WindowSurface? HomeWindow => HomeKey != null && World.FindFolderWindow(HomeKey) is { Visible: true } w ? w : null;
+
+    /// <summary>正抓著的牆（爬在視窗側邊）；null = 沒有。</summary>
+    public Wall? Wall { get; private set; }
+    public bool Clinging => Wall != null;
+    /// <summary>抓著（或正要爬上）哪個視窗的哪一側。</summary>
+    public WindowSurface? ClingWindow { get; private set; }
+    public int ClingSide { get; private set; }
+    /// <summary>位置由行為的步驟直接控制（例如翻上視窗頂邊）：這段時間不跑物理。</summary>
+    public bool Scripted { get; set; }
+    /// <summary>爬牆速度（世界像素/秒，不含動畫的 drive）。</summary>
+    public double ClimbSpeed => (Def.Movement.ClimbSpeed > 0 ? Def.Movement.ClimbSpeed : Math.Max(14, Def.Movement.Speed * 0.7)) * Scale;
+
     private bool _forcedSleep;
     private bool _airInterrupt;
     private bool _thrown;
     private bool _landing;
+    private bool _ouch;
     private Vec2 _dragTarget;
     private Vec2 _dragVel;
     private double _prevVelX;
@@ -96,7 +114,10 @@ public sealed class Pet
     public RectD BodyRect => new(Pos.X - HalfWidth, Pos.Y - BodyHeight - Pose.Hop * Scale, Pos.X + HalfWidth, Pos.Y - Pose.Hop * Scale);
 
     public bool IsLanding => _landing;
+    /// <summary>不在地上（跳、掉、爬牆中）：這時不理會點擊與摸摸。</summary>
     public bool IsBusyInAir => !Grounded && Def.Movement.Mode != MoveMode.Float;
+    /// <summary>真的在空中（跳躍或掉落），不是抓著牆或由步驟控制。</summary>
+    public bool Airborne => IsBusyInAir && !Clinging && !Scripted;
 
     public bool ForcedSleep
     {
@@ -141,6 +162,7 @@ public sealed class Pet
     /// <summary>把寵物放在某個 x 的地板上。</summary>
     public void PlaceOnFloor(double x)
     {
+        ClearCling();
         var floor = World.NearestFloor(x);
         x = Math.Clamp(x, floor.Left + HalfWidth, floor.Right - HalfWidth);
         Pos = new Vec2(x, floor.Top);
@@ -160,6 +182,7 @@ public sealed class Pet
     /// <summary>瞬間移動。</summary>
     public void Warp(Vec2 p)
     {
+        ClearCling();
         Pos = p;
         Vel = Vec2.Zero;
         if (Def.Movement.Mode == MoveMode.Float) { Grounded = false; Ground = null; return; }
@@ -179,6 +202,174 @@ public sealed class Pet
         Pos = new Vec2(Pos.X, Pos.Y - 0.5);
     }
 
+    // ───────── 視窗：站、爬、掛 ─────────
+
+    /// <summary>貼在牆上時身體中心的 x（稍微壓到視窗邊框，看起來是抓著）。</summary>
+    public double ClingX(Wall wall) => wall.X + wall.Side * HalfWidth * 0.78;
+
+    /// <summary>抓住牆，腳底在 feetY。</summary>
+    public void ClingTo(Wall wall, double feetY)
+    {
+        Wall = wall;
+        ClingWindow = wall.Window;
+        ClingSide = wall.Side;
+        Scripted = false;
+        Grounded = false;
+        Ground = null;
+        Vel = Vec2.Zero;
+        Facing = -wall.Side;
+        _thrown = false;
+        _landing = false;
+        _airInterrupt = false;
+        JumpOwnedByBehavior = false;
+        Pos = new Vec2(ClingX(wall), ClampOnWall(wall, feetY));
+        Rig.AddJiggle(-0.15);
+    }
+
+    /// <summary>抓著牆時腳底可以到的範圍：最高到頭探出頂邊，最低到牆底。</summary>
+    public double ClampOnWall(Wall wall, double feetY)
+        => Math.Clamp(feetY, wall.Top + BodyHeight * 0.4, Math.Max(wall.Top + BodyHeight * 0.4, wall.Bottom));
+
+    /// <summary>
+    /// 放手（或被迫鬆手）。panic = 驚慌地掉下去（播 fall）。
+    /// 可以在步驟裡呼叫：不會打斷大腦，落地後才換下一件事。
+    /// </summary>
+    public void LetGo(bool panic)
+    {
+        int side = ClingSide;
+        ClearCling();
+        Grounded = false;
+        Ground = null;
+        Vel = new Vec2(side * 25 * Scale, panic ? -40 * Scale : 0);
+        _airInterrupt = true;
+        _thrown = panic;
+        JumpOwnedByBehavior = false;
+        if (panic && Def.Clip("fall") is { } f) Anim.Play(f, true);
+    }
+
+    /// <summary>從平台邊緣滑下去（驚慌地掉下去）。可以在步驟裡呼叫。</summary>
+    public void TumbleOff(int dir)
+    {
+        ClearCling();
+        Grounded = false;
+        Ground = null;
+        Vel = new Vec2(dir * 45 * Scale, -60 * Scale);
+        _airInterrupt = true;
+        _thrown = true;
+        JumpOwnedByBehavior = false;
+        if (Def.Clip("fall") is { } f) Anim.Play(f, true);
+    }
+
+    /// <summary>直接站到某個平台上（翻上視窗、從牆上下來）。</summary>
+    public void StandOn(Platform p, double x)
+    {
+        ClearCling();
+        Grounded = true;
+        Ground = p;
+        Vel = Vec2.Zero;
+        Pos = new Vec2(Math.Clamp(x, p.Left, p.Right), p.Top);
+    }
+
+    /// <summary>步驟開始控制位置（例如翻身、跳上牆）。記住是哪個視窗，視窗移動時跟著動。</summary>
+    public void BeginScript(WindowSurface? window, int side)
+    {
+        Scripted = true;
+        ClingWindow = window;
+        ClingSide = side;
+        Wall = null;
+        Grounded = false;
+        Ground = null;
+        Vel = Vec2.Zero;
+    }
+
+    /// <summary>步驟沒有正常結束（被打斷）時呼叫：還在半空中就自然掉下去。</summary>
+    public void AbortScript()
+    {
+        if (!Scripted) return;
+        Scripted = false;
+        ClingWindow = null;
+        if (!Grounded && !Clinging)
+        {
+            Vel = Vec2.Zero;
+            _airInterrupt = true;
+            if (Def.Clip("jump_fall") is { } c) Anim.Play(c);
+        }
+    }
+
+    private void ClearCling()
+    {
+        Wall = null;
+        ClingWindow = null;
+        Scripted = false;
+        if (Motor.Kind == MotorKind.Climb) Motor = Motor.None;
+    }
+
+    /// <summary>是不是待在家（自己的資料夾視窗）上。沒有家、或家沒開著時視為 true。</summary>
+    public bool AtHome()
+    {
+        var home = HomeWindow;
+        if (home == null) return true;
+        if (Clinging || Scripted) return ClingWindow == home;
+        if (Grounded && Ground?.Window == home) return true;
+        var f = home.Frame;
+        bool insideX = Pos.X >= f.Left && Pos.X <= f.Right;
+        if (Def.Movement.Mode == MoveMode.Float)
+            return insideX && Pos.Y <= f.Bottom && Pos.Y >= f.Top - Def.Movement.FloatHeight.Max * Scale - BodyHeight;
+        // 例如最大化的視窗：站在它下緣的工作列上也算在家
+        return Grounded && insideX && Pos.Y >= f.Top && Pos.Y <= f.Bottom + 4;
+    }
+
+    private WindowSurface? _rideWin;
+    private int _rideMode;
+    private double _rideL, _rideT, _rideR, _rideB;
+
+    /// <summary>站在（或抓著）的視窗移動了：跟著一起移動。</summary>
+    private void FollowWindow()
+    {
+        WindowSurface? win = null;
+        int mode = 0;
+        if (Clinging || Scripted) { win = ClingWindow; mode = ClingSide; }
+        else if (Grounded) win = Ground?.Window;
+        if (win != _rideWin || mode != _rideMode)
+        {
+            _rideWin = win;
+            _rideMode = mode;
+            if (win != null) (_rideL, _rideT, _rideR, _rideB) = (win.ShiftLeft, win.ShiftTop, win.ShiftRight, win.ShiftBottom);
+            return;
+        }
+        if (win == null) return;
+        double dL = win.ShiftLeft - _rideL, dT = win.ShiftTop - _rideT, dR = win.ShiftRight - _rideR, dB = win.ShiftBottom - _rideB;
+        (_rideL, _rideT, _rideR, _rideB) = (win.ShiftLeft, win.ShiftTop, win.ShiftRight, win.ShiftBottom);
+        if (dL == 0 && dT == 0 && dR == 0 && dB == 0) return;
+        // 整個視窗移動：跟著移動；只是拉邊框改大小：只跟著自己貼著的那條邊
+        bool movedX = Math.Abs(dL - dR) < 0.5, movedY = Math.Abs(dT - dB) < 0.5;
+        double dx = mode == 0 ? (movedX ? dL : 0) : mode < 0 ? dL : dR;
+        double dy = mode == 0 ? dT : (movedY ? dT : 0);
+        Pos = new Vec2(Pos.X + dx, Pos.Y + dy);
+    }
+
+    /// <summary>抓在牆上：沒有重力，由 Climb 馬達上下移動。牆不見了（視窗被移走、關掉、擋住）就掉下去。</summary>
+    private void ClingPhysics(double dt)
+    {
+        double mid = Pos.Y - BodyHeight * 0.5;
+        var wall = World.FindWall(ClingWindow, ClingSide, mid);
+        if (wall == null || mid < wall.Top - BodyHeight || mid > wall.Bottom + BodyHeight * 0.5)
+        {
+            LetGo(panic: true);
+            Brain.Interrupt(this);
+            return;
+        }
+        Wall = wall;
+        double y = Pos.Y;
+        if (Motor.Kind == MotorKind.Climb)
+        {
+            double speed = ClimbSpeed * Motor.SpeedMul * Math.Max(0, Anim.Num("drive", 1));
+            y = MathX.Approach(y, Motor.Target.Y, speed * dt);
+        }
+        Pos = new Vec2(ClingX(wall), ClampOnWall(wall, y));
+        Facing = -wall.Side;
+    }
+
     // ───────── 互動 ─────────
 
     public void BeginDrag(Vec2 cursor)
@@ -186,6 +377,7 @@ public sealed class Pet
         if (Dragged) return;
         Dragged = true;
         Brain.Interrupt(this);
+        ClearCling();
         Asleep = false;
         _landing = false;
         _airInterrupt = false;
@@ -249,6 +441,47 @@ public sealed class Pet
     public void DoubleClick() => Click();
 
     /// <summary>
+    /// 住進某個資料夾（<see cref="WindowSurface.FolderKey"/>；null = 搬回桌面）。
+    /// 家開著的話直接出現在頂邊離 <paramref name="nearX"/> 最近的位置（被拖著也會放開），回傳 true。
+    /// </summary>
+    public bool MoveInto(string? homeKey, double? nearX = null)
+    {
+        HomeKey = homeKey;
+        if (homeKey == null)
+        {
+            if (Dragged) EndDrag(Vec2.Zero);
+            return false;
+        }
+        return ArriveHome(nearX, "moved_in", "heart");
+    }
+
+    /// <summary>
+    /// 家剛出現（打開了那個資料夾、從最小化還原）：直接出現在家裡，播放 teleport_in。
+    /// 沒有家或家沒開著時回傳 false。
+    /// </summary>
+    public bool ArriveHome(double? nearX = null, string reaction = "arrive", string? fx = "sparkle")
+    {
+        var home = HomeWindow;
+        if (home == null) return false;
+        var spot = nearX is { } x ? HomeBehavior.SpotNear(this, home, x) : HomeBehavior.Spot(this, home);
+        if (spot == null) return false;
+        Dragged = false;
+        _landing = false;
+        _airInterrupt = false;
+        _thrown = false;
+        _ouch = false;
+        JumpOwnedByBehavior = false;
+        Asleep = false;
+        Brain.Interrupt(this);
+        var p = spot.Value;
+        if (Def.Movement.Mode == MoveMode.Float) p = new Vec2(p.X, p.Y - Def.Movement.FloatHeight.Min * Scale);
+        Warp(p);
+        Brain.Run(this, new ReactBehavior(reaction, "teleport_in", "happy"));
+        if (fx != null) SpawnFx(fx);
+        return true;
+    }
+
+    /// <summary>
     /// 對外部事件做反應（例如幫忙搜尋、收到檔案）：播放幾段動畫並可加一個特效。
     /// 被拖著、在空中跳、或專注模式時不打擾，回傳 false。睡著的話會先醒來。
     /// </summary>
@@ -304,13 +537,16 @@ public sealed class Pet
         if (Dragged) UpdateDrag(dt);
         else
         {
-            if (!_airInterrupt && !(IsBusyInAir && !JumpOwnedByBehavior)) Brain.Update(this, dt);
-            if (Def.Movement.Mode == MoveMode.Float) FloatPhysics(dt);
+            FollowWindow();
+            if (!_airInterrupt && (!Airborne || JumpOwnedByBehavior)) Brain.Update(this, dt);
+            if (Scripted) { }
+            else if (Clinging) ClingPhysics(dt);
+            else if (Def.Movement.Mode == MoveMode.Float) FloatPhysics(dt);
             else GroundPhysics(dt);
         }
 
         // 空中動畫
-        if (!Dragged && IsBusyInAir && !_landing)
+        if (!Dragged && Airborne && !_landing)
         {
             string name = _thrown ? "fall" : Vel.Y < 0 ? "jump_up" : "jump_fall";
             if (Def.Clip(name) is { } c && Anim.Current != c && !(Anim.Current?.Name is "jump_prep" or "jump_charge" && !Anim.Finished))
@@ -326,7 +562,9 @@ public sealed class Pet
             {
                 _airInterrupt = false;
                 Brain.Interrupt(this);
+                if (_ouch) Brain.Run(this, new ReactBehavior("ouch", "dizzy"));
             }
+            _ouch = false;
         }
 
         BuildPose();
@@ -466,6 +704,8 @@ public sealed class Pet
     private void Land(Platform p)
     {
         double impact = Vel.Y / Scale;
+        // 從很高的地方驚慌地掉下來：落地後頭暈一下
+        _ouch = _thrown && impact > 380 && Def.Clip("dizzy") != null;
         Grounded = true;
         Ground = p;
         Vel = new Vec2(Def.Movement.Mode == MoveMode.Slide ? Vel.X * 0.4 : 0, 0);
@@ -485,6 +725,7 @@ public sealed class Pet
 
     private void Rescue()
     {
+        ClearCling();
         PlaceOnFloor(Math.Clamp(Pos.X, World.Bounds.Left + 100, World.Bounds.Right - 100));
         _airInterrupt = false;
         _landing = false;
@@ -565,13 +806,13 @@ public sealed class Pet
         foreach (var acc in Def.Accessories)
             if (a.Str("acc." + acc.Id) is { } v) p.AccVariants[acc.Id] = v;
 
-        if (Grounded || Dragged) p.GroundGap = Dragged ? 99 : 0;
+        if (Grounded || Dragged || Clinging || Scripted) p.GroundGap = Grounded ? 0 : 99;
         else
         {
             var below = World.PlatformBelow(Pos.X, Pos.Y);
             p.GroundGap = below == null ? 99 : (below.Top - Pos.Y) / Scale;
         }
-        p.ShowShadow = !Dragged;
+        p.ShowShadow = !Dragged && !Clinging && !Scripted;
     }
 
     public void Render(PixelCanvas canvas)
@@ -615,5 +856,5 @@ public sealed class Pet
         }
     }
 
-    public override string ToString() => $"{Def.Id}#{Id} {Pos} {(Grounded ? "ground" : "air")} {Brain.CurrentName} {Anim.Current?.Name}";
+    public override string ToString() => $"{Def.Id}#{Id} {Pos} {(Grounded ? "ground" : Clinging ? "wall" : Scripted ? "script" : "air")} {Brain.CurrentName} {Anim.Current?.Name}";
 }

@@ -78,16 +78,20 @@ public static class Organizer
     /// <summary>就算沒有隱藏屬性也絕對不動的系統檔。</summary>
     private static readonly HashSet<string> SystemFiles = new(StringComparer.OrdinalIgnoreCase) { "desktop.ini", "thumbs.db", ".DS_Store" };
 
-    /// <summary>規劃整理某個資料夾（通常是桌面）最上層的項目。</summary>
+    /// <summary>
+    /// 規劃整理某個資料夾（通常是桌面）最上層的項目。
+    /// <see cref="OrganizeOptions.TargetRoot"/> 和資料夾相同時是「就地整理」：分類資料夾建在同一個資料夾裡。
+    /// </summary>
     public static List<PlannedMove> PlanFolder(string folder, OrganizeOptions o)
     {
         var plan = new List<PlannedMove>();
         if (!Directory.Exists(folder)) return plan;
         string target = Path.GetFullPath(o.TargetRoot);
+        bool inPlace = SamePath(Path.GetFullPath(folder), target);
         foreach (var path in Directory.EnumerateFileSystemEntries(folder))
         {
             var full = Path.GetFullPath(path);
-            if (IsSameOrInside(full, target) || IsSameOrInside(target, full)) continue;
+            if (inPlace ? IsCategoryFolder(full, target, o.Categories) : IsSameOrInside(full, target) || IsSameOrInside(target, full)) continue;
             FileAttributes attr;
             try { attr = File.GetAttributes(full); } catch { continue; }
             if ((attr & (FileAttributes.Hidden | FileAttributes.System)) != 0) continue;
@@ -111,11 +115,12 @@ public static class Organizer
             var full = Path.GetFullPath(p);
             bool dir = Directory.Exists(full);
             if (!dir && !File.Exists(full)) continue;
-            if (IsSameOrInside(full, target) || IsSameOrInside(target, full)) continue;
+            // 目的地本身、包含目的地的資料夾、分類資料夾本身：不動
+            if (IsSameOrInside(target, full) || IsCategoryFolder(full, target, o.Categories)) continue;
             string cat = FileCategories.Classify(full, dir, o.Categories);
             var folder = Path.Combine(target, cat);
             // 已經在正確的分類資料夾裡了
-            if (string.Equals(Path.GetDirectoryName(full), folder, StringComparison.OrdinalIgnoreCase)) continue;
+            if (IsSameOrInside(full, folder)) continue;
             plan.Add(new PlannedMove(full, folder, cat, dir));
         }
         return plan;
@@ -179,9 +184,15 @@ public static class Organizer
                 failed.Add(new MoveFailure(m.To, ex.Message));
             }
         }
-        // 清掉變空的分類資料夾（只刪空的，裡面有東西就留著）
-        foreach (var dir in j.Moves.Select(m => Path.GetDirectoryName(m.To)!).Distinct(StringComparer.OrdinalIgnoreCase).Append(j.TargetRoot))
+        // 清掉變空的分類資料夾（只刪空的，裡面有東西就留著）。
+        // 就地整理時，根資料夾是使用者原本的資料夾：絕對不刪。
+        var dirs = j.Moves.Select(m => Path.GetDirectoryName(m.To)!).ToList();
+        if (!j.Moves.Any(m => SamePath(Path.GetDirectoryName(m.From) ?? "", j.TargetRoot))) dirs.Add(j.TargetRoot);
+        foreach (var dir in dirs.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (j.Moves.Any(m => SamePath(m.From, dir) || IsSameOrInside(Path.GetDirectoryName(m.From) ?? "", dir))) continue;
             DeleteIfEmpty(dir);
+        }
         j.Undone = true;
         if (j.FilePath != null) j.Save(j.FilePath);
         return new UndoResult(ok, failed);
@@ -207,6 +218,20 @@ public static class Organizer
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
     }
+
+    /// <summary>所有可能的分類資料夾名稱（含「資料夾」「其他」）。</summary>
+    public static IEnumerable<string> CategoryNames(IReadOnlyList<FileCategory> categories)
+        => categories.Select(c => c.Name).Append(FileCategories.Folders).Append(FileCategories.Others);
+
+    /// <summary>是不是 target 底下的分類資料夾本身（例如「文件\圖片」）。</summary>
+    private static bool IsCategoryFolder(string full, string target, IReadOnlyList<FileCategory> categories)
+        => SamePath(Path.GetDirectoryName(full) ?? "", target)
+            && Directory.Exists(full)
+            && CategoryNames(categories).Contains(Path.GetFileName(full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)), StringComparer.OrdinalIgnoreCase);
+
+    private static bool SamePath(string a, string b)
+        => string.Equals(a.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+            b.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), StringComparison.OrdinalIgnoreCase);
 
     private static bool IsSameOrInside(string path, string folder)
     {

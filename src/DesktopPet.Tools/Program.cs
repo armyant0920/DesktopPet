@@ -62,7 +62,10 @@ public static class Program
               sheet <id|all>                每隻寵物一張動畫總覽圖
               lineup [--anim idle]          全部寵物排排站
               sim [--pets a,b|all] [--seconds 20] [--icons 8] [--cursor]
+                  [--windows 0-3] [--home] [--move-windows]
                                             在模擬桌面上跑真實 AI，輸出 GIF 與快照
+                                            --windows 放假的資料夾視窗、--home 第一隻住在視窗裡、
+                                            --move-windows 模擬使用者拖動視窗
               new <id> --from <id> [--name 名稱] [--color #rrggbb] [--into <dir>]
                                             建立新寵物；--color 依主色自動配色
               set <id> 路徑=值 [路徑=值...] [--force]
@@ -295,6 +298,9 @@ public static class Program
             Cursor = a.Has("cursor"),
             Fps = a.GetDouble("fps", 15),
             Trace = a.Has("trace"),
+            Windows = a.GetInt("windows", 0),
+            Home = a.Has("home"),
+            MoveWindows = a.Has("move-windows"),
         };
         var result = Simulator.Run(pets, opt);
         var dir = OutDir(a);
@@ -420,7 +426,7 @@ public sealed class Args
     public List<string> Positional { get; } = new();
     public string[] Raw { get; }
     private readonly Dictionary<string, string?> _opts = new(StringComparer.OrdinalIgnoreCase);
-    private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "force", "user", "cursor", "trace", "gif" };
+    private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "force", "user", "cursor", "trace", "gif", "home", "move-windows" };
 
     public Args(string[] args)
     {

@@ -53,7 +53,7 @@ internal sealed partial class PetApp : ApplicationContext
         _settings = AppSettings.Load();
         Log.Info($"啟動 v{Application.ProductVersion}，.NET {Environment.Version}，設定檔：{AppPaths.SettingsFile}");
 
-        _world = new World(ReadScreens()) { IconsArePlatforms = _settings.IconsArePlatforms };
+        _world = new World(ReadScreens()) { IconsArePlatforms = _settings.IconsArePlatforms, WindowsArePlatforms = _settings.WindowsArePlatforms };
         LoadLibrary(initial: true);
 
         _msg = new MessageWindow();
@@ -75,6 +75,7 @@ internal sealed partial class PetApp : ApplicationContext
             IconOffsetX = _settings.IconCalibration.OffsetX,
             IconOffsetY = _settings.IconCalibration.OffsetY,
             ReadIcons = _settings.IconsArePlatforms || _settings.DebugOverlay,
+            ReadWindows = _settings.WindowsArePlatforms,
         };
         _scanner.Start();
 
@@ -174,10 +175,14 @@ internal sealed partial class PetApp : ApplicationContext
         host.FilesDragHover += OnFilesDragHover;
         host.FilesDropped += OnFilesDropped;
         host.CanAcceptDrop = () => _settings.Features.DropToOrganize && !_settings.FocusMode;
+        host.Released = OnPetReleased;
         host.Window.ClickThrough = _settings.FocusMode;
         if (_settings.FocusMode) host.Pet.ForcedSleep = true;
+        // 住在資料夾裡的寵物：等那個資料夾打開才出現
+        host.Pet.HomeKey = WindowSurface.KeyOf(entry.Home);
+        host.Away = host.Pet.IsResident;
         _pets.Add(host);
-        if (IsVisible) host.Window.Show();
+        if (IsVisible && !host.Away) host.Window.Show();
         return host;
     }
 
@@ -249,10 +254,11 @@ internal sealed partial class PetApp : ApplicationContext
     public void Summon()
     {
         var c = CursorPos();
-        for (int i = 0; i < _pets.Count; i++)
+        var here = _pets.Where(h => !h.Away).ToList(); // 資料夾沒開著的寵物叫不過來
+        for (int i = 0; i < here.Count; i++)
         {
-            var h = _pets[i];
-            double dx = (i - (_pets.Count - 1) / 2.0) * h.Pet.HalfWidth * 2.6;
+            var h = here[i];
+            double dx = (i - (here.Count - 1) / 2.0) * h.Pet.HalfWidth * 2.6;
             DropAt(h, new Vec2(c.X + dx, c.Y));
         }
     }
@@ -276,7 +282,7 @@ internal sealed partial class PetApp : ApplicationContext
         _shown = visible;
         foreach (var h in _pets)
         {
-            if (visible) h.Window.Show();
+            if (visible && !h.Away) h.Window.Show();
             else h.Window.Hide();
         }
         if (_overlay != null) _overlay.Visible = visible;
@@ -340,11 +346,15 @@ internal sealed partial class PetApp : ApplicationContext
         int button = Native.GetSystemMetrics(Native.SM_SWAPBUTTON) != 0 ? 0x02 : 0x01;
         _world.MouseButtonDown = Native.GetAsyncKeyState(button) < 0;
 
+        PollWindows(now);
+        RefreshPetHandles();
+
         double opacity = _settings.FocusMode ? _settings.FocusOpacity : 1;
         bool allAsleep = _pets.Count > 0;
         foreach (var h in _pets)
         {
             var pet = h.Pet;
+            if (!UpdatePresence(h)) continue; // 住在資料夾裡、但資料夾沒開著
             // 專注模式時，剛好在空中的寵物落地後也要睡
             if (_settings.FocusMode && !pet.Asleep && !pet.IsBusyInAir && !h.IsDragging && pet.Brain.CurrentName != "sleep(dnd)")
             {
@@ -354,9 +364,11 @@ internal sealed partial class PetApp : ApplicationContext
             h.Update(dt, cursor);
             long p0 = Stopwatch.GetTimestamp();
             h.Present(opacity);
+            KeepZOrder(h, now);
             _perfPresentSum += Stopwatch.GetElapsedTime(p0).TotalMilliseconds;
             allAsleep &= pet.Asleep && !h.IsDragging;
         }
+        UpdateDragHint(now);
 
         // 全部睡著時降低影格率（省電）
         _pacer.MaxFps = allAsleep ? 20 : Math.Clamp(_settings.MaxFps, 30, 144);
@@ -364,7 +376,8 @@ internal sealed partial class PetApp : ApplicationContext
         if (now - _lastTopmost > 3)
         {
             _lastTopmost = now;
-            foreach (var h in _pets) h.Window.BringToTopmost();
+            foreach (var h in _pets)
+                if (h.Topmost && !h.Away) h.Window.BringToTopmost();
             KeepFeatureWindowsOnTop();
         }
 
@@ -383,7 +396,7 @@ internal sealed partial class PetApp : ApplicationContext
             _lastOverlay = now;
             _perfOverlaySum += _overlay.LastPaintMs;
             _perfOverlayCount++;
-            _overlay.UpdateScene(_world, _pets, DebugStatus());
+            _overlay.UpdateScene(_world, _pets.Where(h => !h.Away).ToList(), DebugStatus());
         }
     }
 
@@ -423,6 +436,7 @@ internal sealed partial class PetApp : ApplicationContext
             _perfText,
         };
         if (s?.Error != null) lines.Add("圖示讀取錯誤：" + s.Error);
+        lines.AddRange(WindowDebugLines());
         if (s != null)
             foreach (var b in s.Blockers) lines.Add("擋住圖示：" + b);
         foreach (var icon in _world.Icons.Take(6))
@@ -440,6 +454,7 @@ internal sealed partial class PetApp : ApplicationContext
         var screens = ReadScreens();
         if (!screens.SequenceEqual(_world.Screens)) _world.SetScreens(screens);
         if (!SameIcons(_world.Icons, snap.Icons)) _world.SetIcons(snap.Icons);
+        ApplyWindows(snap);
 
         if (_fullscreen != snap.Fullscreen)
         {
@@ -587,6 +602,7 @@ internal sealed partial class PetApp : ApplicationContext
         foreach (var h in _pets) h.Dispose();
         _pets.Clear();
         _overlay?.Dispose();
+        _hint?.Dispose();
         _msg.Dispose();
     }
 

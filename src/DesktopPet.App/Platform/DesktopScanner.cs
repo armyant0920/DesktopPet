@@ -10,10 +10,13 @@ internal sealed record DesktopSnapshot(
     bool IconsAvailable,
     bool Fullscreen,
     IReadOnlyList<string> Blockers,
-    string? Error);
+    string? Error,
+    IReadOnlyList<WindowSurface> Windows,
+    bool WindowsAvailable,
+    string? WindowError);
 
 /// <summary>
-/// 背景執行緒：定期讀取桌面圖示、判斷哪些圖示被其他視窗擋住、偵測全螢幕程式。
+/// 背景執行緒：定期讀取桌面圖示、判斷哪些圖示被其他視窗擋住、讀取開著的資料夾視窗、偵測全螢幕程式。
 /// 結果透過 SynchronizationContext 交回 UI 執行緒。
 /// </summary>
 internal sealed class DesktopScanner : IDisposable
@@ -27,6 +30,8 @@ internal sealed class DesktopScanner : IDisposable
 
     public TimeSpan Interval { get; set; } = TimeSpan.FromSeconds(1.2);
     public volatile bool ReadIcons = true;
+    /// <summary>讀取開著的資料夾視窗（寵物可以爬上去、住進去）。</summary>
+    public volatile bool ReadWindows = true;
     public double IconImageScale = 1, IconOffsetX, IconOffsetY;
     /// <summary>主螢幕 DPI 縮放（1 = 100%）。</summary>
     public double DpiScale = 1;
@@ -47,7 +52,8 @@ internal sealed class DesktopScanner : IDisposable
     private void Run()
     {
         using var reader = new DesktopIconReader();
-        string? lastError = null;
+        using var explorer = new ExplorerWindowReader();
+        string? lastError = null, lastWindowError = null;
         while (_running)
         {
             try
@@ -78,7 +84,12 @@ internal sealed class DesktopScanner : IDisposable
                 string? err = icons == null ? reader.LastError ?? "無法讀取桌面圖示" : null;
                 if (err != null && err != lastError) Log.Warn("讀取桌面圖示失敗：" + err);
                 lastError = err;
-                var snap = new DesktopSnapshot(icons ?? new List<DesktopIcon>(), icons != null, fullscreen, blockerInfo, err);
+                var windows = ReadWindows ? explorer.Read() : new List<WindowSurface>();
+                string? winErr = ReadWindows ? explorer.LastError : null;
+                if (winErr != null && winErr != lastWindowError) Log.Warn("讀取資料夾視窗失敗：" + winErr);
+                lastWindowError = winErr;
+                var snap = new DesktopSnapshot(icons ?? new List<DesktopIcon>(), icons != null, fullscreen, blockerInfo, err,
+                    windows, ReadWindows && winErr == null, winErr);
                 _ui.Post(_ => { if (_running) _onSnapshot(snap); }, null);
             }
             catch (Exception ex)
@@ -117,13 +128,6 @@ internal sealed class DesktopScanner : IDisposable
             by = root;
         }
         return covered > visible ? by : IntPtr.Zero;
-    }
-
-    /// <summary>整個視窗透明度是 0 的分層視窗（有些程式會留著當作隱形的容器）。</summary>
-    private static bool IsInvisibleLayered(IntPtr hwnd)
-    {
-        if ((GetWindowLong(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED) == 0) return false;
-        return GetLayeredWindowAttributes(hwnd, out _, out byte alpha, out uint flags) && (flags & LWA_ALPHA) != 0 && alpha < 16;
     }
 
     private static string Describe(IntPtr hwnd, int count)

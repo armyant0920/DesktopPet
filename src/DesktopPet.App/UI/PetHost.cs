@@ -24,6 +24,15 @@ internal sealed class PetHost : IDisposable
     public event Action<PetHost, string[]>? FilesDropped;
     /// <summary>現在能不能把檔案拖給牠（設定關閉、專注模式時不接受）。</summary>
     public Func<bool> CanAcceptDrop { get; set; } = () => true;
+    /// <summary>拖著寵物放開時（參數：拋出的速度）。回傳 true = 已經處理（例如住進資料夾），不用再丟出去。</summary>
+    public Func<PetHost, Vec2, bool>? Released { get; set; }
+
+    /// <summary>住在資料夾裡、但那個資料夾現在沒開著：視窗藏起來、模擬暫停。</summary>
+    public bool Away { get; set; }
+    /// <summary>視窗目前是置頂（一般寵物、被拖著時）還是放在家（資料夾視窗）的正上方。</summary>
+    public bool Topmost { get; set; } = true;
+    /// <summary>上次調整視窗前後順序的時間（避免和其他程式搶來搶去時每一格都調整）。</summary>
+    public double ZFixedAt { get; set; } = -1;
 
     public PetHost(PetDefinition def, World world, AppSettings.PetEntry entry, int pixelScale, int seed)
     {
@@ -63,6 +72,14 @@ internal sealed class PetHost : IDisposable
         Pet.Render(_canvas);
         var (x, y) = Pet.CanvasOrigin;
         Window.Present(_canvas, PixelScale, x, y, opacity);
+    }
+
+    internal void RaiseReleased(Vec2 velocity)
+    {
+        bool handled = false;
+        try { handled = Released?.Invoke(this, velocity) == true; }
+        catch (Exception ex) { Log.Error("放開寵物", ex); }
+        if (!handled) Pet.EndDrag(velocity);
     }
 
     internal void RaiseMenu() => MenuRequested?.Invoke(this);
@@ -193,7 +210,7 @@ internal sealed class PetWindow : LayeredWindow
         Dragging = false;
         var velocity = wasDragging ? ThrowVelocity() : Vec2.Zero;
         Capture = false;
-        if (wasDragging) _host.Pet.EndDrag(velocity);
+        if (wasDragging) _host.RaiseReleased(velocity);
         else _host.Pet.Click();
     }
 

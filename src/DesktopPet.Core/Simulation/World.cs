@@ -10,6 +10,8 @@ public sealed class Platform
     public double Top;
     public PlatformKind Kind;
     public DesktopIcon? Icon;
+    /// <summary>視窗頂邊的平台：屬於哪個視窗（視窗移動時站在上面的寵物會跟著動）。</summary>
+    public WindowSurface? Window;
 
     public double Width => Right - Left;
     public double CenterX => (Left + Right) * 0.5;
@@ -30,6 +32,77 @@ public sealed class DesktopIcon
     public bool Covered { get; set; }
 }
 
+/// <summary>
+/// 可以攀爬的垂直面（視窗的左右兩側）。寵物貼在牆的外側：
+/// <see cref="Side"/> = -1 表示寵物在牆的左邊（視窗左緣），+1 表示在右邊（視窗右緣）。
+/// </summary>
+public sealed class Wall
+{
+    public double X;
+    public double Top;
+    public double Bottom;
+    public int Side;
+    public WindowSurface? Window;
+
+    public bool CoversY(double y) => y >= Top && y <= Bottom;
+    public override string ToString() => $"Wall x={X:0} [{Top:0}..{Bottom:0}] side={Side}";
+}
+
+/// <summary>
+/// 桌面上開著的視窗（目前是檔案總管的資料夾視窗），由平台層提供。
+/// 頂邊是可以站的平台，左右兩側是可以爬的牆。座標為螢幕實體像素。
+/// </summary>
+public sealed class WindowSurface
+{
+    public long Handle { get; init; }
+    public string Title { get; set; } = "";
+    /// <summary>顯示中的資料夾路徑（「本機」之類的虛擬資料夾 = null）。</summary>
+    public string? FolderPath { get; set; }
+    /// <summary>看得到的視窗外框。</summary>
+    public RectD Frame { get; private set; }
+    public bool Visible { get; set; } = true;
+    /// <summary>頂邊沒被其他視窗擋住的區段（相對於 Frame.Left）；null = 全部露出。</summary>
+    public IReadOnlyList<(double From, double To)>? TopExposed { get; set; }
+    /// <summary>左、右兩側沒被擋住的區段（相對於 Frame.Top）；null = 全部露出。</summary>
+    public IReadOnlyList<(double From, double To)>? LeftExposed { get; set; }
+    public IReadOnlyList<(double From, double To)>? RightExposed { get; set; }
+
+    /// <summary>連續幾次掃描沒讀到（給 Windows 程式用：偶爾讀取失敗時先保留）。</summary>
+    public int MissedScans { get; set; }
+
+    /// <summary>四個邊累計移動了多少（寵物用來跟著視窗移動）。</summary>
+    public double ShiftLeft { get; private set; }
+    public double ShiftTop { get; private set; }
+    public double ShiftRight { get; private set; }
+    public double ShiftBottom { get; private set; }
+
+    public WindowSurface(long handle, RectD frame)
+    {
+        Handle = handle;
+        Frame = frame;
+    }
+
+    /// <summary>資料夾路徑的比較用字串（不分大小寫、去掉結尾斜線）。</summary>
+    public string? FolderKey => KeyOf(FolderPath);
+
+    public static string? KeyOf(string? path)
+        => string.IsNullOrWhiteSpace(path) ? null : path.Replace('/', '\\').TrimEnd('\\').ToUpperInvariant();
+
+    /// <summary>更新外框；回傳是否有變。</summary>
+    public bool SetFrame(RectD frame)
+    {
+        if (frame == Frame) return false;
+        ShiftLeft += frame.Left - Frame.Left;
+        ShiftTop += frame.Top - Frame.Top;
+        ShiftRight += frame.Right - Frame.Right;
+        ShiftBottom += frame.Bottom - Frame.Bottom;
+        Frame = frame;
+        return true;
+    }
+
+    public override string ToString() => $"「{Title}」{Frame}{(Visible ? "" : " 隱藏")}";
+}
+
 /// <summary>螢幕資訊。</summary>
 public sealed record ScreenArea(RectD Bounds, RectD WorkArea);
 
@@ -40,6 +113,9 @@ public sealed class World
     public IReadOnlyList<ScreenArea> Screens { get; private set; } = Array.Empty<ScreenArea>();
     public IReadOnlyList<DesktopIcon> Icons { get; private set; } = Array.Empty<DesktopIcon>();
     public bool IconsArePlatforms { get; set; } = true;
+    /// <summary>資料夾視窗的頂邊可以站、兩側可以爬。</summary>
+    public bool WindowsArePlatforms { get; set; } = true;
+    public IReadOnlyList<WindowSurface> Windows => _windows;
 
     public Vec2 Cursor { get; set; }
     public bool CursorKnown { get; set; }
@@ -47,7 +123,10 @@ public sealed class World
 
     private readonly List<Platform> _platforms = new();
     private readonly List<RectD> _obstacles = new();
+    private readonly List<WindowSurface> _windows = new();
+    private readonly List<Wall> _walls = new();
     public IReadOnlyList<Platform> Platforms => _platforms;
+    public IReadOnlyList<Wall> Walls => _walls;
     public IReadOnlyList<RectD> Obstacles => _obstacles;
     /// <summary>每次平台重建時 +1（行為可以據此判斷資料是否更新）。</summary>
     public int Version { get; private set; }
@@ -78,10 +157,84 @@ public sealed class World
         Rebuild();
     }
 
+    /// <summary>
+    /// 換成新的視窗清單。同一個 Handle 的視窗沿用原本的物件（站在上面的寵物才跟得上），
+    /// 位置改變視為移動。
+    /// </summary>
+    public void SetWindows(IEnumerable<WindowSurface> windows)
+    {
+        var incoming = windows.ToList();
+        var old = _windows.ToDictionary(w => w.Handle);
+        _windows.Clear();
+        foreach (var w in incoming)
+        {
+            if (old.TryGetValue(w.Handle, out var cur))
+            {
+                cur.SetFrame(w.Frame);
+                cur.Title = w.Title;
+                cur.FolderPath = w.FolderPath;
+                cur.Visible = w.Visible;
+                cur.TopExposed = w.TopExposed;
+                cur.LeftExposed = w.LeftExposed;
+                cur.RightExposed = w.RightExposed;
+                _windows.Add(cur);
+            }
+            else _windows.Add(w);
+        }
+        Rebuild();
+    }
+
+    /// <summary>視窗移動、縮放、最小化（每一格都可以呼叫；沒變就不做事）。</summary>
+    public bool UpdateWindow(long handle, RectD frame, bool visible)
+    {
+        var w = FindWindow(handle);
+        if (w == null) return false;
+        bool changed = w.SetFrame(frame);
+        if (w.Visible != visible) { w.Visible = visible; changed = true; }
+        if (changed) Rebuild();
+        return changed;
+    }
+
+    public WindowSurface? FindWindow(long handle)
+    {
+        foreach (var w in _windows) if (w.Handle == handle) return w;
+        return null;
+    }
+
+    /// <summary>
+    /// 正在顯示某個資料夾（或它裡面的子資料夾）的視窗。
+    /// 優先順序：看得到、剛好是這個資料夾 → 看得到的子資料夾 → 看不到的。
+    /// </summary>
+    public WindowSurface? FindFolderWindow(string? folderKey)
+    {
+        if (folderKey == null) return null;
+        WindowSurface? best = null;
+        int bestRank = int.MaxValue;
+        foreach (var w in _windows)
+        {
+            var key = w.FolderKey;
+            if (key == null) continue;
+            bool exact = key == folderKey;
+            if (!exact && !IsInside(key, folderKey)) continue;
+            int rank = (w.Visible ? 0 : 2) + (exact ? 0 : 1);
+            if (rank < bestRank) { best = w; bestRank = rank; }
+        }
+        return best;
+    }
+
+    /// <summary>key 是不是 folderKey 裡面的子資料夾（兩個都是 <see cref="WindowSurface.KeyOf"/> 的格式）。</summary>
+    private static bool IsInside(string key, string folderKey)
+        => key.Length > folderKey.Length && key.StartsWith(folderKey, StringComparison.Ordinal)
+            && (key[folderKey.Length] == '\\' || folderKey.EndsWith(':'));
+
+    /// <summary>視窗頂邊離螢幕上緣至少要有這麼多空間，寵物站上去才看得到（最大化的視窗不能站）。</summary>
+    public double MinWindowTopRoom { get; set; } = 48;
+
     public void Rebuild()
     {
         _platforms.Clear();
         _obstacles.Clear();
+        _walls.Clear();
         foreach (var s in Screens)
             _platforms.Add(new Platform { Left = s.WorkArea.Left, Right = s.WorkArea.Right, Top = s.WorkArea.Bottom, Kind = PlatformKind.Floor });
 
@@ -106,7 +259,74 @@ public sealed class World
                 _obstacles.Add(r);
             }
         }
+
+        if (WindowsArePlatforms)
+            foreach (var w in _windows)
+                if (w.Visible) AddWindowSurfaces(w);
         Version++;
+    }
+
+    private void AddWindowSurfaces(WindowSurface w)
+    {
+        var f = w.Frame;
+        if (f.IsEmpty || f.Width < 60 || f.Height < 40) return;
+        var screen = ScreenAt(f.CenterX, f.Top) ?? ScreenAt(f.CenterX, f.CenterY);
+        if (screen == null) return;
+        var work = screen.WorkArea;
+
+        // 頂邊（扣掉被擋住的部分）
+        if (f.Top - screen.Bounds.Top >= MinWindowTopRoom && f.Top < work.Bottom - 8)
+        {
+            foreach (var (a, b) in w.TopExposed ?? new[] { (0.0, f.Width) })
+            {
+                double left = Math.Max(f.Left + a, work.Left), right = Math.Min(f.Left + b, work.Right);
+                if (right - left >= 12) _platforms.Add(new Platform { Left = left, Right = right, Top = f.Top, Kind = PlatformKind.Window, Window = w });
+            }
+        }
+
+        // 左右兩側（外面要有空間才爬得上去；最大化或貼齊螢幕邊緣的就不行）
+        double bottom = Math.Min(f.Bottom, work.Bottom);
+        if (f.Left - work.Left >= 24)
+            AddWalls(w, f.Left, -1, w.LeftExposed, f.Top, bottom);
+        if (work.Right - f.Right >= 24)
+            AddWalls(w, f.Right, 1, w.RightExposed, f.Top, bottom);
+    }
+
+    private void AddWalls(WindowSurface w, double x, int side, IReadOnlyList<(double From, double To)>? exposed, double top, double bottom)
+    {
+        foreach (var (a, b) in exposed ?? new[] { (0.0, bottom - top) })
+        {
+            double t = Math.Max(top, top + a), btm = Math.Min(bottom, top + b);
+            if (btm - t >= 24) _walls.Add(new Wall { X = x, Top = t, Bottom = btm, Side = side, Window = w });
+        }
+    }
+
+    public ScreenArea? ScreenAt(double x, double y)
+    {
+        foreach (var s in Screens) if (s.Bounds.Contains(x, y)) return s;
+        return null;
+    }
+
+    /// <summary>某個視窗某一側、涵蓋高度 y 的牆（找不到就回傳離 y 最近的那段）。</summary>
+    public Wall? FindWall(WindowSurface? window, int side, double y)
+    {
+        Wall? best = null;
+        double bestD = double.MaxValue;
+        foreach (var wall in _walls)
+        {
+            if (wall.Window != window || wall.Side != side) continue;
+            double d = wall.CoversY(y) ? 0 : Math.Min(Math.Abs(wall.Top - y), Math.Abs(wall.Bottom - y));
+            if (d < bestD) { bestD = d; best = wall; }
+        }
+        return best;
+    }
+
+    /// <summary>某個視窗的頂邊、涵蓋 x 的平台。</summary>
+    public Platform? WindowTop(WindowSurface window, double x)
+    {
+        foreach (var p in _platforms)
+            if (p.Window == window && p.CoversX(x)) return p;
+        return null;
     }
 
     /// <summary>腳底 (x, y) 是否踩在某個平台上。</summary>

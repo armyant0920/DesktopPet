@@ -11,7 +11,7 @@ internal sealed partial class PetApp
 {
     private NotifyIcon _tray = null!;
     private ContextMenuStrip _trayMenu = null!;
-    private ToolStripMenuItem _miVisible = null!, _miFocus = null!, _miIcons = null!, _miFullscreen = null!, _miAutostart = null!, _miDebug = null!;
+    private ToolStripMenuItem _miVisible = null!, _miFocus = null!, _miIcons = null!, _miWindows = null!, _miFullscreen = null!, _miAutostart = null!, _miDebug = null!;
     private ToolStripMenuItem _miAdd = null!, _miPets = null!, _miSize = null!;
     private ToolStripMenuItem _miUndo = null!, _miDropOrganize = null!;
     private readonly Dictionary<string, Image> _thumbs = new();
@@ -26,13 +26,13 @@ internal sealed partial class PetApp
         var miSummon = Item("叫過來", () => { SetHidden(false); Summon(); }, _settings.Hotkeys.Summon);
         _miAdd = new ToolStripMenuItem("新增寵物");
         var miStudio = Item("寵物工作室（做新寵物、改顏色和個性）…", () => ShowStudio());
-        _miPets = new ToolStripMenuItem("桌面上的寵物");
+        _miPets = new ToolStripMenuItem("我的寵物");
         _miSize = new ToolStripMenuItem("大小（全部）");
         foreach (var (level, label) in AppSettings.SizeLevels)
             _miSize.DropDownItems.Add(Item(label, () => SetSize(null, level)));
 
         var miSearch = Item("搜尋檔案…", () => ShowSearch(), _settings.Hotkeys.Search);
-        var miOrganize = Item("整理桌面…", ShowOrganize);
+        var miOrganize = Item("整理桌面…", () => ShowOrganize());
         _miUndo = Item("復原上次整理", UndoLastOrganize);
         var miOpenBox = Item("開啟收納資料夾", OpenOrganizeFolder);
 
@@ -44,6 +44,7 @@ internal sealed partial class PetApp
             UpdateTrayChecks();
         });
         _miIcons = Item("可以站在桌面圖示上", () => SetIconsArePlatforms(!_settings.IconsArePlatforms));
+        _miWindows = Item("和資料夾視窗互動（爬上去、住進資料夾）", () => SetWindowsArePlatforms(!_settings.WindowsArePlatforms));
         _miFullscreen = Item("全螢幕程式執行時自動隱藏", () => SetHideWhenFullscreen(!_settings.HideWhenFullscreen));
         _miAutostart = Item("開機時自動啟動", () =>
         {
@@ -52,7 +53,7 @@ internal sealed partial class PetApp
         });
         settings.DropDownItems.AddRange(new ToolStripItem[]
         {
-            _miIcons, _miFullscreen, _miDropOrganize, _miAutostart, new ToolStripSeparator(),
+            _miIcons, _miWindows, _miFullscreen, _miDropOrganize, _miAutostart, new ToolStripSeparator(),
             Item("開啟設定檔 settings.json", () => { _settings.Save(); OpenPath(AppPaths.SettingsFile); }),
         });
 
@@ -150,7 +151,10 @@ internal sealed partial class PetApp
         foreach (var h in _pets)
         {
             var host = h;
-            var mi = new ToolStripMenuItem(h.Pet.Def.Name) { Image = Thumb(h.Pet.Def) };
+            string label = h.Pet.Def.Name;
+            if (h.Pet.IsResident)
+                label += $"（住在「{FolderName(h.Entry.Home)}」{(h.Away ? "，資料夾沒開" : "")}）";
+            var mi = new ToolStripMenuItem(label) { Image = Thumb(h.Pet.Def) };
             mi.DropDownItems.AddRange(PetActions(host).ToArray());
             _miPets.DropDownItems.Add(mi);
         }
@@ -187,8 +191,42 @@ internal sealed partial class PetApp
             size.DropDownItems.Add(mi);
         }
         yield return size;
+        yield return HomeMenu(host);
         yield return Item("編輯這隻…（寵物工作室）", () => ShowStudio(pet.Def.Id));
         yield return Item("移除這隻", () => RemovePet(host));
+    }
+
+    /// <summary>「住進資料夾」：列出現在開著的資料夾視窗；住在資料夾裡的寵物還可以搬回桌面。</summary>
+    private ToolStripMenuItem HomeMenu(PetHost host)
+    {
+        var pet = host.Pet;
+        var menu = new ToolStripMenuItem(pet.IsResident ? "搬家" : "住進資料夾");
+        if (!_settings.WindowsArePlatforms)
+        {
+            menu.DropDownItems.Add(Item("（要先在「設定」打開「和資料夾視窗互動」）", () => SetWindowsArePlatforms(true)));
+        }
+        else
+        {
+            var seen = new HashSet<string>();
+            foreach (var w in _world.Windows)
+            {
+                if (!w.Visible || w.FolderKey is not { } key || !seen.Add(key)) continue;
+                var win = w;
+                var mi = Item($"「{win.Title}」", () => MoveIn(host, win));
+                mi.ToolTipText = win.FolderPath;
+                mi.Checked = key == pet.HomeKey;
+                menu.DropDownItems.Add(mi);
+            }
+            if (menu.DropDownItems.Count == 0)
+                menu.DropDownItems.Add(new ToolStripMenuItem("（先打開一個資料夾視窗）") { Enabled = false });
+            menu.DropDownItems.Add(new ToolStripMenuItem("也可以直接把寵物拖進資料夾視窗裡放開") { Enabled = false });
+        }
+        if (pet.IsResident)
+        {
+            menu.DropDownItems.Add(new ToolStripSeparator());
+            menu.DropDownItems.Add(Item("搬回桌面", () => MoveOut(host)));
+        }
+        return menu;
     }
 
     private void ShowPetMenu(PetHost host)
@@ -198,8 +236,20 @@ internal sealed partial class PetApp
         var title = new ToolStripMenuItem(host.Pet.Def.Name) { Enabled = false, Image = Thumb(host.Pet.Def) };
         menu.Items.Add(title);
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(Item("幫我找檔案…", () => ShowSearch(host), _settings.Hotkeys.Search));
-        menu.Items.Add(Item("整理桌面…", ShowOrganize));
+        if (host.Pet.IsResident && host.Entry.Home is { } home)
+        {
+            // 住在資料夾裡：功能都只針對這個資料夾
+            string name = FolderName(home);
+            menu.Items.Add(Item($"在「{name}」裡找檔案…", () => ShowSearch(host, home)));
+            menu.Items.Add(Item($"整理「{name}」…", () => ShowOrganize(home, host)));
+            menu.Items.Add(Item($"打開「{name}」", () => OpenPath(home)));
+            menu.Items.Add(Item("搜尋所有檔案…", () => ShowSearch(host), _settings.Hotkeys.Search));
+        }
+        else
+        {
+            menu.Items.Add(Item("幫我找檔案…", () => ShowSearch(host), _settings.Hotkeys.Search));
+            menu.Items.Add(Item("整理桌面…", () => ShowOrganize(null, host)));
+        }
         var undo = Item("復原上次整理", UndoLastOrganize);
         undo.Enabled = CanUndo();
         menu.Items.Add(undo);
@@ -229,6 +279,7 @@ internal sealed partial class PetApp
         _miVisible.Checked = !_settings.Hidden;
         _miFocus.Checked = _settings.FocusMode;
         _miIcons.Checked = _settings.IconsArePlatforms;
+        _miWindows.Checked = _settings.WindowsArePlatforms;
         _miFullscreen.Checked = _settings.HideWhenFullscreen;
         _miDebug.Checked = _settings.DebugOverlay;
         _miDropOrganize.Checked = _settings.Features.DropToOrganize;

@@ -958,6 +958,11 @@
           "type": "number",
           "description": "一般跳躍最高能跳多高（美術像素）"
         },
+        "climbSpeed": {
+          "type": "number",
+          "minimum": 0,
+          "description": "爬資料夾視窗側邊的速度（美術像素/秒）；0 或不寫 = 走路速度的 0.7 倍"
+        },
         "superRise": {
           "type": "number",
           "description": "蓄力大跳最高（0 = 不會）"
@@ -1083,6 +1088,48 @@
           "type": "object",
           "description": "clips {動畫: 權重}",
           "properties": {
+            "$replace": {
+              "type": "boolean",
+              "description": "true = 不和繼承來的內容合併，整個取代"
+            }
+          }
+        },
+        "climbWindow": {
+          "type": "object",
+          "description": "走到資料夾視窗旁邊爬上去（maxWalk：最遠走多少美術像素去找視窗）",
+          "properties": {
+            "weight": {
+              "type": "number"
+            },
+            "maxWalk": {
+              "type": "number"
+            },
+            "$replace": {
+              "type": "boolean",
+              "description": "true = 不和繼承來的內容合併，整個取代"
+            }
+          }
+        },
+        "peekEdge": {
+          "type": "object",
+          "description": "在資料夾視窗頂邊走到邊緣往下看，有時驚慌地掉下去",
+          "properties": {
+            "weight": {
+              "type": "number"
+            },
+            "$replace": {
+              "type": "boolean",
+              "description": "true = 不和繼承來的內容合併，整個取代"
+            }
+          }
+        },
+        "nibble": {
+          "type": "object",
+          "description": "站在資料夾視窗頂邊啃一啃（掉出碎屑）",
+          "properties": {
+            "weight": {
+              "type": "number"
+            },
             "$replace": {
               "type": "boolean",
               "description": "true = 不和繼承來的內容合併，整個取代"

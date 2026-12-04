@@ -6,12 +6,19 @@ using DesktopPet.Core.Features;
 
 namespace DesktopPet.App;
 
-/// <summary>寵物的實用功能：搜尋檔案、整理桌面、把檔案拖給寵物收納、復原。</summary>
+/// <summary>
+/// 寵物的實用功能：搜尋檔案、整理桌面、把檔案拖給寵物收納、復原。
+/// 住在資料夾裡的寵物：搜尋、整理、收納都只針對那個資料夾。
+/// </summary>
 internal sealed partial class PetApp
 {
     private readonly FileIndex _index = new();
+    /// <summary>住在資料夾裡的寵物用的索引（每個資料夾一份）。</summary>
+    private readonly Dictionary<string, FileIndex> _folderIndexes = new(StringComparer.OrdinalIgnoreCase);
     private readonly CancellationTokenSource _featureCancel = new();
     private SearchWindow? _search;
+    /// <summary>目前搜尋視窗的範圍（null = 所有常用資料夾）。</summary>
+    private string? _searchScope;
     private OrganizeDialog? _organize;
     private bool _moving;
 
@@ -34,17 +41,29 @@ internal sealed partial class PetApp
     /// <summary>需要時在背景（低優先權）重建檔名索引。</summary>
     private void RefreshIndex(bool force = false)
     {
-        if (_index.IsBuilding) return;
-        if (!force && _index.Count > 0 && DateTime.Now - _index.BuiltAt < TimeSpan.FromMinutes(2)) return;
-        var roots = SearchRoots().ToList();
+        BuildIndex(_index, SearchRoots().ToList(), force);
+        foreach (var (folder, index) in _folderIndexes) BuildIndex(index, new List<string> { folder }, force);
+    }
+
+    private FileIndex FolderIndex(string folder)
+    {
+        if (!_folderIndexes.TryGetValue(folder, out var index)) _folderIndexes[folder] = index = new FileIndex();
+        BuildIndex(index, new List<string> { folder }, force: false);
+        return index;
+    }
+
+    private void BuildIndex(FileIndex index, List<string> roots, bool force)
+    {
+        if (index.IsBuilding) return;
+        if (!force && index.Count > 0 && DateTime.Now - index.BuiltAt < TimeSpan.FromMinutes(2)) return;
         var token = _featureCancel.Token;
         var thread = new Thread(() =>
         {
             var sw = Stopwatch.StartNew();
             try
             {
-                if (_index.Build(roots, token))
-                    Log.Info($"檔案索引完成：{_index.Count:N0} 個項目，{sw.ElapsedMilliseconds} ms");
+                if (index.Build(roots, token))
+                    Log.Info($"檔案索引完成（{string.Join("、", roots.Take(2))}{(roots.Count > 2 ? "…" : "")}）：{index.Count:N0} 個項目，{sw.ElapsedMilliseconds} ms");
             }
             catch (OperationCanceledException) { return; }
             catch (Exception ex) { Log.Error("建立檔案索引失敗", ex); }
@@ -58,17 +77,30 @@ internal sealed partial class PetApp
         thread.Start();
     }
 
-    public void ShowSearch(PetHost? near = null)
+    /// <param name="folder">只在這個資料夾裡找（住在資料夾裡的寵物）；null = 所有常用資料夾。</param>
+    public void ShowSearch(PetHost? near = null, string? folder = null)
     {
         if (_search is { IsDisposed: false })
         {
-            _search.Activate();
-            return;
+            if (string.Equals(_searchScope, folder, StringComparison.OrdinalIgnoreCase))
+            {
+                _search.Activate();
+                return;
+            }
+            _search.Close();
         }
-        RefreshIndex();
+        FileIndex index;
+        if (folder != null) index = FolderIndex(folder);
+        else
+        {
+            index = _index;
+            RefreshIndex();
+        }
         // 寵物隱藏時也能搜尋：視窗出現在滑鼠附近，寵物不出來
         var host = _shown ? near ?? NearestPet(CursorPos()) : null;
-        var w = new SearchWindow(_index);
+        if (host is { Away: true }) host = null;
+        var w = folder == null ? new SearchWindow(index) : new SearchWindow(index, $"在「{FolderName(folder)}」裡找檔案", folder);
+        _searchScope = folder;
         w.PlaceNear(host != null ? ToRect(host.Pet.BodyRect) : new Rectangle(Control.MousePosition, Size.Empty));
         w.Opened += _ => host?.Pet.React("found", "sparkle", "happy");
         w.FormClosed += (_, _) => { if (_search == w) _search = null; };
@@ -80,7 +112,8 @@ internal sealed partial class PetApp
 
     // ───────── 整理桌面 ─────────
 
-    public void ShowOrganize()
+    /// <param name="folder">就地整理這個資料夾（住在資料夾裡的寵物）；null = 整理桌面。</param>
+    public void ShowOrganize(string? folder = null, PetHost? host = null)
     {
         if (_organize is { IsDisposed: false })
         {
@@ -92,15 +125,28 @@ internal sealed partial class PetApp
             ShowBalloon("還在搬檔案", "上一次整理還沒完成，請稍等一下。");
             return;
         }
-        var desktop = KnownFolders.Desktop;
-        var dlg = new OrganizeDialog(desktop, OrganizeRoot, _settings.Features.IncludeFolders, _settings.Features.IncludeShortcuts,
-            o => Organizer.PlanFolder(desktop, o));
+        if (folder != null && !Directory.Exists(folder))
+        {
+            ShowBalloon("找不到資料夾", folder, ToolTipIcon.Warning);
+            return;
+        }
+        var source = folder ?? KnownFolders.Desktop;
+        string scope = folder == null ? "桌面" : $"「{FolderName(folder)}」";
+        // 資料夾裡的整理：分類資料夾直接建在同一個資料夾裡；預設不動子資料夾和捷徑
+        var dlg = folder == null
+            ? new OrganizeDialog(source, OrganizeRoot, _settings.Features.IncludeFolders, _settings.Features.IncludeShortcuts,
+                o => Organizer.PlanFolder(source, o))
+            : new OrganizeDialog(source, folder, false, false, o => Organizer.PlanFolder(source, o), scope);
         dlg.Confirmed += (moves, o) =>
         {
-            _settings.Features.IncludeFolders = o.IncludeFolders;
-            _settings.Features.IncludeShortcuts = o.IncludeShortcuts;
-            _settings.Save();
-            RunMoves(moves, "整理桌面", o.TargetRoot, _shown ? NearestPet(CursorPos()) : null);
+            if (folder == null)
+            {
+                _settings.Features.IncludeFolders = o.IncludeFolders;
+                _settings.Features.IncludeShortcuts = o.IncludeShortcuts;
+                _settings.Save();
+            }
+            var who = host is { Away: false } ? host : _shown ? NearestPet(CursorPos()) : null;
+            RunMoves(moves, "整理" + scope, o.TargetRoot, who);
         };
         dlg.FormClosed += (_, _) => { if (_organize == dlg) _organize = null; };
         _organize = dlg;
@@ -230,7 +276,9 @@ internal sealed partial class PetApp
             ShowBalloon("還在搬檔案", "上一批還沒搬完，等一下再拖給我。");
             return;
         }
-        var o = new OrganizeOptions { TargetRoot = OrganizeRoot, IncludeFolders = true, IncludeShortcuts = true };
+        // 住在資料夾裡的寵物：收進牠的資料夾（依類型分好）
+        var home = host.Pet.IsResident && Directory.Exists(host.Entry.Home) ? host.Entry.Home! : null;
+        var o = new OrganizeOptions { TargetRoot = home ?? OrganizeRoot, IncludeFolders = true, IncludeShortcuts = true };
         List<PlannedMove> plan;
         try { plan = Organizer.PlanItems(files, o); }
         catch (Exception ex)
@@ -245,7 +293,7 @@ internal sealed partial class PetApp
             return;
         }
         host.Pet.React("catch", null, "happy");
-        RunMoves(plan, $"{host.Pet.Def.Name}收納", o.TargetRoot, host);
+        RunMoves(plan, home != null ? $"{host.Pet.Def.Name}收進「{FolderName(home)}」" : $"{host.Pet.Def.Name}收納", o.TargetRoot, host);
     }
 
     // ───────── 小工具 ─────────
