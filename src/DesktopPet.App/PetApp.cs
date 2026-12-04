@@ -82,7 +82,8 @@ internal sealed partial class PetApp : ApplicationContext
 
         if (_settings.IsFirstRun)
             ShowBalloon("桌面寵物來了！", "右鍵點寵物或系統匣圖示可以打開選單。\n"
-                + $"{_settings.Hotkeys.ToggleVisible}：隱藏/顯示　{_settings.Hotkeys.FocusMode}：專注模式");
+                + $"{_settings.Hotkeys.ToggleVisible}：隱藏/顯示　{_settings.Hotkeys.FocusMode}：專注模式\n"
+                + $"{_settings.Hotkeys.Search}：搜尋檔案　把檔案拖到寵物身上：自動分類收納");
         _settings.Save();
     }
 
@@ -163,6 +164,9 @@ internal sealed partial class PetApp : ApplicationContext
         var host = new PetHost(def, _world, entry, PixelScaleFor(entry), _seed.Next());
         host.Pet.PlaceOnFloor(x);
         host.MenuRequested += ShowPetMenu;
+        host.FilesDragHover += OnFilesDragHover;
+        host.FilesDropped += OnFilesDropped;
+        host.CanAcceptDrop = () => _settings.Features.DropToOrganize && !_settings.FocusMode;
         host.Window.ClickThrough = _settings.FocusMode;
         if (_settings.FocusMode) host.Pet.ForcedSleep = true;
         _pets.Add(host);
@@ -337,6 +341,7 @@ internal sealed partial class PetApp : ApplicationContext
         {
             _lastTopmost = now;
             foreach (var h in _pets) h.Window.BringToTopmost();
+            KeepFeatureWindowsOnTop();
         }
 
         _frames++;
@@ -453,6 +458,7 @@ internal sealed partial class PetApp : ApplicationContext
         Reg(_settings.Hotkeys.ToggleVisible, () => SetHidden(!_settings.Hidden));
         Reg(_settings.Hotkeys.FocusMode, () => SetFocusMode(!_settings.FocusMode));
         Reg(_settings.Hotkeys.Summon, () => { SetHidden(false); Summon(); });
+        Reg(_settings.Hotkeys.Search, () => ShowSearch());
         if (failed.Count > 0)
         {
             Log.Warn("快捷鍵註冊失敗（格式錯誤或已被其他程式使用）：" + string.Join(", ", failed));
@@ -517,6 +523,7 @@ internal sealed partial class PetApp : ApplicationContext
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
         Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
         _settings.Save();
+        ShutdownFeatures();
         _pacer.Dispose();
         _scanner.Dispose();
         _watcher.Dispose();

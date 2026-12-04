@@ -18,6 +18,12 @@ internal sealed class PetHost : IDisposable
 
     /// <summary>使用者對這隻寵物按右鍵。</summary>
     public event Action<PetHost>? MenuRequested;
+    /// <summary>有檔案被拖到寵物身上（true）或移開（false）。</summary>
+    public event Action<PetHost, bool>? FilesDragHover;
+    /// <summary>檔案被放到寵物身上。</summary>
+    public event Action<PetHost, string[]>? FilesDropped;
+    /// <summary>現在能不能把檔案拖給牠（設定關閉、專注模式時不接受）。</summary>
+    public Func<bool> CanAcceptDrop { get; set; } = () => true;
 
     public PetHost(PetDefinition def, World world, AppSettings.PetEntry entry, int pixelScale, int seed)
     {
@@ -60,6 +66,8 @@ internal sealed class PetHost : IDisposable
     }
 
     internal void RaiseMenu() => MenuRequested?.Invoke(this);
+    internal void RaiseDragHover(bool on) => FilesDragHover?.Invoke(this, on);
+    internal void RaiseDropped(string[] files) => FilesDropped?.Invoke(this, files);
 
     public void Dispose()
     {
@@ -84,6 +92,41 @@ internal sealed class PetWindow : LayeredWindow
         _host = host;
         Text = host.Pet.Def.Name;
         Cursor = Cursors.Hand;
+        AllowDrop = true;
+    }
+
+    // ───── 把檔案拖到寵物身上 ─────
+    // 檔案由我們自己搬（可復原），所以放下時回報「沒有動作」：
+    // 這樣檔案總管不會再做任何事（回報「移動」的話，來源端可能會自己刪除原檔）。
+
+    private static string[]? DroppedFiles(DragEventArgs e)
+        => e.Data?.GetDataPresent(DataFormats.FileDrop) == true ? e.Data.GetData(DataFormats.FileDrop) as string[] : null;
+
+    protected override void OnDragEnter(DragEventArgs e)
+    {
+        base.OnDragEnter(e);
+        if (_host.CanAcceptDrop() && DroppedFiles(e) is { Length: > 0 } && (e.AllowedEffect & DragDropEffects.Move) != 0)
+        {
+            e.Effect = DragDropEffects.Move;
+            _host.RaiseDragHover(true);
+        }
+        else e.Effect = DragDropEffects.None;
+    }
+
+    protected override void OnDragLeave(EventArgs e)
+    {
+        base.OnDragLeave(e);
+        _host.RaiseDragHover(false);
+    }
+
+    protected override void OnDragDrop(DragEventArgs e)
+    {
+        base.OnDragDrop(e);
+        var files = e.Effect != DragDropEffects.None ? DroppedFiles(e) : null;
+        e.Effect = DragDropEffects.None;
+        _host.RaiseDragHover(false);
+        // 等拖放流程結束（檔案總管不再等我們）再處理
+        if (files is { Length: > 0 }) BeginInvoke(() => _host.RaiseDropped(files));
     }
 
     private static Vec2 CursorNow()

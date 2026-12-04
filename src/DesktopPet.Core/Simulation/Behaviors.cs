@@ -306,6 +306,19 @@ public sealed class ReactBehavior : Behavior
     }
 }
 
+/// <summary>有東西停在身上（拖曳中的檔案）：嚇一跳，然後原地等著，直到被拿走或放下。</summary>
+public sealed class AttentionBehavior : Behavior
+{
+    public override string Name => "attention";
+
+    public override IEnumerable<Step> Run(Pet pet)
+    {
+        if (pet.Def.Clip("surprised") != null) yield return new PlayStep("surprised", until: p => !p.Attention);
+        // 保險：最多等 30 秒
+        yield return new PlayStep("idle", seconds: 30, until: p => !p.Attention);
+    }
+}
+
 /// <summary>被摸摸：一直播 petted 直到滑鼠離開。</summary>
 public sealed class PettedBehavior : Behavior
 {

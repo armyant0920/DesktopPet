@@ -50,6 +50,8 @@ public sealed class Pet
     public bool PreviewMode { get; private set; }
     public bool BeingPetted { get; private set; }
     public double AwakeTime { get; private set; }
+    /// <summary>有東西（例如拖曳中的檔案）停在身上：寵物停下來看著它。由外部設定與清除。</summary>
+    public bool Attention { get; private set; }
 
     private bool _forcedSleep;
     private bool _airInterrupt;
@@ -245,6 +247,36 @@ public sealed class Pet
     }
 
     public void DoubleClick() => Click();
+
+    /// <summary>
+    /// 對外部事件做反應（例如幫忙搜尋、收到檔案）：播放幾段動畫並可加一個特效。
+    /// 被拖著、在空中跳、或專注模式時不打擾，回傳 false。睡著的話會先醒來。
+    /// </summary>
+    public bool React(string name, string? fx, params string[] clips)
+    {
+        if (Dragged || IsBusyInAir || ForcedSleep) return false;
+        if (Asleep)
+        {
+            Asleep = false;
+            AwakeTime = 0;
+        }
+        Brain.Run(this, new ReactBehavior(name, clips));
+        if (fx != null) SpawnFx(fx);
+        return true;
+    }
+
+    /// <summary>開始／結束「注意」：有檔案被拖到身上時停下來等，拿走或放下後恢復。</summary>
+    public void SetAttention(bool on)
+    {
+        if (Attention == on) return;
+        Attention = on;
+        if (on && !Dragged && !IsBusyInAir && !ForcedSleep && Brain.CurrentName != "attention")
+        {
+            Asleep = false;
+            Brain.Run(this, new AttentionBehavior());
+            SpawnFx("exclaim");
+        }
+    }
 
     // ───────── 每幀更新 ─────────
 

@@ -25,6 +25,9 @@ internal sealed class AppSettings
 
     public HotkeySettings Hotkeys { get; set; } = new();
 
+    /// <summary>寵物的實用功能（搜尋、整理）。</summary>
+    public FeatureSettings Features { get; set; } = new();
+
     /// <summary>額外的寵物資料夾（例如和 AI 協作的工作資料夾）。</summary>
     public List<string> ExtraPetFolders { get; set; } = new();
 
@@ -43,6 +46,20 @@ internal sealed class AppSettings
         public string ToggleVisible { get; set; } = "Ctrl+Alt+H";
         public string FocusMode { get; set; } = "Ctrl+Alt+F";
         public string Summon { get; set; } = "Ctrl+Alt+J";
+        public string Search { get; set; } = "Ctrl+Alt+S";
+    }
+
+    public sealed class FeatureSettings
+    {
+        /// <summary>整理後放檔案的資料夾：相對路徑 = 在桌面上；也可以寫完整路徑。</summary>
+        public string OrganizeFolder { get; set; } = "桌面收納";
+        /// <summary>把檔案拖到寵物身上時，讓牠收進整理資料夾。</summary>
+        public bool DropToOrganize { get; set; } = true;
+        /// <summary>整理桌面時也移動資料夾／捷徑（預設不動，記住上次的選擇）。</summary>
+        public bool IncludeFolders { get; set; }
+        public bool IncludeShortcuts { get; set; }
+        /// <summary>搜尋時額外掃描的資料夾（預設已包含桌面、文件、下載、圖片、影片、音樂、OneDrive）。</summary>
+        public List<string> SearchFolders { get; set; } = new();
     }
 
     public sealed class IconCalibrationSettings

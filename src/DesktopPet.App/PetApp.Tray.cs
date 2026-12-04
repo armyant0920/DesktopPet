@@ -13,6 +13,7 @@ internal sealed partial class PetApp
     private ContextMenuStrip _trayMenu = null!;
     private ToolStripMenuItem _miVisible = null!, _miFocus = null!, _miIcons = null!, _miFullscreen = null!, _miAutostart = null!, _miDebug = null!;
     private ToolStripMenuItem _miAdd = null!, _miPets = null!, _miSize = null!;
+    private ToolStripMenuItem _miUndo = null!, _miDropOrganize = null!;
     private readonly Dictionary<string, Image> _thumbs = new();
     private ContextMenuStrip? _petMenu;
 
@@ -29,7 +30,18 @@ internal sealed partial class PetApp
         foreach (var (level, label) in AppSettings.SizeLevels)
             _miSize.DropDownItems.Add(Item(label, () => SetSize(null, level)));
 
+        var miSearch = Item("搜尋檔案…", () => ShowSearch(), _settings.Hotkeys.Search);
+        var miOrganize = Item("整理桌面…", ShowOrganize);
+        _miUndo = Item("復原上次整理", UndoLastOrganize);
+        var miOpenBox = Item("開啟收納資料夾", OpenOrganizeFolder);
+
         var settings = new ToolStripMenuItem("設定");
+        _miDropOrganize = Item("把檔案拖到寵物身上時自動收納", () =>
+        {
+            _settings.Features.DropToOrganize = !_settings.Features.DropToOrganize;
+            _settings.Save();
+            UpdateTrayChecks();
+        });
         _miIcons = Item("可以站在桌面圖示上", () => SetIconsArePlatforms(!_settings.IconsArePlatforms));
         _miFullscreen = Item("全螢幕程式執行時自動隱藏", () => SetHideWhenFullscreen(!_settings.HideWhenFullscreen));
         _miAutostart = Item("開機時自動啟動", () =>
@@ -39,7 +51,7 @@ internal sealed partial class PetApp
         });
         settings.DropDownItems.AddRange(new ToolStripItem[]
         {
-            _miIcons, _miFullscreen, _miAutostart, new ToolStripSeparator(),
+            _miIcons, _miFullscreen, _miDropOrganize, _miAutostart, new ToolStripSeparator(),
             Item("開啟設定檔 settings.json", () => { _settings.Save(); OpenPath(AppPaths.SettingsFile); }),
         });
 
@@ -59,6 +71,7 @@ internal sealed partial class PetApp
         {
             header, new ToolStripSeparator(),
             _miVisible, _miFocus, miSummon, new ToolStripSeparator(),
+            miSearch, miOrganize, _miUndo, miOpenBox, new ToolStripSeparator(),
             _miAdd, _miPets, _miSize, new ToolStripSeparator(),
             settings, dev, new ToolStripSeparator(),
             Item("結束", Quit),
@@ -182,6 +195,12 @@ internal sealed partial class PetApp
         var title = new ToolStripMenuItem(host.Pet.Def.Name) { Enabled = false, Image = Thumb(host.Pet.Def) };
         menu.Items.Add(title);
         menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(Item("幫我找檔案…", () => ShowSearch(host), _settings.Hotkeys.Search));
+        menu.Items.Add(Item("整理桌面…", ShowOrganize));
+        var undo = Item("復原上次整理", UndoLastOrganize);
+        undo.Enabled = CanUndo();
+        menu.Items.Add(undo);
+        menu.Items.Add(new ToolStripSeparator());
         menu.Items.AddRange(PetActions(host).ToArray());
         menu.Items.Add(new ToolStripSeparator());
         var add = new ToolStripMenuItem("新增寵物");
@@ -209,6 +228,8 @@ internal sealed partial class PetApp
         _miIcons.Checked = _settings.IconsArePlatforms;
         _miFullscreen.Checked = _settings.HideWhenFullscreen;
         _miDebug.Checked = _settings.DebugOverlay;
+        _miDropOrganize.Checked = _settings.Features.DropToOrganize;
+        _miUndo.Enabled = CanUndo();
         try { _miAutostart.Checked = Autostart.IsEnabled; } catch { _miAutostart.Enabled = false; }
         for (int i = 0; i < _miSize.DropDownItems.Count; i++)
             ((ToolStripMenuItem)_miSize.DropDownItems[i]).Checked = AppSettings.SizeLevels[i].Level == _settings.Size;

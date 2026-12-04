@@ -118,3 +118,35 @@ public class PetContentTests
         Assert.False(pet.Asleep);
     }
 }
+
+public class ReactionTests
+{
+    [Fact]
+    public void ReactWakesUpAndAttentionHoldsStill()
+    {
+        var def = TestUtil.Library.Get("bobo")!;
+        var world = World.SingleScreen(800, 600);
+        var pet = new Pet(def, world, 1, 5);
+        pet.PlaceOnFloor(400);
+        for (int i = 0; i < 30; i++) pet.Update(1 / 30.0);
+
+        pet.Asleep = true;
+        Assert.True(pet.React("received", "heart", "happy"));
+        Assert.False(pet.Asleep);
+        Assert.Equal("received", pet.Brain.CurrentName);
+
+        pet.SetAttention(true);
+        Assert.Equal("attention", pet.Brain.CurrentName);
+        double x = pet.Pos.X;
+        for (int i = 0; i < 90; i++) pet.Update(1 / 30.0);
+        Assert.Equal("attention", pet.Brain.CurrentName);
+        Assert.Equal(x, pet.Pos.X, 3);
+
+        pet.SetAttention(false);
+        for (int i = 0; i < 3; i++) pet.Update(1 / 30.0);
+        Assert.NotEqual("attention", pet.Brain.CurrentName);
+
+        pet.ForcedSleep = true;
+        Assert.False(pet.React("received", null, "happy"));
+    }
+}

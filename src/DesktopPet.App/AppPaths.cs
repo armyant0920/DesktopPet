@@ -11,6 +11,9 @@ internal static class AppPaths
 
     public static string SettingsFile => Path.Combine(RoamingData, "settings.json");
 
+    /// <summary>整理檔案的紀錄（用來復原）。</summary>
+    public static string OrganizeHistory => Path.Combine(RoamingData, "organize-history");
+
     /// <summary>使用者自己的寵物（同 id 會覆蓋內建的）。</summary>
     public static string UserPets => Path.Combine(RoamingData, "pets");
 
