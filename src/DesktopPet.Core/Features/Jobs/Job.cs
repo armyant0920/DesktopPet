@@ -30,6 +30,8 @@ public enum JobKind
     Signal,
     /// <summary>瀏覽器擴充功能的盯哨：下載完成、網頁上盯著的東西變了。</summary>
     Watch,
+    /// <summary>流程（觸發 → 照順序呼叫你的程式）。</summary>
+    Flow,
 }
 
 /// <summary>

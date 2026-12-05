@@ -76,7 +76,7 @@ internal sealed partial class PetApp
         {
             header, new ToolStripSeparator(),
             _miVisible, _miFocus, miSummon, new ToolStripSeparator(),
-            JobsTrayMenu(), miSearch, miOrganize, _miUndo, miOpenBox, new ToolStripSeparator(),
+            JobsTrayMenu(), FlowsTrayMenu(), miSearch, miOrganize, _miUndo, miOpenBox, new ToolStripSeparator(),
             _miAdd, _miPets, _miSize, AreaMenuAll(), miStudio, new ToolStripSeparator(),
             settings, dev, new ToolStripSeparator(),
             Item("結束", Quit),

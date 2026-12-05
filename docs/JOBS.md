@@ -132,6 +132,8 @@ curl -X POST http://127.0.0.1:47213/v1/signal -H "Content-Type: application/json
 
 右鍵寵物 →「工作」→「**幫我跑指令…**」：
 
+> 要「資料夾有變化就跑」「每天幾點跑」「跑完 A 再跑 B」「第一次整批、之後補傳」，用系統匣的「**流程**」：見 [FLOWS.md](FLOWS.md)。
+
 - 輸入指令（在 Windows 用 `cmd` 執行，例如 `dotnet test`、`npm run build`、`git pull`、`python backup.py`）、在哪個資料夾跑、最多跑幾分鐘。
 - 可以設定每幾分鐘跑一次；什麼時候叫你：每次跑完／失敗的時候才叫／輸出和上次不一樣時才叫（適合「有新的東西就告訴我」）。
 - 也可以按「**程式或腳本…**」選一個 `.bat`、`.cmd`、`.ps1`、`.py`、`.js`、`.vbs`、`.exe`：指令會自動填好（例如 `powershell -NoProfile -ExecutionPolicy Bypass -File "備份.ps1"`、`python "整理.py"`），資料夾設成腳本所在的資料夾。腳本裡面做什麼由腳本決定，DesktopPet 只檢查指令那一行。

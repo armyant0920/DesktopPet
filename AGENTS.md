@@ -110,6 +110,11 @@ tests/                   xUnit 測試
   - 替你跑的指令：`CommandRunner.RunAsync(command, workDir, CommandOptions)`；`CommandSafety.Risks` 有風險的指令每次執行前都要問，而且不能自動重複、自動開始（`autoStart`）。輸出由 `OutputLines` 一行一行解碼（UTF-8，不是的話用系統主控台字碼頁）；`CommandRunner.ForFile` 把選的程式／腳本變成指令；`Executables.Hint` 在對話框提醒找不到的程式、商店捷徑、有視窗的程式。
   - 腳本跟寵物說話：輸出裡 `::pet` 開頭的行由 `PetMarkers.Parse` 解析、交給 `CommandOptions.OnMarker`，不算在輸出（小卡、雜湊、最後一行）裡；結束時仍照結束代碼決定完成或失敗。新的動詞加在 `PetMarkers`，並在 `JobTests` 加例子。
   - 停止指令（時間到、按停止）：`CommandOptions.Stop` 決定怎麼停；App 用 `ProcessTree.StopSparingWindows`，**不關有視窗的程式**和它們底下的行程（不能讓使用者沒存檔的東西不見）。`TimeoutMinutes` 0 = 不限（長期盯哨的腳本）。
+- 流程（`Features/Flows/`，說明在 `docs/FLOWS.md`）：寵物只負責**觸發**與**照順序執行步驟、回報**，不內建寄信、資料庫、比對差異之類的業務邏輯（那是使用者自己的腳本與 API 的事；方便靠文件裡的例子，不靠模板）。
+  - `FlowDefinition`（觸發 `FlowTrigger`、步驟 `FlowStep`）存在 `%APPDATA%\DesktopPet\flows.json`，`FlowState`（成功次數、上次時間、資料夾的基準）在 `%LOCALAPPDATA%`；`FlowStore` 讀寫、匯入（換掉重複的 id）、`Problems` 檢查設定。
+  - 觸發的判斷都是純函式：`FlowSchedule.IsDue`、`FolderSignature.Compute`（檔名＋大小＋修改時間的雜湊）、`FolderChange.Decide`（通知安靜之後就算數、定時掃描要再確認一次、沒有基準而且有檔案 = 第一次整批）。App 的 `PetApp.Flows.cs` 只負責 `FileSystemWatcher`、計時、把結果交給 `JobBoard`（`JobKind.Flow`）。
+  - `FlowRunner.RunAsync`：失敗就停（`Always` 的步驟照跑）、`::pet set` 傳值（內建的名稱不能蓋掉）、`::pet skip` 安靜結束；**展開參數之後**才用 `CommandSafety` 檢查，有風險的步驟交給 `Confirm`（自動開始時是 null → `NeedsConfirm`，不執行）。新的內建參數加在 `FlowVars.BuiltIn` 與 `Start`，並在 `FlowTests` 加例子。
+  - 匯入的流程一律先停用。
 - 新的實用功能（搜尋、整理…）：邏輯放 `DesktopPet.Core/Features/`（純 C#、寫單元測試），視窗與選單放 `DesktopPet.App`（`PetApp.Features.cs`、`UI/`）。寵物要對功能做反應時用 `Pet.React(...)`。
 - 會動到使用者檔案的功能：**絕不刪除**，先給預覽，執行後寫紀錄（`MoveJournal`）讓使用者可以復原。
 - 建置與測試：

@@ -75,6 +75,8 @@ internal sealed partial class PetApp
         {
             try { JobTick(); }
             catch (Exception ex) { Log.Error("工作計時", ex); }
+            try { FlowTick(); }
+            catch (Exception ex) { Log.Error("流程", ex); }
         };
         _jobTimer.Start();
         // 設定好要重複的指令：一個間隔之後開始跑（有風險的指令不會自動跑）
@@ -86,6 +88,7 @@ internal sealed partial class PetApp
             if (c.AutoStart) CommandState(h).NextRun = DateTime.Now.AddSeconds(5 + 2 * stagger++);
             else if (c.RepeatMinutes > 0) CommandState(h).NextRun = DateTime.Now.AddMinutes(c.RepeatMinutes);
         }
+        StartFlows();
     }
 
     private void StartServer()
@@ -119,6 +122,7 @@ internal sealed partial class PetApp
         _jobTimer?.Stop();
         _jobTimer?.Dispose();
         StopServer();
+        ShutdownFlows();
         foreach (var c in _commands.Values) c.Cts?.Cancel();
         foreach (var b in _bubbles.Values) b.Dispose();
         _bubbles.Clear();
@@ -403,8 +407,10 @@ internal sealed partial class PetApp
                 list.Add(("改指令…", () => { Hide(); EditCommand(h); }));
             }
         }
+        if (job.Kind == JobKind.Flow) AddFlowCardActions(job, list);
         list.Add(("收掉", () =>
         {
+            if (FlowOfJob(job) is { } flow) StopFlow(flow);
             if (job.Kind == JobKind.Command && h != null && _commands.TryGetValue(h.WorkerKey, out var r)) r.Cts?.Cancel();
             _jobs.Remove(job.Key);
             Hide();
@@ -709,7 +715,7 @@ internal sealed partial class PetApp
         menu.DropDownItems.Add(timer);
 
         menu.DropDownItems.Add(new ToolStripSeparator());
-        var agents = Item("自動接回報來的工作（Claude Code、claude.ai、瀏覽器盯哨、其他程式）", () =>
+        var agents = Item("自動接回報來的工作（Claude Code、claude.ai、瀏覽器盯哨、流程、其他程式）", () =>
         {
             h.Entry.AcceptsAgents = !(h.Entry.AcceptsAgents ?? true) ? null : false;
             _settings.Save();

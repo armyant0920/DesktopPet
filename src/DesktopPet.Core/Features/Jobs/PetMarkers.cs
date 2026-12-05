@@ -9,6 +9,10 @@ public sealed record PetMarker
     public string? Text { get; init; }
     public double? Progress { get; init; }
     public string? Title { get; init; }
+    /// <summary>流程裡給後面的步驟用的值（<c>::pet set 名稱=值</c>）；null = 沒有。</summary>
+    public KeyValuePair<string, string>? Set { get; init; }
+    /// <summary>這次不用做了（<c>::pet skip 原因</c>）：流程安靜結束。null = 沒有；空字串 = 沒說原因。</summary>
+    public string? Skip { get; init; }
 }
 
 /// <summary>
@@ -22,6 +26,8 @@ public sealed record PetMarker
 /// echo ::pet done 有 3 個新檔案             開心地叫你（腳本繼續跑；適合一直盯著的腳本）
 /// echo ::pet failed 網站沒有回應            冒汗叫你
 /// echo ::pet idle 監控中                    沒事：寵物照常活動，不顯示在忙
+/// echo ::pet set dest=D:\歸檔\A001          （流程）後面的步驟可以用 {dest}、%PET_DEST%
+/// echo ::pet skip 還沒有完成.txt            （流程）條件不符：這次安靜結束，不通知
 /// </code>
 /// 這些行不算在輸出裡（不會出現在小卡、不影響「輸出變了才叫我」）。
 /// 腳本結束時還是照結束代碼決定完成或失敗。
@@ -43,6 +49,23 @@ public static class PetMarkers
         var verb = (sp < 0 ? s : s[..sp]).ToLowerInvariant();
         var rest = sp < 0 ? null : s[(sp + 1)..].Trim();
         if (rest is { Length: 0 }) rest = null;
+
+        // 這兩個的內容不截短（路徑可能很長）
+        switch (verb)
+        {
+            case "set":
+            {
+                int eq = rest?.IndexOf('=') ?? -1;
+                if (rest == null || eq <= 0) return null;
+                var name = rest[..eq].Trim();
+                var value = rest[(eq + 1)..].Trim();
+                if (!IsName(name)) return null;
+                if (value.Length >= 2 && value[0] == '"' && value[^1] == '"') value = value[1..^1];
+                return new PetMarker { Set = new(name.ToLowerInvariant(), ClaudeHooks.Cap(value, 2000)) };
+            }
+            case "skip":
+                return new PetMarker { Skip = rest == null ? "" : ClaudeHooks.Cap(rest, 200) };
+        }
         if (rest != null) rest = ClaudeHooks.Cap(rest, 80);
 
         switch (verb)
@@ -62,6 +85,15 @@ public static class PetMarkers
                 return rest == null ? null : new PetMarker { Title = ClaudeHooks.Cap(rest, 60) };
         }
         return SignalPayloads.ParseState(verb) is { } state ? new PetMarker { State = state, Text = rest } : null;
+    }
+
+    /// <summary>可以當作值的名稱：英文字母或底線開頭，後面是英文字母、數字、底線，最多 40 個字。</summary>
+    public static bool IsName(string name)
+    {
+        if (name.Length is 0 or > 40 || !(char.IsAsciiLetter(name[0]) || name[0] == '_')) return false;
+        foreach (var c in name)
+            if (!(char.IsAsciiLetterOrDigit(c) || c == '_')) return false;
+        return true;
     }
 
     /// <summary>40、40%、0.4 → 0.4；超出 0～1 的夾住。</summary>

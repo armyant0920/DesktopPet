@@ -457,6 +457,7 @@ internal sealed partial class PetApp : ApplicationContext
         if (s?.Error != null) lines.Add("圖示讀取錯誤：" + s.Error);
         lines.AddRange(WindowDebugLines());
         lines.AddRange(JobDebugLines());
+        lines.AddRange(FlowDebugLines());
         if (s != null)
             foreach (var b in s.Blockers) lines.Add("擋住圖示：" + b);
         foreach (var icon in _world.Icons.Take(6))

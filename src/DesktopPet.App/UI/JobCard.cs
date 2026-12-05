@@ -158,6 +158,7 @@ internal sealed class JobCard : Form
         JobKind.Watch => "瀏覽器盯哨",
         JobKind.Command => "指令",
         JobKind.Timer => "計時",
+        JobKind.Flow => "流程",
         _ => "回報",
     };
 
