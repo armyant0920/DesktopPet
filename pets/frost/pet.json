@@ -68,6 +68,7 @@
     "idle": { "weight": 4, "variants": { "idle_look": 2, "puff": 2 } },
     "wander": { "weight": 6, "distance": [50, 200] },
     "climb": { "weight": 1.2 },
-    "sleep": { "weight": 0.5 }
+    "sleep": { "weight": 0.5 },
+    "bump": { "reactions": { "greet": 1.5, "hopOver": 1, "bonk": 2 } }
   }
 }

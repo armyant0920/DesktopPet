@@ -29,6 +29,7 @@ tests/                   xUnit 測試
 ./petkit.sh sim --pets <id> --seconds 30 --cursor --trace   # 5. 在模擬桌面跑真正的 AI，看行為是否合理
 ./petkit.sh sim --pets <id> --windows 3 --home --move-windows --trace   # 6. 爬資料夾視窗、住在資料夾裡、視窗被拖動
 ./petkit.sh sim --pets all --typing --area right --trace                # 7. 打字時讓路、活動範圍
+./petkit.sh sim --pets all --area 0.15:0.85 --throw --trace             # 8. 寵物之間：保持距離、撞到、撞飛、彈開
 ```
 
 - Windows 上用 `petkit` 取代 `./petkit.sh`。
@@ -87,6 +88,12 @@ tests/                   xUnit 測試
   - `Pet.Area`（螢幕 x 範圍）；`ActiveArea` 是實際生效的範圍（住在資料夾裡、家開著時是 null）。在外面時 `Brain` 會先排 `ReturnToAreaBehavior`。
   - 走路、漂浮時由物理層擋住（`CrossesLimit`）；新的行為挑目標時用 `SafeWalkTarget`／`SafeFloatTarget`／`InArea`／`WouldBeInTheWay`。讓路、回範圍、回家的行為把 `KeepsToArea` 設成 false。
   - 測試在 `tests/.../KeepClearTests.cs`；`TestDesktop.SmokeTest` 也會隨機開關打字範圍與活動範圍。
+- 寵物和寵物（`Simulation/Pet.Social.cs`、`SocialBehaviors.cs`）：
+  - 一起活動的寵物在 `World.Pets`（App 每一格用 `World.SetPets` 更新，住在資料夾裡、家沒開著的不算；petkit 和測試要自己呼叫）。
+  - 保持距離：`CrowdedBy`、`UncrowdedWalkTarget`（走路的目標不停在別人身上）、`RoomNearby`；停著疊在一起時 `Brain` 先排 `MakeRoomBehavior`，發呆中疊在一起超過一秒也會（`UpdateCrowding`）。
+  - 撞到：物理層的 `MoveHorizontal` 在走路「這一步才碰到」時呼叫 `TryBump`（機率與冷卻在 brain 的 `"bump"` 設定，`BehaviorRegistry.IsConfigOnly`），這一格結束時開始 `BumpBehavior`、對方 `BumpedBy`。做 `Behavior.Important` 為 true 的事時不會撞（讓路、回家、回範圍、被摸、抓牆…新的重要行為也要設）。
+  - 丟過去：`_thrown` 時 `KnockNeighbors`（從旁邊 = `KnockedBy` 撞飛、從上面 = `SquashedBy` + 自己彈開）；跳下來落在別人身上 `SquashNeighbors`。
+  - 測試在 `tests/.../SocialTests.cs`；`TestDesktop.SmokeTest` 會放一隻同種的同伴，也會把寵物往牠身上丟。
 - 新的動畫通道：`DefinitionParser.NumericChannels` + `Pet.BuildPose()` + `SlimeRig`。
 - 編輯寵物的邏輯在 `DesktopPet.Core/Editing/`：`PetDraft`（只寫和父定義不同的欄位、有錯誤時保留上一個好的定義）、`PaletteGenerator`（一鍵配色）、`EditorFields`（工作室右邊的欄位清單）、`Decorations`（裝飾目錄與混搭：複製像素圖、調色盤字元衝突時改字元、拿掉時清理）、`FaceStyles`（眼睛與嘴巴樣式，像素圖在範本 `_slime`）。工作室的視窗只負責顯示；要加新的可調欄位，在 `EditorFields.All` 加一行，`EditorFieldTests` 會自動把滑桿拉到兩端跑模擬；新品種的裝飾不用寫程式，加上 `"label"` 就會出現在混搭清單，`DecorationTests` 會自動把每個裝飾加到每隻寵物身上測試。
 - 新的實用功能（搜尋、整理…）：邏輯放 `DesktopPet.Core/Features/`（純 C#、寫單元測試），視窗與選單放 `DesktopPet.App`（`PetApp.Features.cs`、`UI/`）。寵物要對功能做反應時用 `Pet.React(...)`。

@@ -98,6 +98,7 @@ public sealed partial class Pet
         _ambientTimers = new double[32];
         ResetAmbient();
         AwakeTime = 30;
+        _bumpConfig = BumpConfigOf(def);
     }
 
     // ───────── 尺寸 ─────────
@@ -139,6 +140,8 @@ public sealed partial class Pet
         Rig = new SlimeRig(def, Rng.Int(0, int.MaxValue));
         Brain.Interrupt(this);
         Brain = new Brain(def);
+        _bumpConfig = BumpConfigOf(def);
+        _pendingBump = null;
         Fx.Clear();
         _landing = false;
         if (Def.Clip("idle") is { } idle) Anim.Play(idle, true);
@@ -391,7 +394,13 @@ public sealed partial class Pet
         Rig.AddJiggle(-0.25);
     }
 
-    private Vec2 DragAnchor(Vec2 cursor) => new(cursor.X, cursor.Y + Def.Body.Height * 1.05 * Scale);
+    private Vec2 DragAnchor(Vec2 cursor)
+    {
+        var a = new Vec2(cursor.X, cursor.Y + Def.Body.Height * 1.05 * Scale);
+        // 拖到工作列上：腳停在地板上（放手時才不會從地板下面掉下去）
+        if (World.ScreenAt(cursor.X, cursor.Y) is { } s && a.Y > s.WorkArea.Bottom) a = a with { Y = s.WorkArea.Bottom };
+        return a;
+    }
 
     public void DragTo(Vec2 cursor)
     {
@@ -544,6 +553,8 @@ public sealed partial class Pet
             else if (Clinging) ClingPhysics(dt);
             else if (Def.Movement.Mode == MoveMode.Float) FloatPhysics(dt);
             else GroundPhysics(dt);
+            ApplyPendingBump();
+            UpdateCrowding(dt);
         }
 
         // 空中動畫
@@ -640,10 +651,20 @@ public sealed partial class Pet
         if (nx - HalfWidth < b.Left) { nx = b.Left + HalfWidth; Vel = Vel with { X = Math.Abs(Vel.X) * m.Bounciness }; Rig.AddSway(-0.4); }
         if (nx + HalfWidth > b.Right) { nx = b.Right - HalfWidth; Vel = Vel with { X = -Math.Abs(Vel.X) * m.Bounciness }; Rig.AddSway(0.4); }
         if (ny - BodyHeight < b.Top) { ny = b.Top + BodyHeight; Vel = Vel with { Y = Math.Max(0, Vel.Y) }; }
+        // 撞到別的寵物：速度已經改成彈開的方向，這一格就不再照原本的速度移動（不然可能穿過地板）
+        if (_thrown && KnockNeighbors(nx, ny)) return;
         if (Vel.Y > 0 && World.FindLanding(nx, Pos.Y, ny) is { } land)
         {
             Pos = new Vec2(nx, land.Top);
             Land(land);
+            return;
+        }
+        // 安全網：腳跑到工作列裡（不該在的地方）就放回那個螢幕的地板上
+        if (World.ScreenAt(nx, ny) is { } screen && ny > screen.WorkArea.Bottom + 0.5
+            && World.FindSupport(nx, screen.WorkArea.Bottom, 1) is { Kind: PlatformKind.Floor } floor)
+        {
+            Pos = new Vec2(nx, floor.Top);
+            Land(floor);
             return;
         }
         Pos = new Vec2(nx, ny);
@@ -712,6 +733,13 @@ public sealed partial class Pet
             LastMove = MoveResult.Edge;
             return;
         }
+        if (TryBump(nx))
+        {
+            // 撞到前面的寵物：這一步不走（滑行型稍微彈回來）
+            LastMove = MoveResult.Bumped;
+            if (Def.Movement.Mode == MoveMode.Slide) Vel = Vel with { X = -Vel.X * 0.25 };
+            return;
+        }
         Pos = Pos with { X = nx };
     }
 
@@ -725,6 +753,7 @@ public sealed partial class Pet
         Vel = new Vec2(Def.Movement.Mode == MoveMode.Slide ? Vel.X * 0.4 : 0, 0);
         _thrown = false;
         Rig.AddJiggle(Math.Clamp(impact / 900, 0.05, 0.5) * Math.Sqrt(Def.Movement.Weight));
+        SquashNeighbors(p);
         if (Def.Clip("land") is { } c)
         {
             Anim.Play(c, true);

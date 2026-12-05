@@ -489,6 +489,7 @@ public sealed class NibbleBehavior : Behavior
 public sealed class HomeBehavior : Behavior
 {
     public override string Name => "home";
+    public override bool Important => true;
 
     public static bool ShouldStart(Pet pet)
         => pet.IsResident && pet.HomeWindow != null && !pet.AtHome()
@@ -555,6 +556,7 @@ public sealed class HomeBehavior : Behavior
 public sealed class HoldOnBehavior : Behavior
 {
     public override string Name => "holdOn";
+    public override bool Important => true;
 
     public override IEnumerable<Step> Run(Pet pet)
     {

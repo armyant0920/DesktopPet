@@ -129,6 +129,19 @@ public sealed class World
     /// <summary>擋到打字的寵物變淡到多少（0～1）。</summary>
     public double KeepClearOpacity { get; set; } = 0.3;
 
+    private readonly List<Pet> _pets = new();
+    /// <summary>
+    /// 現在在這個世界裡的寵物（互相保持距離、撞到有反應）。由執行模擬的一方設定：
+    /// App 只放看得到的寵物（住在資料夾裡、資料夾沒開著的不算）。
+    /// </summary>
+    public IReadOnlyList<Pet> Pets => _pets;
+
+    public void SetPets(IEnumerable<Pet> pets)
+    {
+        _pets.Clear();
+        foreach (var p in pets) if (p.World == this && !_pets.Contains(p)) _pets.Add(p);
+    }
+
     private readonly List<Platform> _platforms = new();
     private readonly List<RectD> _obstacles = new();
     private readonly List<WindowSurface> _windows = new();

@@ -64,12 +64,13 @@ public static class Program
               sheet <id|all>                每隻寵物一張動畫總覽圖
               lineup [--anim idle]          全部寵物排排站
               sim [--pets a,b|all] [--seconds 20] [--icons 8] [--cursor]
-                  [--windows 0-3] [--home] [--move-windows] [--typing] [--area right]
+                  [--windows 0-3] [--home] [--move-windows] [--typing] [--area right] [--throw]
                                             在模擬桌面上跑真實 AI，輸出 GIF 與快照
                                             --windows 放假的資料夾視窗、--home 第一隻住在視窗裡、
                                             --move-windows 模擬使用者拖動視窗、
                                             --typing 模擬在輸入框打字（寵物要讓路）、
-                                            --area 活動範圍 left|right|0.6:1|500:900
+                                            --area 活動範圍 left|right|0.6:1|500:900、
+                                            --throw 把寵物丟向別的寵物（撞飛／掉在頭上彈開）
               new <id> --from <id> [--name 名稱] [--color #rrggbb] [--into <dir>]
                                             建立新寵物；--color 依主色自動配色
               set <id> 路徑=值 [路徑=值...] [--force]
@@ -167,7 +168,7 @@ public static class Program
             Console.WriteLine($"{p.Id,-10} {p.Name}{(p.Abstract ? "（範本）" : "")}  {p.Description}");
             if (!p.Abstract)
             {
-                Console.WriteLine($"           移動：{p.Movement.Mode}  行為：{string.Join(", ", p.Brain.Where(b => b.Weight > 0).Select(b => $"{b.Name}({b.Weight})"))}");
+                Console.WriteLine($"           移動：{p.Movement.Mode}  行為：{string.Join(", ", p.Brain.Where(b => b.Weight > 0 && !BehaviorRegistry.IsConfigOnly(b.Name)).Select(b => $"{b.Name}({b.Weight})"))}");
                 Console.WriteLine($"           動畫：{string.Join(", ", p.Animations.Keys.OrderBy(k => k, StringComparer.Ordinal))}");
             }
         }
@@ -312,6 +313,7 @@ public static class Program
             MoveWindows = a.Has("move-windows"),
             Typing = a.Has("typing"),
             Area = ParseArea(a.Get("area"), a.GetInt("width", 960)),
+            Throw = a.Has("throw"),
         };
         var result = Simulator.Run(pets, opt);
         var dir = OutDir(a);
@@ -572,7 +574,7 @@ public sealed class Args
     public List<string> Positional { get; } = new();
     public string[] Raw { get; }
     private readonly Dictionary<string, string?> _opts = new(StringComparer.OrdinalIgnoreCase);
-    private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "force", "user", "cursor", "trace", "gif", "home", "move-windows", "typing" };
+    private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "force", "user", "cursor", "trace", "gif", "home", "move-windows", "typing", "throw" };
 
     public Args(string[] args)
     {

@@ -70,6 +70,7 @@
     "climb": { "weight": 3 },
     "hopDown": { "weight": 2 },
     "followCursor": { "weight": 2.5, "range": 160 },
-    "sleep": { "weight": 0.25, "duration": [10, 20], "minAwake": 150 }
+    "sleep": { "weight": 0.25, "duration": [10, 20], "minAwake": 150 },
+    "bump": { "chance": 0.8, "cooldown": 10, "reactions": { "greet": 1, "hopOver": 4, "bonk": 1 } }
   }
 }

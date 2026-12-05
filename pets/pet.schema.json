@@ -1151,6 +1151,43 @@
         "$replace": {
           "type": "boolean",
           "description": "true = 不和繼承來的內容合併，整個取代"
+        },
+        "bump": {
+          "type": "object",
+          "description": "不是行為，是設定：走路撞到別的寵物時的反應。chance：撞到時有反應的機會（其他時候擦身而過）；cooldown：同一對寵物多少秒內不再撞；reactions：{ greet 打招呼, hopOver 跳過去, bonk 撞個正著 } 的比重",
+          "properties": {
+            "chance": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "cooldown": {
+              "type": "number",
+              "minimum": 0
+            },
+            "reactions": {
+              "type": "object",
+              "properties": {
+                "greet": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "hopOver": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "bonk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false
+            },
+            "$replace": {
+              "type": "boolean",
+              "description": "true = 不和繼承來的內容合併，整個取代"
+            }
+          }
         }
       },
       "additionalProperties": {

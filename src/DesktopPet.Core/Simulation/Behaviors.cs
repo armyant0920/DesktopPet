@@ -13,14 +13,21 @@ public abstract class Behavior
     public virtual bool CanStart(Pet pet) => true;
     /// <summary>走路時不走出活動範圍（回到範圍、讓路、回家這類行為是 false）。</summary>
     public virtual bool KeepsToArea => true;
+    /// <summary>
+    /// 重要的事（讓路、回家、被摸、抓著牆…）：做這些事時不會因為撞到別的寵物而停下來，
+    /// 被撞到也只晃一下、不會轉頭回應。
+    /// </summary>
+    public virtual bool Important => false;
     public abstract IEnumerable<Step> Run(Pet pet);
     public virtual void OnStop(Pet pet) { }
 }
 
 public static class BehaviorRegistry
 {
-    private static readonly Dictionary<string, Func<BehaviorConfig, Behavior>> Factories = new(StringComparer.Ordinal)
+    private static readonly Dictionary<string, Func<BehaviorConfig, Behavior?>> Factories = new(StringComparer.Ordinal)
     {
+        // 只是設定（撞到別的寵物時的反應），不會被隨機挑到
+        ["bump"] = _ => null,
         ["idle"] = c => new IdleBehavior { Config = c },
         ["wander"] = c => new WanderBehavior { Config = c },
         ["climb"] = c => new ClimbBehavior { Config = c },
@@ -37,6 +44,8 @@ public static class BehaviorRegistry
 
     public static IEnumerable<string> Names => Factories.Keys;
     public static bool Exists(string name) => Factories.ContainsKey(name);
+    /// <summary>只是設定、不會被隨機挑到的項目（例如 "bump"）。</summary>
+    public static bool IsConfigOnly(string name) => name == "bump";
     public static Behavior? Create(BehaviorConfig c) => Factories.TryGetValue(c.Name, out var f) ? f(c) : null;
     public static void Register(string name, Func<BehaviorConfig, Behavior> factory) => Factories[name] = factory;
 }
@@ -112,6 +121,7 @@ public sealed class WanderBehavior : Behavior
         }
         if (!drop) target = Math.Clamp(target, g.Left + margin, g.Right - margin);
         target = pet.SafeWalkTarget(target);
+        if (!drop) target = pet.UncrowdedWalkTarget(target); // 不要停在別的寵物身上
         if (Math.Abs(target - pet.Pos.X) < pet.Scale * 6) yield break;
 
         var walk = new WalkTo(target, speed, allowDrop: drop);
@@ -149,6 +159,7 @@ public sealed class ClimbBehavior : Behavior
             if (Math.Abs(p.CenterX - takeoff) > maxDx) continue;
             if (Math.Abs(takeoff - pet.Pos.X) > Config.Num("maxWalk", 220) * pet.Scale) continue;
             if (!pet.InArea(p.CenterX) || pet.WouldBeInTheWay(p.CenterX, p.Top) || pet.SafeWalkTarget(takeoff) != takeoff) continue;
+            if (pet.CrowdedBy(p.CenterX, 0.3, p) != null) continue; // 已經有別的寵物站在那裡
             list.Add((p, takeoff, rise));
         }
         if (list.Count == 0) return null;
@@ -225,6 +236,7 @@ public sealed class SleepBehavior : Behavior
 {
     public bool Forced { get; init; }
     public override string Name => Forced ? "sleep(dnd)" : Config.Name;
+    public override bool Important => Forced;
 
     public override bool CanStart(Pet pet)
         => pet.Grounded || pet.Def.Movement.Mode == MoveMode.Float
@@ -327,6 +339,7 @@ public sealed class TeleportBehavior : Behavior
             double y = target.Top;
             if (pet.Def.Movement.Mode == MoveMode.Float) y -= pet.Rng.Range(pet.Def.Movement.FloatHeight) * pet.Scale;
             if (pet.WouldBeInTheWay(x, y)) continue;
+            if (pet.Def.Movement.Mode != MoveMode.Float && pet.CrowdedBy(x, 0.3, target) != null) continue;
             return new Vec2(x, y);
         }
         return null;
@@ -389,6 +402,7 @@ public sealed class ReactBehavior : Behavior
 public sealed class AttentionBehavior : Behavior
 {
     public override string Name => "attention";
+    public override bool Important => true;
 
     public override IEnumerable<Step> Run(Pet pet)
     {
@@ -402,6 +416,7 @@ public sealed class AttentionBehavior : Behavior
 public sealed class PettedBehavior : Behavior
 {
     public override string Name => "petted";
+    public override bool Important => true;
 
     public override IEnumerable<Step> Run(Pet pet)
     {

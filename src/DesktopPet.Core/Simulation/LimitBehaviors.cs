@@ -10,6 +10,7 @@ public sealed class MakeWayBehavior : Behavior
 {
     public override string Name => "makeWay";
     public override bool KeepsToArea => false;
+    public override bool Important => true;
 
     /// <summary>走過去超過這麼多秒就改用瞬間移動（很慢的寵物、很寬的輸入框）。</summary>
     public const double MaxWalkSeconds = 5;
@@ -77,6 +78,7 @@ public sealed class ReturnToAreaBehavior : Behavior
 {
     public override string Name => "backToArea";
     public override bool KeepsToArea => false;
+    public override bool Important => true;
 
     public static bool ShouldStart(Pet pet)
         => pet.ActiveArea is { } a && (pet.Pos.X < a.Min - pet.HalfWidth || pet.Pos.X > a.Max + pet.HalfWidth)

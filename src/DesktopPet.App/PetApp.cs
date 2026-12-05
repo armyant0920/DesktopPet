@@ -351,6 +351,9 @@ internal sealed partial class PetApp : ApplicationContext
         PollWindows(now);
         RefreshPetHandles();
 
+        // 一起活動的寵物（住在資料夾裡、家沒開著的不算）：保持距離、撞到
+        _world.SetPets(_pets.Where(h => !h.Away).Select(h => h.Pet));
+
         double opacity = _settings.FocusMode ? _settings.FocusOpacity : 1;
         bool allAsleep = _pets.Count > 0;
         foreach (var h in _pets)

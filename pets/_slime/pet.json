@@ -433,6 +433,8 @@
     "followCursor": { "weight": 1.5, "range": 120 },
     "climbWindow": { "weight": 1.2, "maxWalk": 260 },
     "peekEdge": { "weight": 1.5 },
-    "nibble": { "weight": 1 }
+    "nibble": { "weight": 1 },
+    // 不是行為，是設定：走路撞到別的寵物時（打招呼／跳過去／撞個正著）
+    "bump": { "chance": 0.6, "cooldown": 15, "reactions": { "greet": 2, "hopOver": 1.5, "bonk": 1 } }
   }
 }

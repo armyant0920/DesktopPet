@@ -106,6 +106,10 @@ public static class EditorFields
             new("最短睡多久（秒）", "brain.sleep.duration[0]", FieldKind.Integer, 5, 300, 15),
             new("最長睡多久（秒）", "brain.sleep.duration[1]", FieldKind.Integer, 5, 600, 45),
             new("醒著多久才想睡（秒）", "brain.sleep.minAwake", FieldKind.Integer, 10, 900, 90),
+            new("撞到別的寵物時有反應", "brain.bump.chance", FieldKind.Number, 0, 1, 0.6, "走路撞到別的寵物時停下來反應的機會（0～1）；其他時候擦身而過。0 = 從來不撞。"),
+            new("　打招呼", "brain.bump.reactions.greet", FieldKind.Number, 0, 5, 2, "撞到時：冒愛心、開心一下再退開。"),
+            new("　跳過去", "brain.bump.reactions.hopOver", FieldKind.Number, 0, 5, 1.5, "撞到時：從對方頭上跳過去（跳不夠高就改成撞個正著）。"),
+            new("　撞個正著", "brain.bump.reactions.bonk", FieldKind.Number, 0, 5, 1, "撞到時：嚇一跳往後退（衝刺撞上去一定是這個）。"),
         },
         Note: "數字是「機會的比重」：做完一件事後，依比重隨機挑下一件。0 = 不做。"),
     };

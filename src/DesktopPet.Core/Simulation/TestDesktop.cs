@@ -158,6 +158,10 @@ public static class TestDesktop
         var pet = new Pet(def, world, 2, 11);
         pet.PlaceOnFloor(640);
         if (resident) pet.HomeKey = world.Windows[1].FolderKey;
+        // 同一種的同伴：測試保持距離、撞到、被丟過去撞飛
+        var buddy = new Pet(def, world, 2, 23);
+        buddy.PlaceOnFloor(700);
+        world.SetPets(new[] { pet, buddy });
         var rng = new Rng(5);
         const double dt = 1.0 / 30;
         for (double t = 0; t < seconds; t += dt)
@@ -181,13 +185,24 @@ public static class TestDesktop
                 double a = rng.Range(0, 1200);
                 pet.Area = pet.Area == null ? new Range2(a, a + rng.Range(10, 600)) : null;
             }
+            if (rng.Chance(0.002) && buddy.Grounded)
+            {
+                // 把寵物往同伴身上丟
+                pet.BeginDrag(new Vec2(buddy.Pos.X - 200, buddy.Pos.Y - 120));
+                pet.Update(dt);
+                pet.EndDrag(new Vec2(1200, 300));
+            }
             mover.Update(dt);
             pet.Update(dt);
-            if (!MathX.IsFinite(pet.Pos.X) || !MathX.IsFinite(pet.Pos.Y))
-                throw new InvalidOperationException($"位置變成 NaN（t={t:0.0}s）");
-            var b = world.Bounds;
-            if (pet.Pos.X < b.Left - 1 || pet.Pos.X > b.Right + 1 || pet.Pos.Y > b.Bottom + 1)
-                throw new InvalidOperationException($"跑出畫面 {pet.Pos}（t={t:0.0}s，{pet}）");
+            buddy.Update(dt);
+            foreach (var p in new[] { pet, buddy })
+            {
+                if (!MathX.IsFinite(p.Pos.X) || !MathX.IsFinite(p.Pos.Y))
+                    throw new InvalidOperationException($"位置變成 NaN（t={t:0.0}s）");
+                var b = world.Bounds;
+                if (p.Pos.X < b.Left - 1 || p.Pos.X > b.Right + 1 || p.Pos.Y > b.Bottom + 1)
+                    throw new InvalidOperationException($"跑出畫面 {p.Pos}（t={t:0.0}s，{p}）");
+            }
         }
     }
 }

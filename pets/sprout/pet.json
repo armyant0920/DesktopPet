@@ -53,6 +53,7 @@
     "idle": { "weight": 6, "duration": [3, 7], "variants": { "idle_look": 2, "sunbathe": 3, "shake": 1 } },
     "wander": { "weight": 4, "distance": [25, 110] },
     "climb": { "weight": 1.5 },
-    "followCursor": { "weight": 1 }
+    "followCursor": { "weight": 1 },
+    "bump": { "reactions": { "greet": 3, "hopOver": 1, "bonk": 0.5 } }
   }
 }

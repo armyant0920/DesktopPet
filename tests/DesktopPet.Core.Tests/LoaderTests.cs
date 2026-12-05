@@ -37,8 +37,10 @@ public class LoaderTests
             ("cycle_a", """{ "extends": "cycle_b" }"""),
             ("cycle_b", """{ "extends": "cycle_a" }"""),
             ("broken", """{ "name": "x", """),
-            ("orphan", """{ "extends": "nobody" }"""));
+            ("orphan", """{ "extends": "nobody" }"""),
+            ("twice", """{ "extends": "_slime", "brain": { "idle": { "weight": 1, "weight": 2 } } }"""));
         var lib = PetLibrary.Load(TestUtil.RepoPets, dir);
+        Assert.Contains(lib.Diagnostics, d => d.PetId == "twice" && d.Message.Contains("重複"));
         Assert.Contains(lib.Diagnostics, d => d.PetId is "cycle_a" or "cycle_b" && d.Path == "extends");
         Assert.Contains(lib.Diagnostics, d => d.PetId == "broken" && d.Message.Contains("JSON"));
         Assert.Contains(lib.Diagnostics, d => d.PetId == "orphan" && d.Message.Contains("nobody"));

@@ -85,7 +85,8 @@ public sealed class IdleStep : Step
     }
 }
 
-public enum MoveResult { None, Arrived, Blocked, Wall, Edge, Fell }
+/// <summary>Bumped = 撞到別的寵物。</summary>
+public enum MoveResult { None, Arrived, Blocked, Wall, Edge, Fell, Bumped }
 
 /// <summary>在目前站的平台上走到某個 x。</summary>
 public sealed class WalkTo : Step
@@ -148,7 +149,7 @@ public sealed class WalkTo : Step
         }
         if (!pet.Grounded && pet.Def.Movement.Mode != MoveMode.Float) { Result = MoveResult.Fell; return true; }
         double remaining = (_target - pet.Pos.X) * pet.Facing;
-        if (pet.LastMove is MoveResult.Blocked or MoveResult.Wall or MoveResult.Edge && Result == MoveResult.None)
+        if (pet.LastMove is MoveResult.Blocked or MoveResult.Wall or MoveResult.Edge or MoveResult.Bumped && Result == MoveResult.None)
         {
             Result = pet.LastMove;
             _stopRequested = true;
@@ -228,16 +229,19 @@ public sealed class JumpTo : Step
 {
     private readonly Vec2 _target;
     private readonly bool _super;
+    private readonly double? _clearance;
     private int _phase; // 0 預備 1 空中 2 落地
     private Vec2 _vel;
     private double _t;
     public bool Failed { get; private set; }
     public Platform? LandedOn { get; private set; }
 
-    public JumpTo(Vec2 target, bool superJump = false)
+    /// <param name="clearance">弧線最高點要比起點、終點中較高者再高多少（世界像素）；null = 用 movement.jumpClearance。</param>
+    public JumpTo(Vec2 target, bool superJump = false, double? clearance = null)
     {
         _target = target;
         _super = superJump;
+        _clearance = clearance;
     }
 
     public static Vec2? Solve(Vec2 from, Vec2 to, double gravity, double clearance)
@@ -253,7 +257,7 @@ public sealed class JumpTo : Step
     public override void Begin(Pet pet)
     {
         var m = pet.Def.Movement;
-        var v = Solve(pet.Pos, _target, m.Gravity * pet.Scale, m.JumpClearance * pet.Scale);
+        var v = Solve(pet.Pos, _target, m.Gravity * pet.Scale, _clearance ?? m.JumpClearance * pet.Scale);
         if (v == null || !pet.Grounded) { Failed = true; return; }
         _vel = v.Value;
         int dir = Math.Sign(_target.X - pet.Pos.X);

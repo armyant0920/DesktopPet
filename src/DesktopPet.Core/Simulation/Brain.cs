@@ -99,12 +99,14 @@ public sealed class Brain
     private Behavior? PickNext(Pet pet)
     {
         // 內建的優先事項：抓在牆上就先處理好；專注模式繼續睡；住在資料夾裡的寵物不在家就回家；
-        // 在活動範圍外面就回去（打字時讓路是 Pet 直接打斷，不在這裡）
+        // 在活動範圍外面就回去；和別的寵物疊在一起就挪開（打字時讓路、撞到別的寵物是 Pet 直接打斷，不在這裡）
         if (pet.Clinging) return new HoldOnBehavior();
         if (pet.ForcedSleep && (pet.Grounded || pet.Def.Movement.Mode == MoveMode.Float))
             return new SleepBehavior { Forced = true, Config = new BehaviorConfig { Name = "sleep" } };
         if (HomeBehavior.ShouldStart(pet)) return new HomeBehavior();
         if (ReturnToAreaBehavior.ShouldStart(pet)) return new ReturnToAreaBehavior();
+        // 和別的寵物擠在一起：先挪到旁邊
+        if (MakeRoomBehavior.ShouldStart(pet)) return new MakeRoomBehavior();
         var candidates = _behaviors.Where(b => b.CanStart(pet)).ToList();
         if (candidates.Count == 0) return null;
         return pet.Rng.PickWeighted(candidates, b =>

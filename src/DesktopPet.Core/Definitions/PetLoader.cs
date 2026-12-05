@@ -59,6 +59,20 @@ public sealed class PetLibrary
 
     public static PetLibrary Load(params string[] directories) => Load((IEnumerable<string>)directories);
 
+    /// <summary>JsonNode 讀到重複的欄位時要等第一次存取才會出錯：讀檔時就先走過一遍。</summary>
+    private static void CheckDuplicateKeys(JsonNode? node)
+    {
+        switch (node)
+        {
+            case JsonObject o:
+                foreach (var (_, v) in o) CheckDuplicateKeys(v);
+                break;
+            case JsonArray a:
+                foreach (var v in a) CheckDuplicateKeys(v);
+                break;
+        }
+    }
+
     public static PetLibrary Load(IEnumerable<string> directories)
     {
         var diags = new List<Diagnostic>();
@@ -81,7 +95,12 @@ public sealed class PetLibrary
                         diags.Add(new(Severity.Error, id, "", "pet.json 最外層必須是物件 { }"));
                         continue;
                     }
+                    CheckDuplicateKeys(obj);
                     raw[id] = (dir, obj);
+                }
+                catch (ArgumentException ex) when (ex.Message.Contains("same key", StringComparison.Ordinal))
+                {
+                    diags.Add(new(Severity.Error, id, "", "JSON 格式錯誤：同一個物件裡有重複的欄位（" + ex.Message + "）"));
                 }
                 catch (Exception ex)
                 {

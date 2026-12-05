@@ -23,6 +23,8 @@ public static class Simulator
         public bool Typing;
         /// <summary>所有寵物的活動範圍（螢幕 x）；null = 不限。</summary>
         public Range2? Area;
+        /// <summary>模擬使用者把寵物丟向別的寵物（輪流：從旁邊丟過去、從上面掉在頭上）。</summary>
+        public bool Throw;
     }
 
     public sealed record Result(List<PixelCanvas> Frames, PixelCanvas Snapshots, List<string> Log);
@@ -44,7 +46,9 @@ public static class Simulator
         if (o.Home && pets.Count > 0 && world.Windows.Count > 0)
             pets[0].HomeKey = world.Windows[Math.Min(1, world.Windows.Count - 1)].FolderKey;
         foreach (var p in pets) p.Area = o.Area;
+        world.SetPets(pets);
         var typing = o.Typing ? new FakeTyping(world, o.Seed) : null;
+        var thrower = o.Throw && pets.Count >= 2 ? new FakeThrower(o.Seed) : null;
 
         var log = new List<string>();
         var last = pets.Select(_ => "").ToArray();
@@ -63,6 +67,7 @@ public static class Simulator
             if (o.Cursor) DriveCursor(world, pets, t, ref clicked);
             mover?.Update(simDt);
             typing?.Update(t, simDt);
+            thrower?.Update(world, pets, t);
             foreach (var p in pets) p.Update(simDt);
 
             for (int i = 0; i < pets.Count; i++)
@@ -257,6 +262,56 @@ public static class Simulator
                     c.FillRect((int)caret.Left + 1, (int)caret.Top, 1, (int)caret.Height, 0xFF1A1E26, blend: false);
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// 假的「把寵物丟過去」：每隔幾秒拿起一隻，輪流從旁邊丟向另一隻（撞飛）、或拿到牠頭上放手（彈開）。
+    /// </summary>
+    private sealed class FakeThrower
+    {
+        private readonly Rng _rng;
+        private Pet? _held, _target;
+        private double _until, _next = 2.5;
+        private int _side = 1;
+        private bool _drop = true;
+
+        public FakeThrower(int seed) => _rng = new Rng(seed * 13 + 5);
+
+        public void Update(World world, List<Pet> pets, double t)
+        {
+            if (_held is { } held && _target is { } target)
+            {
+                world.CursorKnown = true;
+                world.MouseButtonDown = true;
+                // 從旁邊丟：身體和對方差不多高；掉在頭上：拿到正上方
+                var aim = _drop
+                    ? new Vec2(target.Pos.X + 2, target.Pos.Y - 230)
+                    : new Vec2(target.Pos.X - _side * 200, target.Pos.Y - 18 * held.Scale / 2 - held.BodyHeight * 1.05);
+                world.Cursor = new Vec2(MathX.Lerp(world.Cursor.X, aim.X, 0.25), MathX.Lerp(world.Cursor.Y, aim.Y, 0.25));
+                held.DragTo(world.Cursor);
+                if (t < _until) return;
+                world.MouseButtonDown = false;
+                held.EndDrag(_drop ? Vec2.Zero : new Vec2(_side * 1300, -120));
+                _held = null;
+                _next = t + _rng.Range(3.5, 5.5);
+                return;
+            }
+            if (t < _next) return;
+            var targets = pets.Where(p => p.Standing && !p.Asleep).ToList();
+            if (targets.Count == 0) return;
+            var tg = targets[_rng.Int(0, targets.Count)];
+            var movers = pets.Where(p => p != tg && !p.Dragged && (p.Grounded || p.Def.Movement.Mode == MoveMode.Float)).ToList();
+            if (movers.Count == 0) return;
+            var h = movers[_rng.Int(0, movers.Count)];
+            _drop = !_drop;
+            _side = tg.Pos.X - 200 < world.Bounds.Left + 40 ? 1 : tg.Pos.X + 200 > world.Bounds.Right - 40 ? -1 : _rng.Sign();
+            var r = h.BodyRect;
+            world.Cursor = new Vec2(r.CenterX, r.Top + 4);
+            h.BeginDrag(world.Cursor);
+            _held = h;
+            _target = tg;
+            _until = t + 0.9;
         }
     }
 
