@@ -352,4 +352,80 @@ internal static class Native
 
     public static bool IsCloaked(IntPtr hwnd)
         => DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 && cloaked != 0;
+
+    // ───────── 滑鼠的原始輸入（只用來分辨「捲動滾輪」和「打字」；不收鍵盤） ─────────
+    public const int WM_INPUT = 0x00FF;
+    public const int WM_QUIT = 0x0012;
+    public const uint RIDEV_INPUTSINK = 0x00000100;
+    public const uint RID_INPUT = 0x10000003;
+    public const uint RIM_TYPEMOUSE = 0;
+    public const ushort RI_MOUSE_WHEEL = 0x0400, RI_MOUSE_HWHEEL = 0x0800;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RAWINPUTDEVICE
+    {
+        public ushort usUsagePage;
+        public ushort usUsage;
+        public uint dwFlags;
+        public IntPtr hwndTarget;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RAWINPUTHEADER
+    {
+        public uint dwType;
+        public uint dwSize;
+        public IntPtr hDevice;
+        public IntPtr wParam;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool RegisterRawInputDevices([In] RAWINPUTDEVICE[] devices, uint count, uint size);
+
+    [DllImport("user32.dll")]
+    public static extern unsafe uint GetRawInputData(IntPtr hRawInput, uint command, void* data, ref uint size, uint headerSize);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MSG
+    {
+        public IntPtr hwnd;
+        public int message;
+        public IntPtr wParam;
+        public IntPtr lParam;
+        public uint time;
+        public POINT pt;
+        public uint lPrivate;
+    }
+
+    [DllImport("user32.dll")]
+    public static extern int GetMessage(out MSG msg, IntPtr hWnd, uint min, uint max);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool TranslateMessage(ref MSG msg);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr DispatchMessage(ref MSG msg);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool PostThreadMessage(uint threadId, int msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("kernel32.dll")]
+    public static extern uint GetCurrentThreadId();
+
+    /// <summary>主控台程式預設的字碼頁（繁體中文 Windows 是 950 = Big5）。</summary>
+    [DllImport("kernel32.dll")]
+    public static extern uint GetOEMCP();
+
+    /// <summary>這個點上的視窗是不是 DesktopPet 自己的（寵物、對話框、小卡…）。</summary>
+    public static bool IsOwnWindowAt(int x, int y)
+    {
+        var h = WindowFromPoint(new POINT(x, y));
+        if (h == IntPtr.Zero) return false;
+        var root = GetAncestor(h, GA_ROOT);
+        GetWindowThreadProcessId(root != IntPtr.Zero ? root : h, out uint pid);
+        return pid == (uint)Environment.ProcessId;
+    }
 }

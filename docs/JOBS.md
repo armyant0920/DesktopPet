@@ -11,7 +11,7 @@
 | 完成 | 開心地跳一下 | 一直顯示，直到你看過 |
 | 失敗 | 嚇一跳、冒汗 | 一直顯示，直到你看過 |
 
-- **點寵物**：手上的工作在等你的話，等於「知道了」，並且**切到那個視窗**（Claude Code 的終端機、VS Code、claude.ai 的分頁）；沒有視窗可以切的（指令、計時）就打開小卡。
+- **點寵物**：手上的工作在等你的話，等於「知道了」，並且**切到那個視窗**（Claude Code 的終端機、VS Code、claude.ai 的分頁）；已經在那個視窗了、或沒有視窗可以切的（指令、計時）就打開小卡。
 - **點頭上的對話框**：打開**小卡**，看詳細內容（Claude 最後的回覆、指令的輸出…）、最近的紀錄，以及可以做的事：切過去、再跑一次、停止、開始下一段、收掉。
 - **右鍵寵物 →「工作」**：看牠負責的工作、交代指令或計時、決定牠要不要自動接 AI 的工作。
 - **系統匣 →「工作」**：所有的工作與負責的寵物、連接 Claude Code、安裝擴充功能、相關設定。
@@ -31,6 +31,7 @@
   - 寵物都在忙的話，會叫一隻**臨時小幫手**來（最多 2 隻，`jobs.maxHelpers`）；小幫手沒事做一分鐘就會離開，右鍵 →「工作」→「留下來」可以收養牠。
   - 看過、沒在做事超過 10 分鐘的工作，會把寵物讓給新的工作。
 - **切過去**：送出提示的那一刻，DesktopPet 記下你正在打字的視窗（前景視窗）；其他時候從 Claude Code 的上層行程找終端機的視窗（Windows Terminal、VS Code…）。
+- **怎麼拿到 Claude 的狀態與回覆**：不是讀終端機的畫面或輸出。Claude Code 每發生一件事，就執行一次 `DesktopPet.exe signal claude-code`，把這件事的內容寫成一個 JSON 交給它的**標準輸入**（stdin）：哪個 session、專案資料夾、哪種事件，以及事件本身的資料（用了哪個工具、要核准什麼、`Stop` 時最後一則回覆…）。`signal claude-code` 讀完、整理好就送給 DesktopPet，然後結束。
 - **傳了什麼**：`signal claude-code` 在自己的行程裡把 hook 的內容整理成幾個欄位（專案名稱、狀態、一句話、最後的回覆最多 4000 字），只送給這台電腦上的 DesktopPet。工具的輸入（例如寫入的檔案內容）不會整包送出去。
 
 | Claude Code 的事件 | 寵物 |
@@ -77,7 +78,9 @@ curl -X POST http://127.0.0.1:47213/v1/signal -H "Content-Type: application/json
 
 - 輸入指令（在 Windows 用 `cmd` 執行，例如 `dotnet test`、`npm run build`、`git pull`、`python backup.py`）、在哪個資料夾跑、最多跑幾分鐘。
 - 可以設定每幾分鐘跑一次；什麼時候叫你：每次跑完／失敗的時候才叫／輸出和上次不一樣時才叫（適合「有新的東西就告訴我」）。
-- 執行時不開視窗，頭上顯示最新一行輸出；小卡裡看完整的最後 60 行。
+- 也可以按「**程式或腳本…**」選一個 `.bat`、`.cmd`、`.ps1`、`.py`、`.js`、`.vbs`、`.exe`：指令會自動填好（例如 `powershell -NoProfile -ExecutionPolicy Bypass -File "備份.ps1"`、`python "整理.py"`），資料夾設成腳本所在的資料夾。腳本裡面做什麼由腳本決定，DesktopPet 只檢查指令那一行。
+- 執行時不開視窗，頭上顯示最新一行輸出；小卡裡看完整的最後 60 行。輸出一行一行判斷編碼：UTF-8，或系統的主控台字碼頁（繁體中文是 Big5），中文不會變亂碼。
+- 寵物跑的指令、腳本多了兩個環境變數：DesktopPet 的資料夾加在 `PATH` 最後面（可以直接寫 `DesktopPet signal …` 回報進度），`DESKTOPPET` = DesktopPet.exe 的完整路徑。
 - **有風險的指令**（刪除、搬移、覆寫檔案、格式化、關機、改登錄檔或系統設定、結束其他程式、`git push --force`／`reset --hard`、下載後直接執行、用系統管理員權限）會標出來：**每次執行前都會再問你一次，而且不能設定自動重複**。這只是提醒，不是防護；不確定的指令請不要執行。
 - 指令存在 `settings.json` 的寵物設定裡（`pets[].command`），重新開啟 DesktopPet 後，設定了重複的指令會在一個間隔之後繼續跑。
 
@@ -113,6 +116,7 @@ curl -X POST http://127.0.0.1:47213/v1/signal -H "Content-Type: application/json
   - 確認系統匣 →「工作」→「接收工作回報」有打勾（沒有的話可能是連接埠被佔用，見記錄檔）。
   - 在 Claude Code 裡輸入 `/hooks` 看看有沒有 `DesktopPet.exe` 的項目；開著的 session 如果沒讀到新設定，重新開一個。
   - hook 的 `args` 欄位（不經過殼層、直接執行 DesktopPet.exe）需要新版的 Claude Code，舊版請先更新。
+- **`DesktopPet.exe signal …` 沒反應**：這是給**你自己的** cmd、PowerShell、腳本用的（要在 DesktopPet.exe 所在的資料夾，或寫完整路徑）。放進「幫我跑指令」的話，預設在使用者資料夾執行，`.\DesktopPet.exe` 會找不到；改寫成 `DesktopPet signal …`（不加 `.\`）。要收掉一份工作也可以點對話框 →「收掉」。
 - **寵物沒有切到正確的視窗**：在你送出下一個提示之後會更新成那時的前景視窗。
 - **記錄檔**：`%LOCALAPPDATA%\DesktopPet\desktoppet.log` 會記下每份工作的狀態變化與負責的寵物；「顯示除錯圖層」左上角也會列出所有工作。
 

@@ -38,7 +38,7 @@ internal sealed class CommandDialog : Form
         MinimizeBox = MaximizeBox = false;
         ShowInTaskbar = true;
         TopMost = true;
-        ClientSize = new Size(520, 330);
+        ClientSize = new Size(540, 350);
         Padding = new Padding(12);
 
         var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 7, AutoSize = false };
@@ -51,16 +51,19 @@ internal sealed class CommandDialog : Form
         var intro = new Label
         {
             Text = $"{petName}會在背景執行（不開視窗），跑完告訴你結果；輸出可以在小卡裡看。\n"
-                + "在 Windows 用 cmd 執行，例如：dotnet test、npm run build、git pull、python backup.py",
-            AutoSize = true, MaximumSize = new Size(490, 0), Padding = new Padding(0, 0, 0, 8),
+                + "在 Windows 用 cmd 執行，例如：dotnet test、npm run build、git pull；\n"
+                + "也可以按「程式或腳本…」選一個 .bat、.ps1、.py、.exe，指令會自動填好。",
+            AutoSize = true, MaximumSize = new Size(510, 0), Padding = new Padding(0, 0, 0, 8),
         };
         grid.Controls.Add(intro, 0, 0);
         grid.SetColumnSpan(intro, 3);
 
         _command = new TextBox { Dock = DockStyle.Fill, Text = current?.Command ?? "" };
+        var pick = new Button { Text = "程式或腳本…", AutoSize = true };
+        pick.Click += (_, _) => PickFile();
         grid.Controls.Add(L("指令"), 0, 1);
         grid.Controls.Add(_command, 1, 1);
-        grid.SetColumnSpan(_command, 2);
+        grid.Controls.Add(pick, 2, 1);
 
         _folder = new TextBox { Dock = DockStyle.Fill, Text = current?.Folder ?? "", PlaceholderText = "（空白 = 使用者資料夾）" };
         var browse = new Button { Text = "選擇…", AutoSize = true };
@@ -97,7 +100,7 @@ internal sealed class CommandDialog : Form
         grid.Controls.Add(_notify, 1, 5);
         grid.SetColumnSpan(_notify, 2);
 
-        _risk = new Label { AutoSize = true, MaximumSize = new Size(490, 0), ForeColor = Color.FromArgb(190, 70, 20), Padding = new Padding(0, 8, 0, 0) };
+        _risk = new Label { AutoSize = true, MaximumSize = new Size(510, 0), ForeColor = Color.FromArgb(190, 70, 20), Padding = new Padding(0, 8, 0, 0) };
         grid.Controls.Add(_risk, 0, 6);
         grid.SetColumnSpan(_risk, 3);
 
@@ -116,6 +119,28 @@ internal sealed class CommandDialog : Form
         _command.TextChanged += (_, _) => UpdateRisk();
         UpdateRisk();
         ResumeLayout(true);
+    }
+
+    /// <summary>選一個程式或腳本：自動填好執行它的指令，資料夾設成它所在的資料夾。</summary>
+    private void PickFile()
+    {
+        var patterns = string.Join(";", CommandRunner.RunnableExtensions.Select(e => "*" + e));
+        using var dlg = new OpenFileDialog
+        {
+            Title = "選擇要執行的程式或腳本",
+            Filter = $"程式和腳本（{patterns}）|{patterns}|所有檔案|*.*",
+            CheckFileExists = true,
+        };
+        if (Directory.Exists(_folder.Text)) dlg.InitialDirectory = _folder.Text;
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        if (CommandRunner.ForFile(dlg.FileName) is not { } command)
+        {
+            MessageBox.Show(this, "不知道怎麼執行這種檔案。可以選 " + string.Join("、", CommandRunner.RunnableExtensions) + "，或自己輸入指令。",
+                Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        _command.Text = command;
+        _folder.Text = Path.GetDirectoryName(dlg.FileName) ?? "";
     }
 
     private void UpdateRisk()

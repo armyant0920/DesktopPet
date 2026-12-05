@@ -618,6 +618,7 @@ internal sealed partial class PetApp : ApplicationContext
         _scanner.Dispose();
         _watcher.Dispose();
         _hotkeys.Dispose();
+        _typingWatcher.Dispose();
         _tray.Visible = false;
         _tray.Dispose();
         foreach (var h in _pets) h.Dispose();

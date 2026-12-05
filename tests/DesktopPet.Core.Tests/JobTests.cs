@@ -465,4 +465,96 @@ public class JobTests
         Assert.Equal(1, pomo.Cycle);
         Assert.False(pomo.Over);
     }
+
+    // ───────── 其他程式的回報：結束工作 ─────────
+
+    [Fact]
+    public void EndedSignalFromAnyProgramFreesThePet()
+    {
+        var (b, c, _) = Board();
+        b.AddWorker(1, acceptsAgents: true);
+        var router = new JobRouter(s => b.Apply(s));
+        SignalResponse Post(string body) => router.Handle(new SignalRequest("POST", "/v1/signal", "", null, body));
+
+        Assert.Equal(200, Post("{\"job\":\"a\",\"state\":\"working\",\"text\":\"開始做\"}").Status);
+        Assert.Equal(1, b.Get("signal:a")!.Worker);
+        Assert.Equal(200, Post("{\"job\":\"a\",\"state\":\"needs-you\"}").Status);
+        Assert.True(b.Get("signal:a")!.Pending);
+
+        // DesktopPet.exe signal --job a --ended
+        Assert.Equal(200, Post("{\"job\":\"a\",\"ended\":true}").Status);
+        var a = b.Get("signal:a")!;
+        Assert.True(a.Ended);
+        Assert.False(a.Pending);
+        c.Add(4);
+        b.Tick();
+        Assert.Null(b.Get("signal:a"));
+        Assert.Null(b.JobOf(1));
+
+        // 結束一份不存在的工作：什麼都不做
+        Assert.Equal(200, Post("{\"job\":\"nope\",\"ended\":true}").Status);
+        Assert.Null(b.Get("signal:nope"));
+    }
+
+    // ───────── 指令的輸出 ─────────
+
+    [Fact]
+    public void OutputLinesFallBackPerLineForNonUtf8Output()
+    {
+        var big5 = OutputLines.CodePage(950)!;
+        var lines = new List<string>();
+        var o = new OutputLines(lines.Add, big5);
+        var utf8 = Encoding.UTF8.GetBytes("建置成功\r\n");
+        // cmd 自己的錯誤訊息還是用 Big5（chcp 65001 之後也一樣）
+        var legacy = big5.GetBytes("'x' 不是內部或外部命令、可執行的程式或批次檔。\r\n");
+        var all = utf8.Concat(legacy).Concat(Encoding.UTF8.GetBytes("進度 10%\r進度 20%\rdone")).ToArray();
+        // 一個位元組一個位元組送進去：\r\n、多位元組的字被切開都要正確
+        foreach (var b in all) o.Write(new[] { b });
+        o.Flush();
+        Assert.Equal(new[] { "建置成功", "'x' 不是內部或外部命令、可執行的程式或批次檔。", "進度 10%", "進度 20%", "done" }, lines);
+
+        // UTF-8 的 BOM 拿掉；空行保留
+        lines.Clear();
+        var o2 = new OutputLines(lines.Add, big5);
+        o2.Write(new byte[] { 0xEF, 0xBB, 0xBF, (byte)'h', (byte)'i', (byte)'\n', (byte)'\n' });
+        o2.Flush();
+        Assert.Equal(new[] { "hi", "" }, lines);
+    }
+
+    [Fact]
+    public async Task CommandsGetExtraEnvironment()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var env = new Dictionary<string, string?> { ["DESKTOPPET"] = "/opt/pet/DesktopPet", ["PATH"] = CommandRunner.PathWith("/opt/pet") };
+        var r = await CommandRunner.RunAsync("echo \"$DESKTOPPET\"; echo \"$PATH\"", null, environment: env);
+        Assert.True(r.Succeeded);
+        Assert.Contains("/opt/pet/DesktopPet", r.Tail);
+        Assert.EndsWith(":/opt/pet", r.LastLine);
+    }
+
+    [Fact]
+    public void PickedScriptsBecomeCommands()
+    {
+        Assert.Equal("\"C:\\tools\\備份.bat\"", CommandRunner.ForFile(@"C:\tools\備份.bat"));
+        Assert.Equal("\"C:\\tools\\app.exe\"", CommandRunner.ForFile("\"C:\\tools\\app.exe\""));
+        Assert.Equal("powershell -NoProfile -ExecutionPolicy Bypass -File \"C:\\s\\x.ps1\"", CommandRunner.ForFile(@"C:\s\x.ps1"));
+        Assert.Equal("python \"C:\\s\\x.py\"", CommandRunner.ForFile(@"C:\s\x.py"));
+        Assert.Equal("node \"C:\\s\\x.js\"", CommandRunner.ForFile(@"C:\s\x.js"));
+        Assert.Null(CommandRunner.ForFile(@"C:\s\notes.txt"));
+        Assert.Null(CommandRunner.ForFile(""));
+        // 選出來的指令本身不會被當成有風險
+        foreach (var ext in CommandRunner.RunnableExtensions)
+            if (CommandRunner.ForFile(@"C:\s\x" + ext) is { } cmd) Assert.Empty(CommandSafety.Risks(cmd));
+    }
+
+    [Fact]
+    public void PathGetsTheAppFolderOnce()
+    {
+        var sep = Path.PathSeparator;
+        var path = $"/usr/bin{sep}/bin";
+        var once = CommandRunner.PathWith("/opt/pet", path);
+        Assert.Equal($"/usr/bin{sep}/bin{sep}/opt/pet", once);
+        Assert.Equal(once, CommandRunner.PathWith("/opt/pet/", once));
+        Assert.Equal("/opt/pet", CommandRunner.PathWith("/opt/pet", ""));
+    }
 }

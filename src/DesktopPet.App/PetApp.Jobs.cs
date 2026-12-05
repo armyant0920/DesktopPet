@@ -242,8 +242,17 @@ internal sealed partial class PetApp
         }
         _jobs.Acknowledge(job.Key);
         h.Pet.React("ack", null, "happy");
-        if (!GoTo(job)) ShowCard(h);
+        // 已經在那個視窗了（例如一直看著終端機）：切過去沒有意義，打開小卡看內容
+        if (AlreadyThere(job) || !GoTo(job)) ShowCard(h);
         return true;
+    }
+
+    /// <summary>工作的視窗就是現在的前景視窗。</summary>
+    private static bool AlreadyThere(Job job)
+    {
+        if (job.Window == 0) return false;
+        var fg = Native.GetForegroundWindow();
+        return fg != IntPtr.Zero && (fg.ToInt64() == job.Window || Native.GetAncestor(new IntPtr(job.Window), Native.GA_ROOT) == fg);
     }
 
     private static bool CanGoTo(Job job)
@@ -419,6 +428,25 @@ internal sealed partial class PetApp
         _settings.Save();
     }
 
+    /// <summary>不是 UTF-8 的輸出用系統的主控台字碼頁解讀（繁體中文 Windows = Big5）。</summary>
+    private static readonly Lazy<Encoding?> ConsoleEncoding = new(() =>
+    {
+        try { return OutputLines.CodePage((int)Native.GetOEMCP()); }
+        catch { return null; }
+    });
+
+    /// <summary>
+    /// 寵物跑的指令、腳本多兩個環境變數：DesktopPet 的資料夾加到 PATH（可以直接寫 <c>DesktopPet signal …</c>），
+    /// 以及 <c>DESKTOPPET</c> = DesktopPet.exe 的完整路徑。
+    /// </summary>
+    private static Dictionary<string, string?> CommandEnvironment()
+    {
+        var exe = AppExe;
+        var env = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase) { ["DESKTOPPET"] = exe };
+        if (Path.GetDirectoryName(exe) is { Length: > 0 } dir) env["PATH"] = CommandRunner.PathWith(dir);
+        return env;
+    }
+
     private static string CommandTitle(string command)
     {
         var t = command.Trim().Replace("\r", " ").Replace("\n", " ");
@@ -465,7 +493,8 @@ internal sealed partial class PetApp
         CommandResult r;
         try
         {
-            r = await CommandRunner.RunAsync(c.Command, folder, TimeSpan.FromMinutes(Math.Max(1, c.TimeoutMinutes)), Encoding.UTF8, OnLine, run.Cts.Token);
+            r = await CommandRunner.RunAsync(c.Command, folder, TimeSpan.FromMinutes(Math.Max(1, c.TimeoutMinutes)),
+                ConsoleEncoding.Value, OnLine, run.Cts.Token, CommandEnvironment());
         }
         catch (Exception ex)
         {

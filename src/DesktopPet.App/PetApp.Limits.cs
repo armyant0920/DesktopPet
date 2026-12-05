@@ -39,6 +39,7 @@ internal sealed partial class PetApp
 
     private string TypingDebugLine()
         => $"打字讓路 {(_settings.MakeWayWhileTyping ? "開" : "關")}"
+           + (_typingWatcher.KnowsWheel ? "" : "（分不出捲動）")
            + (_typing.Active ? $"　讓開中（再 {_typing.Remaining:0.0} 秒）" : "")
            + $"　{_typingWatcher.LastInfo}";
 

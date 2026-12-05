@@ -85,7 +85,7 @@ tests/                   xUnit 測試
   - 住在資料夾裡：`Pet.HomeKey`（資料夾路徑的 key）、`HomeWindow`、`AtHome()`、`MoveInto()`、`ArriveHome()`。
   - 測試在 `tests/.../WindowTests.cs`；`TestDesktop.WindowMover` 會模擬使用者拖動、縮放、最小化視窗。
 - 打字時讓路與活動範圍（`Simulation/KeepClear.cs`、`Pet.Limits.cs`、`LimitBehaviors.cs`）：
-  - App 只負責找出打字的位置（`Platform/TypingWatcher.cs`：「有輸入但滑鼠沒動」+ 系統的文字插入點；**不讀按鍵、不裝鍵盤掛鉤**），交給 `TypingTracker`（停手後維持幾秒、連續打字時合併範圍）→ `World.KeepClear`。範圍怎麼算在 `TypingZone`（純函式，有測試）。
+  - App 只負責找出打字的位置（`Platform/TypingWatcher.cs`：「有輸入但滑鼠沒動」+ 系統的文字插入點；**不讀按鍵、不裝鍵盤掛鉤**。點擊、移動滑鼠後 0.3 秒內的輸入不算；滾輪由 `WheelWatcher` 用滑鼠的原始輸入分辨；沒有插入點時只用「點在前景視窗上的最後位置」猜，點在 DesktopPet 自己視窗上的不算，也不用滑鼠位置猜），交給 `TypingTracker`（停手後維持幾秒、連續打字時合併範圍）→ `World.KeepClear`。範圍怎麼算在 `TypingZone`（純函式，有測試）。
   - 擋到的寵物：`Pet.InTheWay`、`Pet.Fade`（App 拿來調透明度與滑鼠穿透），由 `Pet` 直接打斷目前的行為改做 `MakeWayBehavior`。
   - `Pet.Area`（螢幕 x 範圍）；`ActiveArea` 是實際生效的範圍（住在資料夾裡、家開著時是 null）。在外面時 `Brain` 會先排 `ReturnToAreaBehavior`。
   - 走路、漂浮時由物理層擋住（`CrossesLimit`）；新的行為挑目標時用 `SafeWalkTarget`／`SafeFloatTarget`／`InArea`／`WouldBeInTheWay`。讓路、回範圍、回家的行為把 `KeepsToArea` 設成 false。
@@ -103,7 +103,7 @@ tests/                   xUnit 測試
   - 來源：Claude Code 的 hooks（`ClaudeHooks`；`DesktopPet.exe signal claude-code` 在自己的行程裡整理成 `SignalPayloads.ToRelay` 再送出）、瀏覽器擴充功能（`extensions/claude-web`）、其他程式（`signal --job …`、POST `/v1/signal`）。
   - `SignalServer` 只在 127.0.0.1 聽、檢查 Host 與 Origin；`JobRouter` 只把請求轉成回報，**絕不因為收到請求而執行任何指令**。
   - 寵物的表現：`Pet.SetWork(state, seen)`（`Pet.Work.cs`）→ `WorkBehavior`／`CallBehavior`（`WorkBehaviors.cs`），工作中不睡覺。新的工作狀態表現也放這裡，並在 `PetWorkTests` 加測試；`petkit sim --job 0:working,8:needs-you,20:seen` 可以看。
-  - 替你跑的指令：`CommandRunner`；`CommandSafety.Risks` 有風險的指令每次執行前都要問，而且不能自動重複。
+  - 替你跑的指令：`CommandRunner`；`CommandSafety.Risks` 有風險的指令每次執行前都要問，而且不能自動重複。輸出由 `OutputLines` 一行一行解碼（UTF-8，不是的話用系統主控台字碼頁）；`CommandRunner.ForFile` 把選的程式／腳本變成指令。
 - 新的實用功能（搜尋、整理…）：邏輯放 `DesktopPet.Core/Features/`（純 C#、寫單元測試），視窗與選單放 `DesktopPet.App`（`PetApp.Features.cs`、`UI/`）。寵物要對功能做反應時用 `Pet.React(...)`。
 - 會動到使用者檔案的功能：**絕不刪除**，先給預覽，執行後寫紀錄（`MoveJournal`）讓使用者可以復原。
 - 建置與測試：

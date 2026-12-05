@@ -34,7 +34,11 @@ public static class CommandRunner
 {
     public const int TailLines = 60;
 
-    public static ProcessStartInfo StartInfo(string command, string? workDir, Encoding? encoding)
+    /// <summary>
+    /// 怎麼執行：Windows 用 cmd.exe /c（先切成 UTF-8 輸出），其他用 /bin/sh -c。
+    /// <paramref name="environment"/>：額外的環境變數（值是 null = 拿掉）。
+    /// </summary>
+    public static ProcessStartInfo StartInfo(string command, string? workDir, IReadOnlyDictionary<string, string?>? environment = null)
     {
         var psi = new ProcessStartInfo
         {
@@ -43,14 +47,13 @@ public static class CommandRunner
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             RedirectStandardInput = true,
-            StandardOutputEncoding = encoding ?? Encoding.UTF8,
-            StandardErrorEncoding = encoding ?? Encoding.UTF8,
         };
         if (OperatingSystem.IsWindows())
         {
             // cmd 的引號規則：/s /c "整段指令" 會拿掉最外層的引號，裡面原封不動
             psi.FileName = Environment.GetEnvironmentVariable("ComSpec") is { Length: > 0 } cs ? cs : "cmd.exe";
-            // 先把主控台字碼頁切成 UTF-8（chcp 65001），中文輸出才不會變亂碼；Python 也改用 UTF-8 輸出
+            // 先把主控台字碼頁切成 UTF-8（chcp 65001），中文輸出才不會變亂碼；Python 也改用 UTF-8 輸出。
+            // 還是用系統字碼頁輸出的程式（例如 cmd 自己的錯誤訊息），由 OutputLines 一行一行改用備用編碼解讀
             psi.Arguments = "/d /s /c \"chcp 65001>nul & " + command + "\"";
             psi.Environment["PYTHONIOENCODING"] = "utf-8";
         }
@@ -60,13 +63,57 @@ public static class CommandRunner
             psi.ArgumentList.Add("-c");
             psi.ArgumentList.Add(command);
         }
+        if (environment != null)
+            foreach (var (k, v) in environment)
+            {
+                if (v == null) psi.Environment.Remove(k);
+                else psi.Environment[k] = v;
+            }
         if (!string.IsNullOrWhiteSpace(workDir)) psi.WorkingDirectory = Environment.ExpandEnvironmentVariables(workDir);
         return psi;
     }
 
-    /// <summary>執行並等它結束。<paramref name="onLine"/> 每收到一行輸出就呼叫一次（背景執行緒）。</summary>
-    public static async Task<CommandResult> RunAsync(string command, string? workDir, TimeSpan? timeout = null, Encoding? encoding = null,
-        Action<string>? onLine = null, CancellationToken cancel = default)
+    /// <summary>可以直接選來跑的程式、腳本（「選擇程式或腳本…」的檔案類型）。</summary>
+    public static readonly string[] RunnableExtensions = { ".exe", ".com", ".bat", ".cmd", ".ps1", ".py", ".js", ".mjs", ".vbs" };
+
+    /// <summary>
+    /// 選了一個程式或腳本：組出在 Windows 上執行它的指令（資料夾通常設成它所在的資料夾）。
+    /// PowerShell 腳本用 <c>-ExecutionPolicy Bypass</c>（只對這一次執行有效，不改系統設定）。不認得的類型 = null。
+    /// </summary>
+    public static string? ForFile(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        var q = "\"" + path.Trim().Trim('"') + "\"";
+        return Path.GetExtension(path.Trim().Trim('"')).ToLowerInvariant() switch
+        {
+            ".exe" or ".com" or ".bat" or ".cmd" => q,
+            ".ps1" => "powershell -NoProfile -ExecutionPolicy Bypass -File " + q,
+            ".py" => "python " + q,
+            ".js" or ".mjs" => "node " + q,
+            ".vbs" => "cscript //nologo " + q,
+            _ => null,
+        };
+    }
+
+    /// <summary>
+    /// 把 <paramref name="folder"/> 加到 PATH 最後面（例如讓腳本直接用 <c>DesktopPet signal …</c>）；
+    /// 放最後面，不會蓋過同名的其他程式。
+    /// </summary>
+    public static string PathWith(string folder, string? path = null)
+    {
+        path ??= Environment.GetEnvironmentVariable("PATH") ?? "";
+        var sep = Path.PathSeparator;
+        var parts = path.Split(sep, StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Any(p => string.Equals(p.TrimEnd('\\', '/'), folder.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase))) return path;
+        return path.Length == 0 ? folder : path.TrimEnd(sep) + sep + folder;
+    }
+
+    /// <summary>
+    /// 執行並等它結束。<paramref name="onLine"/> 每收到一行輸出就呼叫一次（背景執行緒）。
+    /// <paramref name="fallback"/>：不是 UTF-8 的輸出行用這個編碼解讀（預設是目前文化的主控台字碼頁）。
+    /// </summary>
+    public static async Task<CommandResult> RunAsync(string command, string? workDir, TimeSpan? timeout = null, Encoding? fallback = null,
+        Action<string>? onLine = null, CancellationToken cancel = default, IReadOnlyDictionary<string, string?>? environment = null)
     {
         var sw = Stopwatch.StartNew();
         var tail = new Queue<string>();
@@ -91,13 +138,12 @@ public static class CommandRunner
             try { onLine?.Invoke(line); } catch { }
         }
 
-        var psi = StartInfo(command, workDir, encoding);
+        var psi = StartInfo(command, workDir, environment);
         if (psi.WorkingDirectory is { Length: > 0 } wd && !Directory.Exists(wd))
             return new CommandResult { StartError = $"找不到資料夾：{wd}", ExitCode = -1 };
 
         using var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
-        p.OutputDataReceived += (_, e) => Add(e.Data, true);
-        p.ErrorDataReceived += (_, e) => Add(e.Data, false);
+        fallback ??= OutputLines.DefaultFallback();
         try
         {
             if (!p.Start()) return new CommandResult { StartError = "沒辦法開始執行", ExitCode = -1 };
@@ -107,8 +153,8 @@ public static class CommandRunner
             return new CommandResult { StartError = ex.Message, ExitCode = -1 };
         }
         try { p.StandardInput.Close(); } catch { } // 等著輸入的指令會直接讀到結尾，不會卡住
-        p.BeginOutputReadLine();
-        p.BeginErrorReadLine();
+        var outPump = Pump(p.StandardOutput.BaseStream, new OutputLines(l => Add(l, true), fallback));
+        var errPump = Pump(p.StandardError.BaseStream, new OutputLines(l => Add(l, false), fallback));
 
         bool timedOut = false, cancelled = false;
         using var timeoutCts = timeout is { } t && t > TimeSpan.Zero ? new CancellationTokenSource(t) : new CancellationTokenSource();
@@ -121,8 +167,8 @@ public static class CommandRunner
             try { p.Kill(entireProcessTree: true); } catch { }
             try { await p.WaitForExitAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false); } catch { }
         }
-        // 讓還在路上的輸出收完
-        try { p.WaitForExit(2000); } catch { }
+        // 讓還在路上的輸出收完（孫行程還開著輸出的話不要一直等）
+        try { await Task.WhenAll(outPump, errPump).WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false); } catch { }
 
         int code;
         try { code = p.HasExited ? p.ExitCode : -1; } catch { code = -1; }
@@ -141,6 +187,20 @@ public static class CommandRunner
             };
         }
     }
+
+    /// <summary>從輸出串流讀到結尾，一行一行交給 <paramref name="lines"/>。</summary>
+    private static Task Pump(Stream stream, OutputLines lines) => Task.Run(async () =>
+    {
+        var buf = new byte[8192];
+        try
+        {
+            int n;
+            while ((n = await stream.ReadAsync(buf).ConfigureAwait(false)) > 0)
+                lines.Write(buf.AsSpan(0, n));
+        }
+        catch { /* 行程被結束、串流關掉 */ }
+        lines.Flush();
+    });
 
     /// <summary>結果的一句話說明。</summary>
     public static string Summary(CommandResult r)

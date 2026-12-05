@@ -11,41 +11,69 @@ namespace DesktopPet.App.Platform;
 /// 隱私：只看兩件事 —— 系統「最後一次有輸入的時間」有沒有變、而滑鼠沒有動也沒有按（= 在打字），
 /// 以及系統的文字插入點（游標閃爍的那條線）在哪裡。不讀按了哪些鍵、不裝鍵盤掛鉤、什麼都不記錄。
 /// </para>
-/// 用滑鼠滾輪捲動也會被當成打字（看起來一樣），寵物一樣會讓開，沒有壞處。
+/// <list type="bullet">
+/// <item>點一下滑鼠（按下、放開）不算打字：滑鼠動過、按過之後 0.3 秒內的輸入都不算。</item>
+/// <item>捲動滑鼠滾輪不算打字（<see cref="WheelWatcher"/>；分辨不出來時才會被當成打字）。</item>
+/// <item>沒有文字插入點的程式（例如終端機）：只用「在這個視窗裡最後點擊的位置」猜；
+///   點在寵物、對話框這些 DesktopPet 自己的視窗上的不算（那不是你要打字的地方）。都沒有就不讓路。</item>
+/// </list>
 /// </summary>
-internal sealed class TypingWatcher
+internal sealed class TypingWatcher : IDisposable
 {
+    /// <summary>滑鼠動過、按過之後多久內的輸入不算打字（秒）。</summary>
+    private const double MouseQuiet = 0.3;
+    /// <summary>新的輸入至少要過這麼久才判斷（等滾輪的原始輸入先到）。</summary>
+    private const double Settle = 0.05;
+
+    private readonly WheelWatcher _wheel = new();
     private uint _lastInput;
     private Vec2 _lastCursor;
     private bool _started;
     private bool _wasDown;
+    private double _mouseAt = double.NegativeInfinity;
+    private double? _pendingSince;
     private Vec2? _lastClick;
+    private IntPtr _lastClickRoot;
     private double _lastLocate = double.NegativeInfinity;
     private (RectD Zone, string Source)? _last;
 
     /// <summary>上一次找到的打字位置的說明（除錯圖層用）。</summary>
     public string LastInfo { get; private set; } = "還沒有打字";
 
+    /// <summary>分得出捲動滾輪和打字。</summary>
+    public bool KnowsWheel => _wheel.Running;
+
+    public TypingWatcher() => _wheel.Start();
+
+    public void Dispose() => _wheel.Dispose();
+
     /// <summary>每一格呼叫；這一格有打字的話回傳要讓開的範圍。</summary>
     public (RectD Zone, string Source)? Poll(double now, Vec2 cursor, double dpi)
     {
         bool down = GetAsyncKeyState(VK_LBUTTON) < 0 || GetAsyncKeyState(VK_RBUTTON) < 0 || GetAsyncKeyState(VK_MBUTTON) < 0;
-        if (down && !_wasDown) _lastClick = cursor; // 只記位置：開始打字前通常會先點一下輸入框
+        if (down && !_wasDown) RememberClick(cursor);
         _wasDown = down;
+        bool moved = _started && Math.Abs(cursor.X - _lastCursor.X) + Math.Abs(cursor.Y - _lastCursor.Y) > 0.5;
+        _lastCursor = cursor;
+        if (down || moved) _mouseAt = now;
 
         var info = new LASTINPUTINFO { cbSize = (uint)Marshal.SizeOf<LASTINPUTINFO>() };
         if (!GetLastInputInfo(ref info)) return null;
         bool input = _started && info.dwTime != _lastInput;
-        bool moved = Math.Abs(cursor.X - _lastCursor.X) + Math.Abs(cursor.Y - _lastCursor.Y) > 0.5;
         _started = true;
         _lastInput = info.dwTime;
-        _lastCursor = cursor;
-        if (!input || moved || down) return null;
+        if (input) _pendingSince ??= now;
+
+        // 等一下再判斷：滾輪的原始輸入在另一個執行緒上，可能比這一格晚一點點到
+        if (_pendingSince is not { } since || now - since < Settle) return null;
+        _pendingSince = null;
+        if (now - _mouseAt < MouseQuiet) return null;      // 點擊、移動滑鼠
+        if (_wheel.WasWheel(_lastInput)) return null;        // 捲動
 
         // 連續打字時不用每一格都重新找位置
         if (now - _lastLocate < 0.1) return _last;
         _lastLocate = now;
-        try { _last = Locate(cursor, dpi); }
+        try { _last = Locate(dpi); }
         catch (Exception ex)
         {
             _last = null;
@@ -54,7 +82,20 @@ internal sealed class TypingWatcher
         return _last;
     }
 
-    private (RectD Zone, string Source)? Locate(Vec2 cursor, double dpi)
+    /// <summary>
+    /// 記下點擊的位置與那裡的視窗（開始打字前通常會先點一下輸入框）。
+    /// 點在 DesktopPet 自己的視窗（寵物、對話框、小卡）上的不算：焦點不會移過來，你也不會在那裡打字。
+    /// </summary>
+    private void RememberClick(Vec2 cursor)
+    {
+        int x = (int)Math.Round(cursor.X), y = (int)Math.Round(cursor.Y);
+        if (IsOwnWindowAt(x, y)) return;
+        var h = WindowFromPoint(new POINT(x, y));
+        _lastClick = cursor;
+        _lastClickRoot = h != IntPtr.Zero ? GetAncestor(h, GA_ROOT) : IntPtr.Zero;
+    }
+
+    private (RectD Zone, string Source)? Locate(double dpi)
     {
         var fg = GetForegroundWindow();
         if (fg == IntPtr.Zero) return null;
@@ -76,9 +117,9 @@ internal sealed class TypingWatcher
                 field = new RectD(fr.Left, fr.Top, fr.Right, fr.Bottom);
         }
 
-        // 都不知道的話，猜「最後點擊的位置」（在這個視窗裡的話），再來是滑鼠
-        Vec2? point = _lastClick is { } click && window.Contains(click.X, click.Y) ? click
-            : window.Contains(cursor.X, cursor.Y) ? cursor : null;
+        // 都不知道的話，猜「最後點擊的位置」：要是點在這個視窗上（點了才切過來的）。
+        // 不用滑鼠的位置猜：打字時滑鼠可能停在任何地方（例如剛點過的寵物身上）
+        Vec2? point = _lastClick is { } click && _lastClickRoot == fg && window.Contains(click.X, click.Y) ? click : null;
 
         var at = caret is { } cr ? new Point((int)cr.Left, (int)cr.Top)
             : point is { } p ? new Point((int)p.X, (int)p.Y) : new Point((int)window.CenterX, (int)window.CenterY);
@@ -86,7 +127,7 @@ internal sealed class TypingWatcher
         var result = TypingZone.From(caret, field, point, new RectD(sb.Left, sb.Top, sb.Right, sb.Bottom), dpi);
         LastInfo = result is { } r
             ? $"{r.Source}　{ClassNameOf(gti.hwndCaret != IntPtr.Zero ? gti.hwndCaret : fg)}　範圍 {r.Zone}"
-            : $"找不到打字的位置（{ClassNameOf(fg)}）";
+            : $"不知道在哪裡打字，不讓路（{ClassNameOf(fg)}：沒有文字游標，也沒有點過這個視窗）";
         return result;
     }
 
