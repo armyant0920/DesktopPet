@@ -59,7 +59,8 @@
       <option value="30">30</option><option value="60">60</option><option value="180">180</option>
     </select> 分鐘看一次</label>
     <label class="sub"><input class="reload" type="checkbox" checked> 看之前先重新整理頁面</label>
-    <div class="small">要重新整理才會更新的網頁（價格、訂單狀態）。分頁關掉時會在背景開一下、讀完關掉。</div>
+    <label class="sub"><input class="background" type="checkbox" checked> 分頁關掉時也在背景開一下看</label>
+    <div class="small">要重新整理才會更新的網頁（價格、訂單狀態）。不勾第二個的話，分頁關掉時暫停。</div>
   </div>
   <label>什麼時候叫我 <select class="cond">
     <option value="changed">內容變了</option>
@@ -183,6 +184,7 @@
     const timed = mode() === "timed";
     $(".interval").disabled = !timed;
     $(".reload").disabled = !timed;
+    $(".background").disabled = !timed;
   }
   root.querySelectorAll('input[name="mode"]').forEach(r => r.addEventListener("change", syncMode));
   syncMode();
@@ -239,6 +241,7 @@
       live: mode() === "live",
       intervalMin: Number($(".interval").value),
       reload: $(".reload").checked,
+      background: $(".background").checked,
       cond: { type, value: type === "below" || type === "above" ? Number(value.replace(/,/g, "")) : value || undefined },
       ignoreTime: $(".ignoreTime").checked,
       ignoreWords: $(".words").value,
@@ -277,6 +280,7 @@
     root.querySelector(`input[name="mode"][value="${editing.live ? "live" : "timed"}"]`).checked = true;
     $(".interval").value = String(editing.intervalMin || 5);
     $(".reload").checked = editing.reload !== false;
+    $(".background").checked = editing.background !== false;
     syncMode();
     $(".cond").value = (editing.cond && editing.cond.type) || "changed";
     $(".cond").dispatchEvent(new Event("change"));

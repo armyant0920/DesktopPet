@@ -48,10 +48,12 @@ async function listWatches() {
     meta.className = "small";
     const how = w.live
       ? (w.away ? "即時（分頁沒開，暫停中）" : "即時")
-      : `每 ${w.intervalMin} 分鐘${w.reload ? "（先重新整理）" : ""}`;
-    meta.textContent = `${how}・${condText(w.cond)}・${ago(w.lastCheck)}看過`
+      : `每 ${w.intervalMin} 分鐘${w.reload ? "，先重新整理" : ""}`
+        + (w.background === false ? (w.away ? "（分頁沒開，暫停中）" : "，分頁關掉時暫停") : "");
+    meta.textContent = (w.paused ? "已暫停・" : "") + `${how}・${condText(w.cond)}・${ago(w.lastCheck)}看過`
       + (w.petName ? `・交給${w.petName}` : "") + (w.quiet ? "・安靜" : "")
       + (w.fails ? `・找不到 ${w.fails} 次` : "");
+    if (w.paused) li.classList.add("paused");
     const act = document.createElement("div");
     act.className = "act";
     const now = document.createElement("button");
@@ -60,6 +62,14 @@ async function listWatches() {
       now.disabled = true;
       now.textContent = "看中…";
       await chrome.runtime.sendMessage({ type: "watch-check", id: w.id });
+      listWatches();
+    };
+    const pause = document.createElement("button");
+    pause.textContent = w.paused ? "繼續" : "暫停";
+    pause.title = w.paused ? "繼續盯（暫停期間的變化不會叫你）" : "先不要盯，設定都留著";
+    pause.onclick = async () => {
+      pause.disabled = true;
+      await chrome.runtime.sendMessage({ type: "watch-pause", id: w.id, paused: !w.paused });
       listWatches();
     };
     const edit = document.createElement("button");
@@ -71,7 +81,8 @@ async function listWatches() {
       await chrome.runtime.sendMessage({ type: "watch-remove", id: w.id });
       listWatches();
     };
-    act.append(now, edit, del);
+    if (w.paused) act.append(pause, edit, del);
+    else act.append(now, pause, edit, del);
     li.append(b, v, meta, act);
     ul.append(li);
   }

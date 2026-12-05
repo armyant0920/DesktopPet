@@ -102,7 +102,7 @@ tests/                   xUnit 測試
   - 每隻寵物同時負責一份工作；`JobBoard` 決定誰負責（AI 的工作自動分給有空的寵物，指令與計時指定給某隻）。回報都是 `JobSignal`（`State` 是 null = 狀態不變）。
   - 來源：Claude Code 的 hooks（`ClaudeHooks`；`DesktopPet.exe signal claude-code` 在自己的行程裡整理成 `SignalPayloads.ToRelay` 再送出）、瀏覽器擴充功能（`extensions/claude-web`：claude.ai 走 `/v1/web`；盯網頁與下載走 `/v1/watch` → `JobKind.Watch`，點寵物時由擴充功能的 `/v1/web/commands` 切分頁／顯示檔案）、其他程式（`signal --job …`、POST `/v1/signal`）。
   - 擴充功能**不要求所有網站的權限**：盯某個網站時才從 popup 用 `optional_host_permissions` 請使用者允許那個網站，`picker.js` 用 `scripting.executeScript` 在按了按鈕之後才放進分頁。
-  - 盯網頁有兩種：即時（`live`：用 `scripting.executeScript` 把 `liveWatch` 放進開著的分頁，`MutationObserver` 一變就送 `watch-live`；網頁載入的前 5 秒只記下不叫；分頁沒開時暫停，不自己開分頁）與定時（每 N 分鐘、可以先重新整理、分頁沒開時在背景開一下）。比較規則在 `triggered`／`comparable`（拿掉時間日期、忽略的字）。盯哨的資料用 `serial` 一次只改一件。
+  - 盯網頁有兩種：即時（`live`：用 `scripting.executeScript` 把 `liveWatch` 放進開著的分頁，`MutationObserver` 一變就送 `watch-live`；網頁載入的前 5 秒只記下不叫；分頁沒開時暫停，不自己開分頁）與定時（每 N 分鐘、可以先重新整理、分頁沒開時在背景開一下；`background: false` 則暫停）。`paused` 的盯哨什麼都不做（觀察者拿掉、排程跳過、晚到的回報不算），繼續時 `resync` 讓第一個值只記下。比較規則在 `triggered`／`comparable`（拿掉時間日期、忽略的字）。盯哨的資料用 `serial` 一次只改一件。
   - 盯哨可以指定寵物（`pet` = 品種 id；`JobBoard.PetOf` 由 App 提供，指定的寵物有空時優先、不管牠有沒有勾自動接）與安靜（`quiet`：App 的 `SyncWork` 不讓寵物叫，只顯示對話框）。擴充功能從 `GET /v1/pets` 拿寵物清單。
   - `SignalServer` 只在 127.0.0.1 聽、檢查 Host 與 Origin；`JobRouter` 只把請求轉成回報，**絕不因為收到請求而執行任何指令**。
   - 寵物的表現：`Pet.SetWork(state, seen)`（`Pet.Work.cs`）→ `WorkBehavior`／`CallBehavior`（`WorkBehaviors.cs`），工作中不睡覺。新的工作狀態表現也放這裡，並在 `PetWorkTests` 加測試；`petkit sim --job 0:working,8:needs-you,20:seen` 可以看。

@@ -168,7 +168,8 @@ chrome.downloads.onChanged.addListener(async delta => {
 // 兩種看法：
 // - 即時（live）：網頁自己會更新（聊天、儀表板）。在開著的分頁裡放一個小觀察者（liveWatch），
 //   網頁一變就讀一次，變了馬上告訴寵物；另外每分鐘再讀一次當作保險。分頁沒開時暫停，不會自己開分頁。
-// - 定時：每 N 分鐘讀一次（可以先重新整理）；分頁沒開時在背景開一下、讀完關掉。
+// - 定時：每 N 分鐘讀一次（可以先重新整理）；分頁沒開時在背景開一下、讀完關掉（不勾「分頁關掉時也在背景看」的話暫停）。
+// 暫停（paused）的盯哨什麼都不做：觀察者拿掉、不讀、不叫；繼續之後第一次讀到的值只記下（resync），之後才比較。
 
 async function getWatches() {
   const { watches = [] } = await chrome.storage.local.get("watches");
@@ -293,7 +294,7 @@ function liveWatch(items) {
  * clear：那個分頁沒有要盯的東西了，也要通知它（拿掉盯哨時，讓觀察者退休）。
  */
 async function armLive(onlyTab, clear = false) {
-  const live = (await getWatches()).filter(w => w.live);
+  const live = (await getWatches()).filter(w => w.live && !w.paused);
   const perTab = new Map();
   const found = new Set();
   for (const w of live) {
@@ -315,7 +316,7 @@ async function armLive(onlyTab, clear = false) {
       const list = await getWatches();
       let changed = false;
       for (const w of list) {
-        if (!w.live) continue;
+        if (!w.live || w.paused) continue;
         const away = !found.has(w.id);
         if (!!w.away !== away) { w.away = away; changed = true; }
       }
@@ -365,6 +366,7 @@ async function readWatch(w) {
     return { tab, text: await readTab(tab.id, w.selector) };
   }
   if (!tab) {
+    if (w.background === false) return { away: true }; // 分頁關掉時不在背景看
     tab = await chrome.tabs.create({ url: w.url, active: false });
     opened = true;
     await waitLoaded(tab.id, 30000);
@@ -460,16 +462,18 @@ async function gotValue(id, text, opts = {}) {
   return serial(async () => {
     const list = await getWatches();
     const w = list.find(x => x.id === id);
-    if (!w) return;
+    if (!w || w.paused) return; // 暫停了：晚到的回報也不算
     const now = Date.now();
     const before = w.last;
+    const resync = !!w.resync;
+    delete w.resync;
     w.last = text;
     w.lastCheck = now;
     w.fails = 0;
     w.away = false;
     if (opts.live) w.liveAt = now;
     await saveWatches(list);
-    if (opts.settle || !triggered(w, before, text)) return;
+    if (opts.settle || resync || !triggered(w, before, text)) return;
     // 你正在看著那個分頁：已經看到了，不用叫
     if (opts.tab && (await isViewed(opts.tab))) return;
     await watchReport({
@@ -484,7 +488,7 @@ let checking = false;
 /** 檢查一個盯哨，回傳讀到的值（找不到 = null）。 */
 async function checkWatch(id) {
   const w = (await getWatches()).find(x => x.id === id);
-  if (!w) return null;
+  if (!w || w.paused) return null;
   const now = Date.now();
   const interval = (w.live ? 1 : Math.max(1, Number(w.intervalMin) || 5)) * 60000;
   const r = await readWatch(w).catch(() => ({ text: null }));
@@ -516,7 +520,7 @@ async function checkDue() {
   try {
     await armLive();
     for (const w of await getWatches()) {
-      if ((w.nextAt || 0) <= Date.now()) await checkWatch(w.id);
+      if (!w.paused && (w.nextAt || 0) <= Date.now()) await checkWatch(w.id);
     }
   } finally {
     checking = false;
@@ -534,11 +538,23 @@ function makeWatch(w, edit) {
   return {
     id: edit ? edit.id : "el-" + Date.now().toString(36),
     url: String(w.url), selector: String(w.selector), name: String(w.name || "網頁").slice(0, 60),
-    live, intervalMin: interval, reload: !live && w.reload !== false, cond: w.cond || { type: "changed" },
+    live, intervalMin: interval, reload: !live && w.reload !== false, background: w.background !== false,
+    cond: w.cond || { type: "changed" }, paused: !!(edit && edit.paused),
     ignoreTime: w.ignoreTime !== false, ignoreWords: words,
     pet: String(w.pet || ""), petName: String(w.petName || ""), quiet: !!w.quiet,
     last: sameTarget ? edit.last : w.text ?? null, lastCheck: Date.now(), nextAt: Date.now() + next, fails: 0,
   };
+}
+
+/** 暫停／繼續一個盯哨。暫停時寵物放下這份工作；繼續時重新記下現在的值（暫停期間的變化不叫你）。 */
+async function pauseWatch(id, paused) {
+  const w = await serial(() => updateWatch(id, paused
+    ? { paused: true, away: false }
+    : { paused: false, resync: true, fails: 0, nextAt: Date.now() }));
+  if (!w) return;
+  for (const t of await tabsOf(w.url)) await armLive(t.id, true);
+  if (paused) await watchReport({ watch: id, ended: true });
+  else if (!w.live) checkWatch(id); // 定時的馬上讀一次，記下現在的值（不等它讀完）
 }
 
 /** 改設定：切到（或打開）盯著的網頁，放進選取工具並填好原本的設定。 */
@@ -623,6 +639,10 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     editWatch(msg.id).catch(() => {});
     reply({ ok: true }); // 先回覆：切分頁時 popup 會關掉
     return false;
+  }
+  if (msg.type === "watch-pause") {
+    pauseWatch(String(msg.id), !!msg.paused).then(() => reply({ ok: true }), () => reply({ ok: false }));
+    return true;
   }
   if (msg.type === "watch-check") {
     checkWatch(msg.id).then(text => reply({ ok: true, text }));
