@@ -19,6 +19,7 @@ namespace DesktopPet.Tools;
 ///   petkit new &lt;id&gt; --from &lt;id&gt;          以既有寵物為基礎建立新寵物（--color 一鍵配色）
 ///   petkit set &lt;id&gt; 路徑=值 ...            修改欄位（和寵物工作室用同一套邏輯）
 ///   petkit deco [id] [+裝飾] [-裝飾] ...      混搭其他品種的花紋、配件、特效，換眼睛與嘴巴
+///   petkit draw &lt;id&gt; &lt;種類&gt; 列/列 ...       自己畫眼睛、嘴巴、花紋、配件、特效（和工作室的像素編輯器同一套邏輯）
 ///   petkit watch &lt;id&gt;                    檔案變更時自動重新輸出預覽
 /// 共通參數：--pets &lt;資料夾&gt;（預設自動尋找 repo 的 pets/）、--out &lt;資料夾&gt;（預設 preview/）
 /// </summary>
@@ -41,6 +42,7 @@ public static class Program
                 "new" => New(a),
                 "set" => Set(a),
                 "deco" => Deco(a),
+                "draw" => Draw(a),
                 "watch" => Watch(a),
                 "icon" => IconCmd(a),
                 _ => Help(),
@@ -81,6 +83,21 @@ public static class Program
                                             加上 / 拿掉其他品種的花紋、配件、特效（像素圖與顏色自動複製），
                                             例：deco berry +spark.acc.bolt -bobo.inner eyes=bean mouth=cat
                                                 spark.acc.bolt.height=2 magma.ambient.ember.every=3
+              draw <id>                     列出這隻寵物身上可以改畫的東西（編號）
+              draw <id> <種類> 列/列/列 [列/列...] [選項]
+                                            自己畫：種類 eyes mouth pattern inner acc fx；
+                                            每個參數是一格，列之間用 / 分隔，. = 透明。例：
+                                              draw berry acc ..H../.HhH./..K../..K.. --label 小花
+                                              draw berry eyes .W./EEE/EEE          （半閉、閉上自動產生）
+                                              draw berry fx ..Y../.YyY./..Y.. ..y.. --motion rise --every 3
+                                            --edit <編號> 改畫原本的（不給列 = 只改選項）、--remove <編號> 拿掉
+                                            --pivot x,y 對齊點（預設：mouth 上緣中間、acc 下緣中間、其他中心）
+                                            --colors a=#rrggbb,b=#rrggbb 列裡的 a、b 換成新增的顏色
+                                            選項：--label  --x --y（花紋 -1～1、0～1）
+                                                  --x --height --anchor top|face|center|bottom --no-tilt（配件）
+                                                  --motion rise|fall|twinkle|burst --every 秒 --count 個（特效）
+                                                  --motion rise|twinkle --count 個（身體裡的東西）
+                                                  --no-blink（眼睛：自己給 睜開 半閉 閉上 三格）
               watch <id>                    存檔時自動重新 render
               icon <id> --file app.ico      用寵物產生 Windows 圖示（16～256px）
 
@@ -374,7 +391,7 @@ public static class Program
         if (draft.HasErrors) throw new ToolException(string.Join("\n", draft.Diagnostics));
         draft.Save();
         // 開頭加一行說明（載入時註解會被忽略）
-        var text = $"// 以「{from}」為基礎。只要寫想改的欄位，其餘自動繼承。欄位說明：docs/PET_FORMAT.md\n" + File.ReadAllText(draft.FilePath);
+        var text = $"// 以「{from}」{NewHeaderTail}\n" + File.ReadAllText(draft.FilePath);
         File.WriteAllText(draft.FilePath, text);
         Console.WriteLine($"已建立 {draft.FilePath}");
         Console.WriteLine($"下一步：petkit render {id}{(inRepo ? "" : $" --extra {into}")} 然後看 preview/{id}/ 的圖");
@@ -388,8 +405,7 @@ public static class Program
         var lib = Load(a, print: false);
         if (lib.OwnJson(id) == null) throw new ToolException($"找不到寵物「{id}」");
         var draft = PetDraft.Open(lib, id);
-        if (File.ReadAllText(draft.FilePath).Contains("//") && !a.Has("force"))
-            throw new ToolException($"{draft.FilePath} 裡有 // 註解，set 存檔時會移除註解。確定的話加上 --force");
+        CheckComments(a, draft);
         foreach (var arg in a.Positional.Skip(1))
         {
             int eq = arg.IndexOf('=');
@@ -443,8 +459,7 @@ public static class Program
             PrintDecorations(catalog, draft);
             return 0;
         }
-        if (File.ReadAllText(draft.FilePath).Contains("//") && !a.Has("force"))
-            throw new ToolException($"{draft.FilePath} 裡有 // 註解，存檔時會移除註解。確定的話加上 --force");
+        CheckComments(a, draft);
 
         Decoration Find(string decoId)
             => catalog.FirstOrDefault(d => d.Id == decoId)
@@ -516,6 +531,171 @@ public static class Program
         return 0;
     }
 
+    /// <summary>自己畫裝飾：和寵物工作室的像素編輯器同一套邏輯（DesktopPet.Core/Editing/Drawings.cs）。</summary>
+    private static int Draw(Args a)
+    {
+        var id = a.Positional.FirstOrDefault() ?? throw new ToolException("請指定寵物 id，例如 petkit draw berry acc ..H../.HhH./..K..");
+        var lib = Load(a, print: false);
+        if (lib.OwnJson(id) == null) throw new ToolException($"找不到寵物「{id}」");
+        var draft = PetDraft.Open(lib, id);
+        var targets = Drawing.Existing(draft);
+        DrawingTarget Target(string what)
+        {
+            if (int.TryParse(what, out var n) && n >= 1 && n <= targets.Count) return targets[n - 1];
+            return targets.FirstOrDefault(t => t.Key == what || t.Label == what || t.Label.EndsWith("：" + what))
+                   ?? throw new ToolException($"沒有「{what}」，用 petkit draw {id} 看編號");
+        }
+
+        if (a.Get("remove") is { } rm)
+        {
+            var t = Target(rm);
+            var dr0 = Drawing.Open(draft, t);
+            if (!dr0.CanRemove(draft)) throw new ToolException($"「{t.Label}」是繼承來的，不能拿掉");
+            CheckComments(a, draft);
+            dr0.Remove(draft);
+            Console.WriteLine($"  - {t.Label}");
+            return SaveChecked(draft);
+        }
+        var kindArg = a.Positional.Skip(1).FirstOrDefault();
+        if (kindArg == null && !a.Has("edit"))
+        {
+            Console.WriteLine($"{id} 身上可以改畫的東西（petkit draw {id} --edit <編號> 列/列…）：");
+            for (int i = 0; i < targets.Count; i++) Console.WriteLine($"  {i + 1,2}. {targets[i].Label}");
+            Console.WriteLine("畫新的：petkit draw <id> eyes|mouth|pattern|inner|acc|fx 列/列/列 …");
+            return 0;
+        }
+
+        Drawing dr;
+        List<string> frames;
+        if (a.Get("edit") is { } edit)
+        {
+            dr = Drawing.Open(draft, Target(edit));
+            frames = a.Positional.Skip(1).ToList();
+        }
+        else
+        {
+            var kind = kindArg switch
+            {
+                "eyes" or "eye" => DrawKind.Eyes,
+                "mouth" => DrawKind.Mouth,
+                "pattern" => DrawKind.Pattern,
+                "inner" => DrawKind.Inner,
+                "acc" or "accessory" => DrawKind.Accessory,
+                "fx" or "effect" => DrawKind.Effect,
+                _ => throw new ToolException($"看不懂種類「{kindArg}」：eyes mouth pattern inner acc fx"),
+            };
+            dr = Drawing.New(draft, kind);
+            frames = a.Positional.Skip(2).ToList();
+            if (frames.Count == 0) throw new ToolException("請給至少一格，例如 ..H../.HhH./..K..（列之間用 / 分隔）");
+        }
+
+        // 新顏色：列裡的佔位字元換成調色盤裡可用的字元
+        var colors = new Dictionary<char, char>();
+        foreach (var pair in (a.Get("colors") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            int eq = pair.IndexOf('=');
+            if (eq != 1 || !Argb.TryParse(pair[2..], out var c)) throw new ToolException($"--colors 要寫成 a=#rrggbb，看不懂「{pair}」");
+            colors[pair[0]] = dr.AddColor(draft, c);
+        }
+
+        if (frames.Count > 0)
+        {
+            if (dr.Kind == DrawKind.Eyes)
+            {
+                if (frames.Count != 1 && frames.Count != 3) throw new ToolException("眼睛給一格（睜開）或三格（睜開 半閉 閉上）");
+                dr.AutoBlink = frames.Count == 1 && !a.Has("no-blink");
+            }
+            else if (!dr.CanAddFrames && frames.Count != 1) throw new ToolException($"{dr.Title}只能有一格");
+            else if (frames.Count > dr.MaxFrames) throw new ToolException($"{dr.Title}最多 {dr.MaxFrames} 格");
+            while (dr.CanAddFrames && dr.Frames.Count < frames.Count) dr.AddFrame(dr.Frames.Count - 1, copy: false);
+            while (dr.CanAddFrames && dr.Frames.Count > frames.Count) dr.RemoveFrame(dr.Frames.Count - 1);
+            (int X, int Y)? pivot = null;
+            if (a.Get("pivot") is { } pv)
+            {
+                var parts = pv.Split(',');
+                if (parts.Length != 2 || !int.TryParse(parts[0], out var px) || !int.TryParse(parts[1], out var py))
+                    throw new ToolException("--pivot 要寫成 x,y");
+                pivot = (px, py);
+            }
+            for (int i = 0; i < frames.Count; i++)
+            {
+                var rows = frames[i].Split('/');
+                int w = rows.Max(r => r.Length), h = rows.Length;
+                // 給的這一格自己的對齊點（嘴巴：上緣中間；配件：下緣中間；其他：中心）
+                var (px, py) = pivot ?? (dr.Kind == DrawKind.Mouth ? (w / 2, 0) : Drawing.Reference(dr.Kind, w, h));
+                var stamp = new JsonObject
+                {
+                    ["rows"] = new JsonArray(rows.Select(r => (JsonNode?)JsonValue.Create(new string(r.Select(ch => colors.TryGetValue(ch, out var k) ? k : ch).ToArray()))).ToArray()),
+                    ["pivot"] = new JsonArray((double)px, (double)py),
+                };
+                var (rx, ry) = Drawing.Reference(dr.Kind, dr.CanvasWidth, dr.CanvasHeight);
+                dr.Frames[i].Art = PixelArt.Place(stamp, dr.CanvasWidth, dr.CanvasHeight, rx, ry);
+                foreach (var ch in dr.Frames[i].Art.UsedKeys)
+                    if (dr.ColorOf(draft, ch) == null) throw new ToolException($"調色盤裡沒有「{ch}」（新顏色用 --colors {ch}=#rrggbb）");
+            }
+        }
+
+        if (a.Get("label") is { } label) dr.Label = label;
+        if (a.Has("x")) dr.X = a.GetDouble("x", dr.X);
+        if (a.Has("y")) dr.Y = a.GetDouble("y", dr.Y);
+        if (a.Has("height")) dr.Y = a.GetDouble("height", dr.Y);
+        if (a.Get("anchor") is { } anchor)
+        {
+            if (Drawing.Anchors.All(x => x.Id != anchor)) throw new ToolException("--anchor 可用：" + string.Join(" ", Drawing.Anchors.Select(x => $"{x.Id}（{x.Label}）")));
+            dr.Anchor = anchor;
+        }
+        if (a.Has("no-tilt")) dr.AutoTilt = false;
+        if (a.Get("motion") is { } motion)
+        {
+            var ok = dr.Kind == DrawKind.Inner ? Drawing.InnerMotions.Select(m => m.Id) : Drawing.EffectMotions.Select(m => m.Id);
+            if (!ok.Contains(motion)) throw new ToolException("--motion 可用：" + string.Join(" ", ok));
+            dr.Motion = motion;
+        }
+        if (a.Has("every")) dr.Every = a.GetDouble("every", dr.Every);
+        if (a.Has("count")) dr.Count = a.GetInt("count", dr.Count);
+
+        CheckComments(a, draft);
+        dr.Apply(draft);
+        Console.WriteLine($"  {(dr.IsNew ? "+" : "✎")} {dr.Title}{(dr.HasLabel ? "「" + dr.Label + "」" : "")}");
+        int rc = SaveChecked(draft);
+        if (rc == 0) Console.WriteLine($"下一步：petkit sheet {id} 然後看 preview/{id}/sheet.png");
+        return rc;
+    }
+
+    /// <summary>
+    /// 存檔會重新排版、移除 // 註解：檔案裡有自己寫的註解時要加 --force。
+    /// petkit new 自動加在第一行的說明不算（拿掉也沒關係）。
+    /// </summary>
+    private static void CheckComments(Args a, PetDraft draft)
+    {
+        if (a.Has("force") || !File.Exists(draft.FilePath)) return;
+        var lines = File.ReadAllLines(draft.FilePath).Where(l => !IsNewHeader(l));
+        if (lines.Any(l => l.Contains("//")))
+            throw new ToolException($"{draft.FilePath} 裡有 // 註解，存檔時會移除註解。確定的話加上 --force");
+    }
+
+    private const string NewHeaderTail = "為基礎。只要寫想改的欄位，其餘自動繼承。欄位說明：docs/PET_FORMAT.md";
+
+    private static bool IsNewHeader(string line)
+    {
+        var t = line.Trim();
+        return t.StartsWith("// 以「", StringComparison.Ordinal) && t.EndsWith(NewHeaderTail, StringComparison.Ordinal);
+    }
+
+    private static int SaveChecked(PetDraft draft)
+    {
+        var problems = draft.SmokeTest(60);
+        foreach (var d in problems) (d.Severity == Severity.Error ? Console.Error : Console.Out).WriteLine(d);
+        if (problems.Any(d => d.Severity == Severity.Error))
+        {
+            Console.Error.WriteLine("✘ 有錯誤，沒有存檔");
+            return 1;
+        }
+        draft.Save();
+        Console.WriteLine($"✔ 已存檔 {draft.FilePath}");
+        return 0;
+    }
+
     private static void PrintDecorations(IReadOnlyList<Decoration> catalog, PetDraft? draft)
     {
         var titles = new Dictionary<DecorationKind, string>
@@ -574,7 +754,7 @@ public sealed class Args
     public List<string> Positional { get; } = new();
     public string[] Raw { get; }
     private readonly Dictionary<string, string?> _opts = new(StringComparer.OrdinalIgnoreCase);
-    private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "force", "user", "cursor", "trace", "gif", "home", "move-windows", "typing", "throw" };
+    private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "force", "user", "cursor", "trace", "gif", "home", "move-windows", "typing", "throw", "no-tilt", "no-blink" };
 
     public Args(string[] args)
     {

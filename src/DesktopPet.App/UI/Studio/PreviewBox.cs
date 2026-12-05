@@ -104,6 +104,9 @@ internal sealed class PreviewBox : Control
         Invalidate();
     }
 
+    /// <summary>馬上放一次特效（像素編輯器的「試放一次」）。</summary>
+    public void SpawnFx(string name) => _pet?.SpawnFx(name);
+
     /// <summary>播放某段動畫；<see cref="ShowreelName"/> = 輪播常用動作。</summary>
     public void Play(string clip)
     {

@@ -506,8 +506,9 @@ internal sealed class DecorationCopier
     /// <summary>跟著身體顏色走的字元。</summary>
     public const string BodyKeys = "Kk12345";
     /// <summary>一鍵配色會改的字元：不拿來給裝飾共用（不然換身體顏色時裝飾也跟著變）。</summary>
-    private const string FaceKeys = "EWMP";
-    private const string Spare = "ABFGIJLQUVabefgijlmopqrtuvw0689!#$%&*+-=?@^~";
+    internal const string FaceKeys = "EWMP";
+    /// <summary>新增顏色時可以用的字元。</summary>
+    internal const string Spare = "ABFGIJLQUVabefgijlmopqrtuvw0689!#$%&*+-=?@^~";
 
     private readonly JsonObject _src, _dst;
     private readonly string _prefix;
@@ -658,6 +659,20 @@ internal static class DecoJson
     public static IEnumerable<JsonObject> Patterns(JsonObject pet)
         => Array(pet, "patterns").OfType<JsonObject>().Where(p => Str(p["stamp"]) != null);
 
+    /// <summary>這個欄位是這隻寵物自己加的（不是繼承來的）。</summary>
+    public static bool OwnOnly(PetDraft d, string section, string key)
+        => (d.Own[section] as JsonObject)?.ContainsKey(key) == true && d.GetInherited($"{section}.{key}") == null;
+
+    /// <summary>stamps、palette、paletteCycle 以外，有幾個地方用到這個字串（像素圖被幾個地方用到）。</summary>
+    public static int ReferenceCount(JsonObject pet, string value)
+    {
+        int n = 0;
+        foreach (var (k, v) in pet)
+            if (k is not ("stamps" or "palette" or "paletteCycle"))
+                n += Strings(v).Count(s => s == value);
+        return n;
+    }
+
     public static string Unique(string wanted, Func<string, bool> taken)
     {
         if (!taken(wanted)) return wanted;
@@ -792,8 +807,7 @@ internal static class DecoJson
     {
         var eff = d.Effective;
         var own = d.Own;
-        bool OwnOnly(string section, string key)
-            => (own[section] as JsonObject)?.ContainsKey(key) == true && d.GetInherited($"{section}.{key}") == null;
+        bool OwnOnly(string section, string key) => DecoJson.OwnOnly(d, section, key);
 
         var removeFx = new HashSet<string>(StringComparer.Ordinal);
         var stampSet = new HashSet<string>(stamps, StringComparer.Ordinal);

@@ -44,6 +44,7 @@ tests/                   xUnit 測試
    - `--color` 依主色自動產生整組調色盤（陰影往藍紫、亮部往黃偏移，身體偏暗時眼睛自動用亮色）。
    - 改欄位可以直接編輯 JSON，或用 `./petkit.sh set <id> body.peak=0.7 movement.mode=slide color=#5fd3b0`：和繼承值相同會自動省略、存檔前先模擬檢查。`set` 會重新排版並移除 `//` 註解，檔案有註解時要加 `--force`。
    - 想要別的品種的花紋、配件、特效，或換眼睛／嘴巴樣式：`./petkit.sh deco <id> +spark.acc.bolt +magma.pattern eyes=bean mouth=cat`（`./petkit.sh deco` 列出全部）。像素圖與顏色會自動複製、處理字元衝突，不要手動複製。
+   - 自己畫新的眼睛、嘴巴、花紋、配件、特效：`./petkit.sh draw <id> acc ..H../.HhH./..K../..K.. --label 小花`（`./petkit.sh draw <id>` 列出可以改畫的東西，`--edit <編號>` 改畫、`--remove <編號>` 拿掉）。半閉／閉上的眼睛、配件的左右傾斜會自動產生；名稱、對齊點、清理都交給它，比手寫 `stamps` 不容易出錯。
    - 使用者用「寵物工作室」做的寵物在 `%APPDATA%\DesktopPet\pets`：petkit 加 `--user` 載入；其他資料夾用 `--extra <dir>`。
 3. 小步修改 → `validate` → `render`/`sheet` → **看圖** → 再修改。一次改一個面向（先形狀與顏色，再表情，再動畫節奏，最後特效）。
 4. 完成前：
@@ -95,7 +96,7 @@ tests/                   xUnit 測試
   - 丟過去：`_thrown` 時 `KnockNeighbors`（從旁邊 = `KnockedBy` 撞飛、從上面 = `SquashedBy` + 自己彈開）；跳下來落在別人身上 `SquashNeighbors`。
   - 測試在 `tests/.../SocialTests.cs`；`TestDesktop.SmokeTest` 會放一隻同種的同伴，也會把寵物往牠身上丟。
 - 新的動畫通道：`DefinitionParser.NumericChannels` + `Pet.BuildPose()` + `SlimeRig`。
-- 編輯寵物的邏輯在 `DesktopPet.Core/Editing/`：`PetDraft`（只寫和父定義不同的欄位、有錯誤時保留上一個好的定義）、`PaletteGenerator`（一鍵配色）、`EditorFields`（工作室右邊的欄位清單）、`Decorations`（裝飾目錄與混搭：複製像素圖、調色盤字元衝突時改字元、拿掉時清理）、`FaceStyles`（眼睛與嘴巴樣式，像素圖在範本 `_slime`）。工作室的視窗只負責顯示；要加新的可調欄位，在 `EditorFields.All` 加一行，`EditorFieldTests` 會自動把滑桿拉到兩端跑模擬；新品種的裝飾不用寫程式，加上 `"label"` 就會出現在混搭清單，`DecorationTests` 會自動把每個裝飾加到每隻寵物身上測試。
+- 編輯寵物的邏輯在 `DesktopPet.Core/Editing/`：`PetDraft`（只寫和父定義不同的欄位、有錯誤時保留上一個好的定義）、`PaletteGenerator`（一鍵配色）、`EditorFields`（工作室右邊的欄位清單）、`Decorations`（裝飾目錄與混搭：複製像素圖、調色盤字元衝突時改字元、拿掉時清理）、`FaceStyles`（眼睛與嘴巴樣式，像素圖在範本 `_slime`）、`PixelArt`（可以編輯的像素圖：畫筆、填色、翻轉、和 stamp 互轉）與 `Drawings.cs` 的 `Drawing`（自己畫：讀出寵物身上的東西、寫回去時決定像素圖名稱、自動眨眼與傾斜、清掉沒用到的；工作室的像素編輯器 `UI/Studio/PixelEditorDialog.cs` 和 `petkit draw` 共用，測試在 `DrawingTests`，`EverythingOnEveryPetCanBeRedrawn` 會把每隻寵物身上的每樣東西打開再寫回去）。工作室的視窗只負責顯示；要加新的可調欄位，在 `EditorFields.All` 加一行，`EditorFieldTests` 會自動把滑桿拉到兩端跑模擬；新品種的裝飾不用寫程式，加上 `"label"` 就會出現在混搭清單，`DecorationTests` 會自動把每個裝飾加到每隻寵物身上測試。
 - 新的實用功能（搜尋、整理…）：邏輯放 `DesktopPet.Core/Features/`（純 C#、寫單元測試），視窗與選單放 `DesktopPet.App`（`PetApp.Features.cs`、`UI/`）。寵物要對功能做反應時用 `Pet.React(...)`。
 - 會動到使用者檔案的功能：**絕不刪除**，先給預覽，執行後寫紀錄（`MoveJournal`）讓使用者可以復原。
 - 建置與測試：

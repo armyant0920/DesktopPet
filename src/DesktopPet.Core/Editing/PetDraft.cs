@@ -134,6 +134,9 @@ public sealed class PetDraft
 
     private void SetCore(JsonPath p, JsonNode? value)
     {
+        // 程式裡建立的數字（例如 new JsonArray(3, 6) 是 int）讀的時候和檔案讀進來的不一樣：
+        // 轉成文字再讀回來，和存檔、重新開啟之後完全相同
+        if (value != null) value = JsonNode.Parse(value.ToJsonString());
         var inherited = p.Get(_parent);
         if (_parent != null && p.Exists(_parent) && SameValue(inherited, value) && !p.CrossesReplace(Own))
             p.Remove(Own);
@@ -154,6 +157,17 @@ public sealed class PetDraft
         if (node is not JsonObject o) throw new JsonException("最外層必須是物件 { }");
         Own = o;
         Touch();
+    }
+
+    /// <summary>記下目前的內容（一連串修改要取消時，用 <see cref="Rollback"/> 回到這裡；例如像素編輯器按「取消」）。</summary>
+    public DraftCheckpoint Checkpoint() => new((JsonObject)Own.DeepClone(), Dirty);
+
+    /// <summary>回到 <see cref="Checkpoint"/> 時的內容（連「有沒有改過」也一起恢復）。</summary>
+    public void Rollback(DraftCheckpoint checkpoint)
+    {
+        Own = (JsonObject)checkpoint.Own.DeepClone();
+        Dirty = checkpoint.Dirty;
+        Rebuild();
     }
 
     public string ToJson() => JsonPretty.Format(Own);
@@ -270,6 +284,19 @@ public sealed class PetDraft
         }
         return JsonNode.DeepEquals(a, b);
     }
+}
+
+/// <summary><see cref="PetDraft.Checkpoint"/> 記下的內容。</summary>
+public sealed class DraftCheckpoint
+{
+    internal DraftCheckpoint(JsonObject own, bool dirty)
+    {
+        Own = own;
+        Dirty = dirty;
+    }
+
+    internal JsonObject Own { get; }
+    internal bool Dirty { get; }
 }
 
 /// <summary>寵物 id 的規則與產生方式。</summary>

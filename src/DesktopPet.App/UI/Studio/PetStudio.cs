@@ -16,8 +16,9 @@ internal sealed record StudioServices(
 /// <summary>
 /// 寵物工作室：挑一隻寵物 → 調顏色、形狀、動作 → 即時預覽 → 存檔（桌面上的寵物馬上更新）。
 /// 內建寵物不能直接改，要先「做一隻新的」（繼承它，只存改過的地方）。
-/// 「裝飾」分頁可以混搭其他品種的花紋、配件、特效，換眼睛和嘴巴。
-/// 進階的東西（自己畫像素圖、動畫、特效）在「JSON」分頁直接改，格式見 docs/PET_FORMAT.md。
+/// 「裝飾」分頁可以混搭其他品種的花紋、配件、特效，換眼睛和嘴巴，
+/// 也可以用像素編輯器（<see cref="PixelEditorDialog"/>）自己畫眼睛、嘴巴、花紋、配件、特效。
+/// 更進階的東西（動畫、特效的細節）在「JSON」分頁直接改，格式見 docs/PET_FORMAT.md。
 /// </summary>
 internal sealed class PetStudio : Form
 {
@@ -216,6 +217,7 @@ internal sealed class PetStudio : Form
         };
         _fields.ActionRequested += OnFieldAction;
         _decos.Failed += msg => MessageBox.Show(this, "沒辦法加上這個裝飾：" + msg, Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        _decos.DrawRequested += OpenPixelEditor;
         _check.Click += (_, _) => RunCheck();
         _save.Click += (_, _) => Save();
         _toDesktop.Click += (_, _) => PutOnDesktop();
@@ -439,6 +441,23 @@ internal sealed class PetStudio : Form
         }
         RefreshFromDraft();
         FillClips();
+    }
+
+    // ───────── 像素編輯器 ─────────
+
+    private void OpenPixelEditor(Func<PetDraft, Drawing> start)
+    {
+        if (_draft == null || _readOnly) return;
+        Drawing drawing;
+        try { drawing = start(_draft); }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            MessageBox.Show(this, "沒辦法打開像素編輯器：" + ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        using (var dlg = new PixelEditorDialog(_draft, drawing)) dlg.ShowDialog(this);
+        _decos.Bind(_draft, _readOnly);
+        RefreshFromDraft();
     }
 
     // ───────── 動作 ─────────

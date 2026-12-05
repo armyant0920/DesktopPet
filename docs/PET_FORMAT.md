@@ -165,7 +165,7 @@ JSON 可以寫註解（`//`）和結尾逗號。加上 `"$schema": "../pet.schem
 
 ## 6. 裝飾
 
-裝飾可以在品種之間混搭：寵物工作室的「裝飾」分頁，或 `petkit deco`（見下面「混搭」）。
+裝飾可以在品種之間混搭：寵物工作室的「裝飾」分頁，或 `petkit deco`（見下面「混搭」）；也可以用像素編輯器或 `petkit draw` 自己畫（見下面「自己畫」）。
 `inner`、`accessories` 的元素、`effects` 的特效都可以加 `"label": "閃電"`，混搭清單上就會顯示這個名字。
 
 ### patterns（花紋）
@@ -219,6 +219,42 @@ JSON 可以寫註解（`//`）和結尾逗號。加上 `"$schema": "../pet.schem
 
 可以調的參數：身體裡的東西 `count`、`speed`（`twinkle` 的是 `frameTime`）；配件 `x`、`height`（越大越高），會繞圈的還有 `orbitWidth`、`orbitSpeed`；
 特效 `every`（平均幾秒冒一次，保持原本最短：最長的比例）、`count`（一次冒幾個）。
+
+### 自己畫（像素編輯器、`petkit draw`）
+
+寵物工作室「裝飾」分頁的「自己畫…」按鈕會打開像素編輯器；`petkit draw` 是同一套邏輯
+（`src/DesktopPet.Core/Editing/Drawings.cs`、`PixelArt.cs`），也可以改畫或拿掉寵物身上原本的東西。
+
+```bash
+./petkit.sh draw berry                                     # 列出可以改畫的東西（編號）
+./petkit.sh draw berry acc ..H../.HhH./..K../..K.. --label 小花
+./petkit.sh draw berry eyes .W./EEE/EEE                    # 只給睜開的一格：半閉、閉上自動產生
+./petkit.sh draw berry fx ..Y../.YyY./..Y.. ..y.. --motion rise --every 3
+./petkit.sh draw berry pattern a.a/.a./a.a --colors a=#ffd84a   # a 換成新增的顏色
+./petkit.sh draw berry --edit 5 ..H../HHHHH/..K..          # 改畫第 5 個（也可以寫名字：--edit 小花）
+./petkit.sh draw berry --edit 小花 --height 2               # 不給列 = 只改選項
+./petkit.sh draw berry --remove 6                          # 拿掉第 6 個（眼睛、嘴巴 = 恢復原本的）
+```
+
+每個參數是一格，列之間用 `/` 分隔，`.` 是透明，其他字元是 `palette` 的顏色。
+
+| 種類 | 畫成 | 對齊點（預設 `pivot`） | 說明 |
+|---|---|---|---|
+| `eyes` | `face.eyes` 的 `open` / `half` / `closed`（兩眼用同一張） | 中心 | 只畫睜開時：半閉 = 留下面一半；閉上 = 在最下面一列畫一條和眼睛一樣寬的線（和範本的眼睛同一種做法）。`--no-blink` 自己給三格 |
+| `mouth` | `face.mouths.smile` | 上緣中間 | |
+| `pattern` | 新增一個 `patterns` 元素 | 中心 | `--x` -1～1（左右）、`--y` 0～1（腳底到頭頂）；只畫在身體裡面，不會蓋到外框 |
+| `inner` | 取代 `inner` | 中心 | `--motion rise`（每個隨機用一格）或 `twinkle`（各格來回播放）；最多 4 格 |
+| `acc` | 新增一個配件 | 下緣中間（接在身上的那一點） | `--anchor`、`--x`、`--height`；傾斜用的 `left` / `right` 由中間那張斜切自動產生（`--no-tilt` 不要） |
+| `fx` | 新增一個特效，並加進 `ambient` | 中心 | `--motion rise`（往上飄）、`fall`（飄落）、`twinkle`（原地閃一下）、`burst`（往外散開）；`--every` `--count`；最多 6 格 |
+
+像素圖的名字與清理（工作室和 petkit 一樣）：
+
+- 新畫的用 `my_` 開頭：`my_eye_open`、`my_mouth`、`my_pattern`、`my_inner`、`<配件 id>_c` / `_l` / `_r`、`<特效>_1`、`_2`…，名字已經有人用就加 `_2`。
+- 畫得和這隻寵物已經有的某張一模一樣 → 直接用那張（例如畫出和 `eye_half` 一樣的半閉眼）。
+- 改畫這隻寵物**自己的**、而且只有這裡用到的像素圖 → 原地改，名字不變；繼承來的或其他地方也用到的 → 另存新的一張，原本的不動（所以改畫繼承來的配件不會影響品種本身）。
+- 沒改到的格子保持原本的名字；不再用到的、這隻寵物自己的像素圖和顏色會清掉。
+- 新增的顏色從沒用到的字元裡挑，只有圖上真的用到時才寫進 `palette`。
+- 新畫的配件、特效、身體裡的東西會加上 `label`，所以也會出現在混搭清單，其他寵物可以拿去用。
 
 ---
 
