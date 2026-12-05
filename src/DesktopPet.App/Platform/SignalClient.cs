@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Net.Sockets;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json.Nodes;
 using DesktopPet.Core.Features.Jobs;
@@ -101,7 +100,7 @@ internal static class SignalClient
     {
         try
         {
-            var parents = ProcessParents();
+            var parents = ProcessTree.Parents();
             int pid = Environment.ProcessId;
             for (int i = 0; i < 12; i++)
             {
@@ -120,22 +119,6 @@ internal static class SignalClient
         }
         catch { }
         return 0;
-    }
-
-    private static Dictionary<int, (int Parent, string Exe)> ProcessParents()
-    {
-        var map = new Dictionary<int, (int, string)>();
-        var snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-        if (snap == IntPtr.Zero || snap == new IntPtr(-1)) return map;
-        try
-        {
-            var e = new PROCESSENTRY32W { dwSize = (uint)Marshal.SizeOf<PROCESSENTRY32W>() };
-            if (!Process32FirstW(snap, ref e)) return map;
-            do map[(int)e.th32ProcessID] = ((int)e.th32ParentProcessID, e.szExeFile ?? "");
-            while (Process32NextW(snap, ref e));
-        }
-        finally { CloseHandle(snap); }
-        return map;
     }
 
     /// <summary>直接用 TCP 送一個 HTTP 請求（比 HttpClient 啟動快，也不會經過系統的 proxy 設定）。</summary>

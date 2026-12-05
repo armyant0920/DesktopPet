@@ -68,7 +68,7 @@ public sealed class JobBoard
         return best;
     }
 
-    public static bool IsAgentKind(JobKind k) => k is JobKind.ClaudeCode or JobKind.Web or JobKind.Signal;
+    public static bool IsAgentKind(JobKind k) => k is JobKind.ClaudeCode or JobKind.Web or JobKind.Signal or JobKind.Watch;
 
     // ───────── 寵物 ─────────
 
@@ -201,7 +201,7 @@ public sealed class JobBoard
             bool remove =
                 j.Ended && quiet > TimeSpan.FromSeconds(3)
                 || quiet > StaleAfter
-                || j.Kind == JobKind.Signal && !j.Pending && j.State != JobState.Working && quiet > SignalKeep;
+                || j.Kind is (JobKind.Signal or JobKind.Watch) && !j.Pending && j.State != JobState.Working && quiet > SignalKeep;
             if (remove)
             {
                 Remove(j.Key);

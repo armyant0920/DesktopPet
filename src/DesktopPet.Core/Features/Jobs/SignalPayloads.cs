@@ -41,6 +41,28 @@ public static class SignalPayloads
         };
     }
 
+    /// <summary>
+    /// 瀏覽器擴充功能的盯哨（下載完成、網頁上盯著的東西變了）：
+    /// <c>{"watch":"el-3","title":"商品價格","state":"done","text":"1,280 → 1,180"}</c>。
+    /// 點寵物時由擴充功能切到那個分頁（或打開下載的資料夾）。
+    /// </summary>
+    public static JobSignal? Watch(JsonObject p)
+    {
+        var id = ClaudeHooks.Str(p["watch"]);
+        if (string.IsNullOrWhiteSpace(id)) return null;
+        double? progress = p["progress"] is JsonValue pv && pv.TryGetValue<double>(out var d) ? d : null;
+        var title = ClaudeHooks.Str(p["title"]);
+        return new JobSignal("watch:" + Safe(id, 80), JobKind.Watch, ParseState(ClaudeHooks.Str(p["state"])))
+        {
+            Title = string.IsNullOrWhiteSpace(title) ? null : ClaudeHooks.Cap(title.Trim(), 60),
+            Text = ClaudeHooks.Str(p["text"]) is { Length: > 0 } text ? ClaudeHooks.Cap(text, 80) : null,
+            Detail = ClaudeHooks.Str(p["detail"]) is { Length: > 0 } det ? ClaudeHooks.Cap(det, 4000) : null,
+            Progress = progress is { } pr && double.IsFinite(pr) ? Math.Clamp(pr, 0, 1) : null,
+            Ended = p["ended"] is JsonValue ev && ev.TryGetValue<bool>(out var e) && e,
+            Group = "browser",
+        };
+    }
+
     /// <summary>一般程式的回報（<c>DesktopPet.exe signal --job build --state done</c> 或 POST /v1/signal）。</summary>
     public static JobSignal? Generic(JsonObject p)
     {

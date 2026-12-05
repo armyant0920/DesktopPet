@@ -407,7 +407,7 @@ public class JobTests
         Assert.Equal(ok1.OutputHash, ok2.OutputHash);
         Assert.NotEqual(ok1.OutputHash, ok3.OutputHash);
 
-        var slow = await CommandRunner.RunAsync("sleep 5", null, timeout: TimeSpan.FromMilliseconds(300));
+        var slow = await CommandRunner.RunAsync("sleep 5", null, new CommandOptions { Timeout = TimeSpan.FromMilliseconds(300) });
         Assert.True(slow.TimedOut);
         Assert.True(slow.Duration < TimeSpan.FromSeconds(4));
 
@@ -526,7 +526,7 @@ public class JobTests
     {
         if (OperatingSystem.IsWindows()) return;
         var env = new Dictionary<string, string?> { ["DESKTOPPET"] = "/opt/pet/DesktopPet", ["PATH"] = CommandRunner.PathWith("/opt/pet") };
-        var r = await CommandRunner.RunAsync("echo \"$DESKTOPPET\"; echo \"$PATH\"", null, environment: env);
+        var r = await CommandRunner.RunAsync("echo \"$DESKTOPPET\"; echo \"$PATH\"", null, new CommandOptions { Environment = env });
         Assert.True(r.Succeeded);
         Assert.Contains("/opt/pet/DesktopPet", r.Tail);
         Assert.EndsWith(":/opt/pet", r.LastLine);
@@ -556,5 +556,170 @@ public class JobTests
         Assert.Equal($"/usr/bin{sep}/bin{sep}/opt/pet", once);
         Assert.Equal(once, CommandRunner.PathWith("/opt/pet/", once));
         Assert.Equal("/opt/pet", CommandRunner.PathWith("/opt/pet", ""));
+    }
+
+    // ───────── 腳本跟寵物說話（::pet） ─────────
+
+    [Theory]
+    [InlineData("::pet progress 40 正在壓縮", null, 0.4, "正在壓縮", null)]
+    [InlineData("  ::pet progress 75%", null, 0.75, null, null)]
+    [InlineData("::pet progress 0.5", null, 0.5, null, null)]
+    [InlineData("::PET needs-you 請插入隨身碟", JobState.NeedsYou, null, "請插入隨身碟", null)]
+    [InlineData("::pet done 有 3 個新檔案", JobState.Done, null, "有 3 個新檔案", null)]
+    [InlineData("::pet failed", JobState.Failed, null, null, null)]
+    [InlineData("::pet working 繼續", JobState.Working, null, "繼續", null)]
+    [InlineData("::pet idle 監控中", JobState.Idle, null, "監控中", null)]
+    [InlineData("::pet text 下載第 3 個檔案", null, null, "下載第 3 個檔案", null)]
+    [InlineData("::pet title 每日備份", null, null, null, "每日備份")]
+    public void PetMarkersAreParsed(string line, JobState? state, double? progress, string? text, string? title)
+    {
+        var m = PetMarkers.Parse(line)!;
+        Assert.NotNull(m);
+        Assert.Equal(state, m.State);
+        Assert.Equal(progress, m.Progress);
+        Assert.Equal(text, m.Text);
+        Assert.Equal(title, m.Title);
+    }
+
+    [Theory]
+    [InlineData("echo ::pet done")]          // 不是行首
+    [InlineData("::petdone")]
+    [InlineData("::pet")]
+    [InlineData("::pet progress abc")]
+    [InlineData("::pet dance 跳舞")]
+    [InlineData("一般的輸出")]
+    public void OtherLinesAreNotMarkers(string line) => Assert.Null(PetMarkers.Parse(line));
+
+    [Fact]
+    public async Task MarkersGoToThePetAndStayOutOfTheOutput()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var markers = new List<PetMarker>();
+        var lines = new List<string>();
+        var r = await CommandRunner.RunAsync("echo 開始; echo '::pet progress 50 一半'; echo '::pet needs-you 請看一下'; echo 結束",
+            null, new CommandOptions { OnMarker = markers.Add, OnLine = lines.Add });
+        Assert.True(r.Succeeded);
+        Assert.Equal(2, markers.Count);
+        Assert.Equal(0.5, markers[0].Progress);
+        Assert.Equal(JobState.NeedsYou, markers[1].State);
+        Assert.Equal(new[] { "開始", "結束" }, lines);
+        Assert.DoesNotContain("::pet", r.Tail);
+        // 進度不影響「輸出變了才叫我」
+        var plain = await CommandRunner.RunAsync("echo 開始; echo 結束", null);
+        Assert.Equal(plain.OutputHash, r.OutputHash);
+    }
+
+    [Fact]
+    public async Task StoppingUsesTheGivenPolicyAndNoLimitMeansNoTimeout()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
+        var r = await CommandRunner.RunAsync("sleep 5", null, new CommandOptions
+        {
+            Timeout = null,
+            Stop = p => { p.Kill(entireProcessTree: true); return "有視窗的程式沒有關：EXCEL"; },
+        }, cts.Token);
+        Assert.True(r.Cancelled);
+        Assert.False(r.TimedOut);
+        Assert.Equal("已停止（有視窗的程式沒有關：EXCEL）", CommandRunner.Summary(r));
+
+        var t = await CommandRunner.RunAsync("sleep 5", null, new CommandOptions
+        {
+            Timeout = TimeSpan.FromMilliseconds(200),
+            Stop = p => { p.Kill(entireProcessTree: true); return "留下 1 個有視窗的程式"; },
+        });
+        Assert.StartsWith("超過時間，已停止（", CommandRunner.Summary(t));
+        Assert.EndsWith("；留下 1 個有視窗的程式）", CommandRunner.Summary(t));
+    }
+
+    // ───────── 跑之前的檢查 ─────────
+
+    private static byte[] FakeExe(ushort subsystem)
+    {
+        var b = new byte[512];
+        b[0] = (byte)'M'; b[1] = (byte)'Z';
+        BitConverter.GetBytes(0x80).CopyTo(b, 0x3C);
+        b[0x80] = (byte)'P'; b[0x81] = (byte)'E';
+        BitConverter.GetBytes(subsystem).CopyTo(b, 0x80 + 24 + 68);
+        return b;
+    }
+
+    [Fact]
+    public void ExecutableKindComesFromThePeHeader()
+    {
+        Assert.Equal(Executables.Kind.Gui, Executables.KindOf(FakeExe(2)));
+        Assert.Equal(Executables.Kind.Console, Executables.KindOf(FakeExe(3)));
+        Assert.Equal(Executables.Kind.Unknown, Executables.KindOf(Encoding.ASCII.GetBytes("#!/bin/sh\necho hi\n")));
+        Assert.Equal(Executables.Kind.Unknown, Executables.KindOf(FakeExe(3).AsSpan(0, 100)));
+    }
+
+    [Theory]
+    [InlineData("python \"x.py\"", "python")]
+    [InlineData("\"C:\\Program Files\\Office\\EXCEL.EXE\" /x", "C:\\Program Files\\Office\\EXCEL.EXE")]
+    [InlineData("  git pull&&echo ok", "git")]
+    [InlineData("dir>list.txt", "dir")]
+    public void FirstWordIsTheProgram(string command, string first) => Assert.Equal(first, Executables.FirstWord(command));
+
+    [Fact]
+    public void HintsForMissingAndWindowedPrograms()
+    {
+        var dir = Directory.CreateTempSubdirectory("petexe").FullName;
+        try
+        {
+            File.WriteAllBytes(Path.Combine(dir, "excel.exe"), FakeExe(2));
+            File.WriteAllBytes(Path.Combine(dir, "tool.exe"), FakeExe(3));
+            var bin = Path.Combine(dir, "bin");
+            Directory.CreateDirectory(bin);
+            File.WriteAllBytes(Path.Combine(bin, "node.exe"), FakeExe(3));
+            var path = bin;
+            const string ext = ".com;.exe;.bat;.cmd"; // Windows 的檔名不分大小寫；這裡在 Linux 跑，用小寫
+
+            Assert.Equal(Path.Combine(bin, "node.exe"), Executables.Find("node", path, ext));
+            Assert.Null(Executables.Find("python", path, ext));
+            Assert.Contains("找不到「python」", Executables.Hint("python \"x.py\"", path, ext, dir));
+            Assert.Null(Executables.Hint("node x.js", path, ext, dir));
+            // 目前的資料夾裡的程式也找得到；有視窗的程式要提醒
+            Assert.Null(Executables.Hint("tool --all", path, ext, dir));
+            Assert.Contains("有視窗的程式", Executables.Hint("\"" + Path.Combine(dir, "excel.exe") + "\"", path, ext, dir));
+            Assert.Contains("有視窗的程式", Executables.Hint("excel", path, ext, dir));
+            // cmd 內建的、環境變數不檢查
+            Assert.Null(Executables.Hint("echo hi", path, ext, dir));
+            Assert.Null(Executables.Hint("%DESKTOPPET% signal --job a", path, ext, dir));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    // ───────── 瀏覽器盯哨（擴充功能） ─────────
+
+    [Fact]
+    public void BrowserWatchesGoToFreePetsAndClearAfterSeen()
+    {
+        var (b, c, _) = Board();
+        b.AddWorker(1, acceptsAgents: true);
+        var router = new JobRouter(s => b.Apply(s));
+        SignalResponse Post(string body, string? origin = "chrome-extension://abc")
+            => router.Handle(new SignalRequest("POST", "/v1/watch", "", origin, body));
+
+        // 盯著的東西變了
+        Assert.Equal(200, Post("{\"watch\":\"el-1\",\"title\":\"顯示卡價格\",\"state\":\"done\",\"text\":\"18,990 → 17,990\"}").Status);
+        var j = b.Get("watch:el-1")!;
+        Assert.Equal(JobKind.Watch, j.Kind);
+        Assert.Equal(1, j.Worker);
+        Assert.True(j.Pending);
+        Assert.Equal("顯示卡價格", j.Title);
+        Assert.Equal(400, Post("{\"state\":\"done\"}").Status);
+
+        // 看過之後一陣子收掉，寵物空出來
+        b.Acknowledge("watch:el-1");
+        c.Add(b.SignalKeep.TotalSeconds + 1);
+        b.Tick();
+        Assert.Null(b.Get("watch:el-1"));
+        Assert.Null(b.JobOf(1));
+
+        // 下載中 → 取消
+        Assert.Equal(200, Post("{\"watch\":\"dl-7\",\"title\":\"a.zip\",\"state\":\"working\",\"progress\":0.4}").Status);
+        Assert.Equal(0.4, b.Get("watch:dl-7")!.Progress);
+        Assert.Equal(200, Post("{\"watch\":\"dl-7\",\"ended\":true}").Status);
+        Assert.True(b.Get("watch:dl-7")!.Ended);
     }
 }

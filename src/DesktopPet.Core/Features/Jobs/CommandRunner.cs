@@ -22,8 +22,30 @@ public sealed record CommandResult
     /// <summary>標準輸出的雜湊（「結果變了才叫我」用）。</summary>
     public string OutputHash { get; init; } = "";
     public TimeSpan Duration { get; init; }
+    /// <summary>停止時的補充說明（例如「有視窗的程式沒有關：EXCEL」）。</summary>
+    public string? StopNote { get; init; }
 
     public bool Succeeded => StartError == null && !TimedOut && !Cancelled && ExitCode == 0;
+}
+
+/// <summary><see cref="CommandRunner.RunAsync"/> 的選項。</summary>
+public sealed record CommandOptions
+{
+    /// <summary>最多跑多久（null 或 0 = 不限，例如一直盯著的腳本）。</summary>
+    public TimeSpan? Timeout { get; init; }
+    /// <summary>不是 UTF-8 的輸出行用這個編碼解讀（預設是目前文化的主控台字碼頁）。</summary>
+    public Encoding? Fallback { get; init; }
+    /// <summary>每收到一行一般的輸出（背景執行緒）。</summary>
+    public Action<string>? OnLine { get; init; }
+    /// <summary>腳本對寵物說的話（<c>::pet …</c>；背景執行緒）。</summary>
+    public Action<PetMarker>? OnMarker { get; init; }
+    /// <summary>額外的環境變數（值是 null = 拿掉）。</summary>
+    public IReadOnlyDictionary<string, string?>? Environment { get; init; }
+    /// <summary>
+    /// 超過時間、被停止時怎麼結束行程（預設結束整個行程樹）。回傳補充說明。
+    /// App 在 Windows 上會留下有視窗的程式（例如 Excel），不會把你沒存檔的東西關掉。
+    /// </summary>
+    public Func<Process, string?>? Stop { get; init; }
 }
 
 /// <summary>
@@ -109,12 +131,12 @@ public static class CommandRunner
     }
 
     /// <summary>
-    /// 執行並等它結束。<paramref name="onLine"/> 每收到一行輸出就呼叫一次（背景執行緒）。
-    /// <paramref name="fallback"/>：不是 UTF-8 的輸出行用這個編碼解讀（預設是目前文化的主控台字碼頁）。
+    /// 執行並等它結束。
+    /// 輸出裡給寵物的行（<see cref="PetMarkers"/>，<c>::pet …</c>）交給 <see cref="CommandOptions.OnMarker"/>，不算在輸出裡。
     /// </summary>
-    public static async Task<CommandResult> RunAsync(string command, string? workDir, TimeSpan? timeout = null, Encoding? fallback = null,
-        Action<string>? onLine = null, CancellationToken cancel = default, IReadOnlyDictionary<string, string?>? environment = null)
+    public static async Task<CommandResult> RunAsync(string command, string? workDir, CommandOptions? options = null, CancellationToken cancel = default)
     {
+        options ??= new CommandOptions();
         var sw = Stopwatch.StartNew();
         var tail = new Queue<string>();
         var gate = new object();
@@ -124,6 +146,11 @@ public static class CommandRunner
         void Add(string? line, bool stdout)
         {
             if (line == null) return;
+            if (PetMarkers.Parse(line) is { } marker)
+            {
+                try { options.OnMarker?.Invoke(marker); } catch { }
+                return;
+            }
             lock (gate)
             {
                 tail.Enqueue(line);
@@ -135,15 +162,15 @@ public static class CommandRunner
                 }
                 if (stdout) hash.AppendData(Encoding.UTF8.GetBytes(line + "\n"));
             }
-            try { onLine?.Invoke(line); } catch { }
+            try { options.OnLine?.Invoke(line); } catch { }
         }
 
-        var psi = StartInfo(command, workDir, environment);
+        var psi = StartInfo(command, workDir, options.Environment);
         if (psi.WorkingDirectory is { Length: > 0 } wd && !Directory.Exists(wd))
             return new CommandResult { StartError = $"找不到資料夾：{wd}", ExitCode = -1 };
 
         using var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
-        fallback ??= OutputLines.DefaultFallback();
+        var fallback = options.Fallback ?? OutputLines.DefaultFallback();
         try
         {
             if (!p.Start()) return new CommandResult { StartError = "沒辦法開始執行", ExitCode = -1 };
@@ -157,14 +184,15 @@ public static class CommandRunner
         var errPump = Pump(p.StandardError.BaseStream, new OutputLines(l => Add(l, false), fallback));
 
         bool timedOut = false, cancelled = false;
-        using var timeoutCts = timeout is { } t && t > TimeSpan.Zero ? new CancellationTokenSource(t) : new CancellationTokenSource();
+        string? stopNote = null;
+        using var timeoutCts = options.Timeout is { } t && t > TimeSpan.Zero ? new CancellationTokenSource(t) : new CancellationTokenSource();
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancel, timeoutCts.Token);
         try { await p.WaitForExitAsync(linked.Token).ConfigureAwait(false); }
         catch (OperationCanceledException)
         {
             cancelled = cancel.IsCancellationRequested;
             timedOut = !cancelled;
-            try { p.Kill(entireProcessTree: true); } catch { }
+            try { stopNote = (options.Stop ?? StopAll)(p); } catch { }
             try { await p.WaitForExitAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false); } catch { }
         }
         // 讓還在路上的輸出收完（孫行程還開著輸出的話不要一直等）
@@ -179,6 +207,7 @@ public static class CommandRunner
                 ExitCode = code,
                 TimedOut = timedOut,
                 Cancelled = cancelled,
+                StopNote = stopNote,
                 Tail = string.Join("\n", tail),
                 LastLine = lastLine,
                 LastErrorLine = lastError,
@@ -186,6 +215,13 @@ public static class CommandRunner
                 Duration = sw.Elapsed,
             };
         }
+    }
+
+    /// <summary>預設的停止方式：結束整個行程樹。</summary>
+    private static string? StopAll(Process p)
+    {
+        p.Kill(entireProcessTree: true);
+        return null;
     }
 
     /// <summary>從輸出串流讀到結尾，一行一行交給 <paramref name="lines"/>。</summary>
@@ -206,8 +242,9 @@ public static class CommandRunner
     public static string Summary(CommandResult r)
     {
         if (r.StartError != null) return "沒辦法執行：" + r.StartError;
-        if (r.Cancelled) return "已停止";
-        if (r.TimedOut) return $"超過時間，已停止（{Format(r.Duration)}）";
+        var note = r.StopNote is { Length: > 0 } n ? "；" + n : "";
+        if (r.Cancelled) return "已停止" + (note.Length > 0 ? "（" + note[1..] + "）" : "");
+        if (r.TimedOut) return $"超過時間，已停止（{Format(r.Duration)}{note}）";
         // 失敗時優先用錯誤輸出的最後一行（標準輸出和錯誤輸出是分開送來的，先後順序不一定）
         var last = r.ExitCode != 0 && r.LastErrorLine.Length > 0 ? r.LastErrorLine : r.LastLine;
         var line = last.Length > 40 ? last[..40] + "…" : last;

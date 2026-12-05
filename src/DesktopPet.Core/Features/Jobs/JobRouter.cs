@@ -10,7 +10,8 @@ namespace DesktopPet.Core.Features.Jobs;
 /// <item><term>POST /v1/relay</term><description><c>DesktopPet.exe signal …</c> 轉送的回報（只接受本機程式，不接受瀏覽器）。</description></item>
 /// <item><term>POST /v1/signal</term><description>任何程式的回報：<c>{"job":"build","state":"done","text":"成功"}</c>。</description></item>
 /// <item><term>POST /v1/web</term><description>瀏覽器擴充功能（claude.ai 對話）的回報。</description></item>
-/// <item><term>GET /v1/web/commands</term><description>擴充功能來拿「切到這個分頁」的要求。</description></item>
+/// <item><term>GET /v1/web/commands</term><description>擴充功能來拿「切到這個分頁」的要求（也包括盯哨的工作）。</description></item>
+/// <item><term>POST /v1/watch</term><description>擴充功能的盯哨：下載完成、網頁上盯著的東西變了。</description></item>
 /// </list>
 /// 處理函式在伺服器的背景執行緒上呼叫；<c>apply</c> 要自己切回 UI 執行緒。
 /// 這裡只收狀態回報，不會執行任何指令。
@@ -64,6 +65,14 @@ public sealed class JobRouter
                 _apply(s);
                 bool focus = TakeFocus(s.Key);
                 return SignalResponse.Ok(focus ? "{\"ok\":true,\"focus\":true}" : "{\"ok\":true}");
+            }
+
+            case ("POST", "/v1/watch"):
+            {
+                if (Parse(r.Body) is not { } o) return SignalResponse.Error(400, "內容要是 JSON 物件");
+                if (SignalPayloads.Watch(o) is not { } s) return SignalResponse.Error(400, "缺少 watch（盯哨的編號）");
+                _apply(s);
+                return SignalResponse.Ok();
             }
 
             case ("GET", "/v1/web/commands"):

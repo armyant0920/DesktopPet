@@ -3,17 +3,36 @@
 <head>
 <meta charset="utf-8">
 <style>
-  body { font: 13px/1.5 "Microsoft JhengHei UI", "Segoe UI", sans-serif; width: 260px; margin: 12px; color: #3a3226; background: #fffdf6; }
+  body { font: 13px/1.5 "Microsoft JhengHei UI", "Segoe UI", sans-serif; width: 300px; margin: 12px; color: #3a3226; background: #fffdf6; }
   h1 { font-size: 14px; margin: 0 0 8px; }
+  h2 { font-size: 13px; margin: 14px 0 4px; border-top: 1px solid #e6dcc0; padding-top: 10px; }
   .ok { color: #2f8a4a; } .bad { color: #c0461d; }
-  label { display: block; margin-top: 10px; }
-  input { width: 80px; }
-  p.small { font-size: 11px; color: #7a6e5a; }
+  label { display: block; margin-top: 6px; }
+  input[type=number] { width: 80px; }
+  p.small, .small { font-size: 11px; color: #7a6e5a; }
+  button { cursor: pointer; }
+  #pick { width: 100%; padding: 5px; margin-top: 4px; }
+  ul { list-style: none; padding: 0; margin: 6px 0 0; }
+  li { border: 1px solid #e6dcc0; border-radius: 6px; padding: 6px 8px; margin-bottom: 6px; background: #fff; }
+  li b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  li .v { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  li .act { margin-top: 4px; display: flex; gap: 6px; justify-content: flex-end; }
+  li .act button { font-size: 11px; }
 </style>
 </head>
 <body>
   <h1>DesktopPet 寵物小秘書</h1>
   <div id="status">檢查中…</div>
+
+  <h2>盯網頁上的東西</h2>
+  <button id="pick">盯這個頁面上的東西…</button>
+  <div class="small" id="pickMsg">在網頁上點選價格、數量、狀態…，每隔幾分鐘看一次，變了就讓寵物叫你。</div>
+  <ul id="watches"></ul>
+
+  <h2>下載</h2>
+  <label><input id="downloads" type="checkbox"> 下載完成（或失敗）時叫我（超過 3 秒的下載）</label>
+
+  <h2>設定</h2>
   <label>連接埠 <input id="port" type="number" min="1" max="65535"> <button id="save">儲存</button></label>
   <p class="small">和 DesktopPet 的 settings.json 裡 jobs.port 一樣（預設 47213）。<br>只會連到這台電腦（127.0.0.1）。</p>
   <script src="popup.js"></script>

@@ -28,6 +28,8 @@ public enum JobKind
     Timer,
     /// <summary>其他程式用 signal 回報的工作（建置腳本、CI…）。</summary>
     Signal,
+    /// <summary>瀏覽器擴充功能的盯哨：下載完成、網頁上盯著的東西變了。</summary>
+    Watch,
 }
 
 /// <summary>

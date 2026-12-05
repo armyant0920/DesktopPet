@@ -11,7 +11,8 @@ internal sealed class CommandDialog : Form
     private readonly TextBox _command, _folder;
     private readonly NumericUpDown _repeat, _timeout;
     private readonly ComboBox _notify;
-    private readonly Label _risk;
+    private readonly CheckBox _autoStart;
+    private readonly Label _risk, _hint;
 
     /// <summary>按了「執行」（true）或「只儲存」（false）。</summary>
     public bool RunNow { get; private set; }
@@ -23,6 +24,7 @@ internal sealed class CommandDialog : Form
         RepeatMinutes = Risky ? 0 : (int)_repeat.Value,
         TimeoutMinutes = (int)_timeout.Value,
         Notify = _notify.SelectedIndex switch { 1 => "failed", 2 => "changed", _ => "always" },
+        AutoStart = !Risky && _autoStart.Checked,
     };
 
     private bool Risky => CommandSafety.Risks(_command.Text).Count > 0;
@@ -38,10 +40,10 @@ internal sealed class CommandDialog : Form
         MinimizeBox = MaximizeBox = false;
         ShowInTaskbar = true;
         TopMost = true;
-        ClientSize = new Size(540, 350);
+        ClientSize = new Size(560, 420);
         Padding = new Padding(12);
 
-        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 7, AutoSize = false };
+        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 9, AutoSize = false };
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -86,9 +88,9 @@ internal sealed class CommandDialog : Form
         grid.SetColumnSpan(repeatRow, 2);
 
         var timeoutRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Dock = DockStyle.Fill };
-        _timeout = new NumericUpDown { Minimum = 1, Maximum = 600, Width = 70, Value = Math.Clamp(current?.TimeoutMinutes ?? 30, 1, 600) };
+        _timeout = new NumericUpDown { Minimum = 0, Maximum = 600, Width = 70, Value = Math.Clamp(current?.TimeoutMinutes ?? 30, 0, 600) };
         timeoutRow.Controls.Add(_timeout);
-        timeoutRow.Controls.Add(new Label { Text = "分鐘還沒跑完就停止", AutoSize = true, Padding = new Padding(4, 6, 0, 0) });
+        timeoutRow.Controls.Add(new Label { Text = "分鐘還沒跑完就停止（0 = 不限，給一直盯著的腳本）", AutoSize = true, Padding = new Padding(4, 6, 0, 0) });
         grid.Controls.Add(L("最多"), 0, 4);
         grid.Controls.Add(timeoutRow, 1, 4);
         grid.SetColumnSpan(timeoutRow, 2);
@@ -100,8 +102,20 @@ internal sealed class CommandDialog : Form
         grid.Controls.Add(_notify, 1, 5);
         grid.SetColumnSpan(_notify, 2);
 
-        _risk = new Label { AutoSize = true, MaximumSize = new Size(510, 0), ForeColor = Color.FromArgb(190, 70, 20), Padding = new Padding(0, 8, 0, 0) };
-        grid.Controls.Add(_risk, 0, 6);
+        _autoStart = new CheckBox
+        {
+            Text = "DesktopPet 開啟時自動開始（給一直盯著的腳本，例如每分鐘檢查網站）",
+            AutoSize = true, Checked = current?.AutoStart ?? false, Padding = new Padding(0, 4, 0, 0),
+        };
+        grid.Controls.Add(_autoStart, 0, 6);
+        grid.SetColumnSpan(_autoStart, 3);
+
+        _hint = new Label { AutoSize = true, MaximumSize = new Size(530, 0), ForeColor = Color.FromArgb(110, 100, 80), Padding = new Padding(0, 6, 0, 0) };
+        grid.Controls.Add(_hint, 0, 7);
+        grid.SetColumnSpan(_hint, 3);
+
+        _risk = new Label { AutoSize = true, MaximumSize = new Size(530, 0), ForeColor = Color.FromArgb(190, 70, 20), Padding = new Padding(0, 6, 0, 0) };
+        grid.Controls.Add(_risk, 0, 8);
         grid.SetColumnSpan(_risk, 3);
 
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, FlowDirection = FlowDirection.RightToLeft, Height = 36 };
@@ -110,13 +124,16 @@ internal sealed class CommandDialog : Form
         var run = new Button { Text = "執行", AutoSize = true };
         save.Click += (_, _) => Finish(false);
         run.Click += (_, _) => Finish(true);
-        buttons.Controls.AddRange(new Control[] { cancel, save, run });
+        var help = new LinkLabel { Text = "腳本怎麼跟寵物說話？", AutoSize = true, Padding = new Padding(0, 8, 40, 0) };
+        help.LinkClicked += (_, _) => MessageBox.Show(this, MarkerHelp, help.Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        buttons.Controls.AddRange(new Control[] { cancel, save, run, help });
 
         Controls.Add(grid);
         Controls.Add(buttons);
         AcceptButton = run;
         CancelButton = cancel;
         _command.TextChanged += (_, _) => UpdateRisk();
+        _folder.TextChanged += (_, _) => UpdateHint();
         UpdateRisk();
         ResumeLayout(true);
     }
@@ -146,11 +163,48 @@ internal sealed class CommandDialog : Form
     private void UpdateRisk()
     {
         var risks = CommandSafety.Risks(_command.Text);
-        _repeat.Enabled = risks.Count == 0;
+        _repeat.Enabled = _autoStart.Enabled = risks.Count == 0;
+        UpdateHint();
         _risk.Text = risks.Count == 0
             ? ""
             : "⚠ 這個指令可能" + string.Join("、", risks.Select(r => r.StartsWith("會", StringComparison.Ordinal) ? r[1..] : r))
-              + "。\n每次執行前都會再問你一次，而且不能自動重複。不確定的話請不要執行。";
+              + "。\n每次執行前都會再問你一次，而且不能自動重複、不能自動開始。不確定的話請不要執行。";
+    }
+
+    private const string MarkerHelp =
+        "寵物跑的腳本，每印出一行，寵物頭上就顯示最新的那一行；腳本結束時，結束代碼 0 = 完成，其他 = 失敗。\n\n"
+        + "想多說一點，就印出 ::pet 開頭的一行（這些行不會算在輸出裡）：\n\n"
+        + "::pet progress 40 正在壓縮　　進度條 40%\n"
+        + "::pet text 下載第 3 個檔案　　頭上的一句話\n"
+        + "::pet title 每日備份　　　　　標題\n"
+        + "::pet needs-you 請插入隨身碟　跳起來叫你（腳本繼續跑）\n"
+        + "::pet working 繼續　　　　　　回到進行中\n"
+        + "::pet done 有 3 個新檔案　　　開心地叫你（適合一直盯著的腳本）\n"
+        + "::pet failed 網站沒有回應　　 冒汗叫你\n"
+        + "::pet idle 監控中　　　　　　 沒事：寵物照常活動\n\n"
+        + "批次檔：echo ::pet progress 40\n"
+        + "PowerShell：Write-Output \"::pet progress 40\"\n"
+        + "Python：print(\"::pet progress 40\")\n\n"
+        + "要一直盯著（例如每分鐘檢查網站）：最多跑 0 分鐘（不限）＋「DesktopPet 開啟時自動開始」。";
+
+    /// <summary>找不到程式（沒安裝）、有視窗的程式：先提醒，不用等跑了才失敗。</summary>
+    private void UpdateHint()
+    {
+        string? hint = null;
+        var command = _command.Text.Trim();
+        if (command.Length > 0)
+        {
+            try
+            {
+                var folder = Environment.ExpandEnvironmentVariables(_folder.Text.Trim());
+                if (folder.Length == 0 || !Directory.Exists(folder)) folder = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                var exeDir = Path.GetDirectoryName(Environment.ProcessPath ?? "") ?? "";
+                var path = exeDir.Length > 0 ? CommandRunner.PathWith(exeDir) : Environment.GetEnvironmentVariable("PATH");
+                hint = Executables.Hint(command, path, Environment.GetEnvironmentVariable("PATHEXT"), folder);
+            }
+            catch { }
+        }
+        _hint.Text = hint == null ? "" : "ⓘ " + hint;
     }
 
     private void Finish(bool run)

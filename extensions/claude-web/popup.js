@@ -14,6 +14,86 @@ async function check() {
   }
 }
 
+function condText(c) {
+  switch (c?.type) {
+    case "up": return "數字變大時叫你";
+    case "down": return "數字變小時叫你";
+    case "below": return `低於 ${c.value} 時叫你`;
+    case "above": return `高於 ${c.value} 時叫你`;
+    case "contains": return `出現「${c.value}」時叫你`;
+    default: return "變了就叫你";
+  }
+}
+
+function ago(t) {
+  if (!t) return "還沒看過";
+  const s = Math.round((Date.now() - t) / 1000);
+  return s < 60 ? "剛剛" : s < 3600 ? `${Math.floor(s / 60)} 分鐘前` : `${Math.floor(s / 3600)} 小時前`;
+}
+
+async function listWatches() {
+  const { watches = [] } = await chrome.storage.local.get("watches");
+  const ul = $("watches");
+  ul.textContent = "";
+  for (const w of watches) {
+    const li = document.createElement("li");
+    const b = document.createElement("b");
+    b.textContent = w.name;
+    b.title = w.url;
+    const v = document.createElement("div");
+    v.className = "v";
+    v.textContent = w.last ?? "（還沒讀到）";
+    v.title = w.last ?? "";
+    const meta = document.createElement("div");
+    meta.className = "small";
+    meta.textContent = `每 ${w.intervalMin} 分鐘・${condText(w.cond)}・${ago(w.lastCheck)}看過` + (w.fails ? `・找不到 ${w.fails} 次` : "");
+    const act = document.createElement("div");
+    act.className = "act";
+    const now = document.createElement("button");
+    now.textContent = "現在看一次";
+    now.onclick = async () => {
+      now.disabled = true;
+      now.textContent = "看中…";
+      await chrome.runtime.sendMessage({ type: "watch-check", id: w.id });
+      listWatches();
+    };
+    const del = document.createElement("button");
+    del.textContent = "不盯了";
+    del.onclick = async () => {
+      await chrome.runtime.sendMessage({ type: "watch-remove", id: w.id });
+      listWatches();
+    };
+    act.append(now, del);
+    li.append(b, v, meta, act);
+    ul.append(li);
+  }
+}
+
+// 盯這個頁面：先取得這個網站的權限（之後才能在背景重新整理、讀取），再把選取工具放進頁面
+$("pick").addEventListener("click", async () => {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  let origin;
+  try { origin = new URL(tab.url).origin; } catch (e) { origin = null; }
+  if (!tab || !origin || !/^https?:/.test(origin)) {
+    $("pickMsg").innerHTML = '<span class="bad">這個頁面不能盯（只能盯一般的網頁）。</span>';
+    return;
+  }
+  const granted = await chrome.permissions.request({ origins: [origin + "/*"] }).catch(() => false);
+  if (!granted) {
+    $("pickMsg").innerHTML = '<span class="bad">要允許讀取這個網站，才能在背景幫你看。</span>';
+    return;
+  }
+  try {
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["picker.js"] });
+    window.close();
+  } catch (e) {
+    $("pickMsg").innerHTML = '<span class="bad">沒辦法在這個頁面上選：' + String(e.message || e).replace(/</g, "&lt;") + "</span>";
+  }
+});
+
+$("downloads").addEventListener("change", () => chrome.storage.local.set({ downloads: $("downloads").checked }));
+chrome.storage.local.get("downloads").then(({ downloads }) => { $("downloads").checked = downloads !== false; });
+
 $("save").addEventListener("click", async () => {
   const p = Number($("port").value);
   if (p > 0 && p < 65536) await chrome.storage.local.set({ port: p });
@@ -21,3 +101,4 @@ $("save").addEventListener("click", async () => {
 });
 
 check();
+listWatches();

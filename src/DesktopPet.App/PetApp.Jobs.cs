@@ -10,9 +10,9 @@ namespace DesktopPet.App;
 /// 寵物替你做的工作：每隻寵物同時負責一份工作，用肢體語言回報（專心做事、跳起來叫你、開心地抱著結果）。
 /// <list type="bullet">
 /// <item>Claude Code 的 session（hooks → <c>DesktopPet.exe signal claude-code</c> → 本機回報）</item>
-/// <item>claude.ai 的對話（瀏覽器擴充功能 → 本機回報，實驗中）</item>
+/// <item>claude.ai 的對話、盯網頁上的東西、下載（瀏覽器擴充功能 → 本機回報，實驗中）</item>
 /// <item>其他程式的回報（<c>DesktopPet.exe signal --job … --state …</c> 或 POST /v1/signal）</item>
-/// <item>寵物替你跑的指令、計時與番茄鐘</item>
+/// <item>寵物替你跑的指令（腳本可以用 <c>::pet</c> 開頭的一行跟寵物說話）、計時與番茄鐘</item>
 /// </list>
 /// 誰負責哪份工作由 <see cref="JobBoard"/> 決定；這裡負責回報伺服器、頭上的對話框、小卡、選單、指令與計時。
 /// </summary>
@@ -43,6 +43,12 @@ internal sealed partial class PetApp
         /// <summary>最新一行輸出（背景執行緒寫入）與上次顯示的那一行。</summary>
         public volatile string? Latest;
         public string? Shown;
+        /// <summary>腳本對寵物說的話（<c>::pet …</c>），還沒套用的部分（背景執行緒合併，UI 執行緒套用）。</summary>
+        public PetMarker? Marker;
+        /// <summary>腳本自己在說話（用過 ::pet text 之類）：一般的輸出就不再顯示在頭上。</summary>
+        public volatile bool Talks;
+        /// <summary>腳本取的標題（::pet title）。</summary>
+        public string? Title;
     }
 
     private sealed class TimerRun
@@ -70,9 +76,14 @@ internal sealed partial class PetApp
         };
         _jobTimer.Start();
         // 設定好要重複的指令：一個間隔之後開始跑（有風險的指令不會自動跑）
+        // 開機自動開始的（一直盯著的腳本）過幾秒就開始；設定了重複的，一個間隔之後繼續跑
+        int stagger = 0;
         foreach (var h in _pets)
-            if (h.Entry.Command is { RepeatMinutes: > 0 } c && CommandSafety.Risks(c.Command).Count == 0)
-                CommandState(h).NextRun = DateTime.Now.AddMinutes(c.RepeatMinutes);
+        {
+            if (h.Entry.Command is not { } c || CommandSafety.Risks(c.Command).Count > 0) continue;
+            if (c.AutoStart) CommandState(h).NextRun = DateTime.Now.AddSeconds(5 + 2 * stagger++);
+            else if (c.RepeatMinutes > 0) CommandState(h).NextRun = DateTime.Now.AddMinutes(c.RepeatMinutes);
+        }
     }
 
     private void StartServer()
@@ -153,12 +164,14 @@ internal sealed partial class PetApp
         foreach (var h in _pets.ToList())
         {
             if (_timers.TryGetValue(h.WorkerKey, out var run)) ApplyTimer(h, run);
-            if (_commands.TryGetValue(h.WorkerKey, out var cmd) && cmd.Running && cmd.Latest is { } line && !ReferenceEquals(line, cmd.Shown))
+            _commands.TryGetValue(h.WorkerKey, out var cmd);
+            if (cmd is { Running: true }) ApplyMarkers(h, cmd);
+            if (cmd is { Running: true, Talks: false } && cmd.Latest is { } line && !ReferenceEquals(line, cmd.Shown))
             {
                 cmd.Shown = line;
                 _jobs.Apply(new JobSignal(CommandKey(h), JobKind.Command, null) { Text = ClaudeHooks.FirstLine(line, 60) }, h.WorkerKey);
             }
-            else if (cmd != null && !cmd.Running)
+            else if (cmd is { Running: false })
             {
                 if (cmd.NextRun is { } due && now >= due) RunCommand(h, scheduled: true);
                 // 只跑一次的指令：看過結果一陣子之後收掉，寵物可以接別的工作
@@ -256,7 +269,7 @@ internal sealed partial class PetApp
     }
 
     private static bool CanGoTo(Job job)
-        => job.Kind == JobKind.Web && !job.Ended || job.Window != 0 && Native.IsWindow(new IntPtr(job.Window));
+        => job.Kind is (JobKind.Web or JobKind.Watch) && !job.Ended || job.Window != 0 && Native.IsWindow(new IntPtr(job.Window));
 
     /// <summary>切到工作所在的視窗（終端機、VS Code、瀏覽器分頁）。</summary>
     private bool GoTo(Job job)
@@ -271,9 +284,9 @@ internal sealed partial class PetApp
                 return true;
             }
         }
-        if (job.Kind == JobKind.Web && !job.Ended && _router != null)
+        if (job.Kind is (JobKind.Web or JobKind.Watch) && !job.Ended && _router != null)
         {
-            // 由擴充功能切到那個分頁（幾秒內）
+            // 由擴充功能切到那個分頁（幾秒內）；下載的話打開所在的資料夾
             _router.RequestWebFocus(job.Key);
             return true;
         }
@@ -415,7 +428,7 @@ internal sealed partial class PetApp
             _jobs.Apply(new JobSignal(CommandKey(h), JobKind.Command, JobState.Idle)
             {
                 Title = CommandTitle(c.Command),
-                Text = c.RepeatMinutes > 0 ? $"每 {c.RepeatMinutes} 分鐘跑一次" : "準備好了，叫我就跑",
+                Text = c.RepeatMinutes > 0 ? $"每 {c.RepeatMinutes} 分鐘跑一次" : c.AutoStart ? "DesktopPet 開啟時會自動開始" : "準備好了，叫我就跑",
                 Detail = "> " + c.Command,
             }, h.WorkerKey);
     }
@@ -444,6 +457,11 @@ internal sealed partial class PetApp
         var exe = AppExe;
         var env = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase) { ["DESKTOPPET"] = exe };
         if (Path.GetDirectoryName(exe) is { Length: > 0 } dir) env["PATH"] = CommandRunner.PathWith(dir);
+        // Python 的輸出接到寵物（不是主控台）時會整批緩衝、用系統字碼頁：
+        // 讓它一行一行馬上送出（::pet 的那幾行才不會等到結束才出現），並用 UTF-8（印 emoji 不會出錯）。
+        // 你自己設過的就不動。
+        foreach (var (name, value) in new[] { ("PYTHONUNBUFFERED", "1"), ("PYTHONIOENCODING", "utf-8") })
+            if (Environment.GetEnvironmentVariable(name) == null) env[name] = value;
         return env;
     }
 
@@ -483,18 +501,35 @@ internal sealed partial class PetApp
             Title = title, Text = "執行中…", Detail = $"> {c.Command}\n（在 {folder}）", Progress = null,
         }, h.WorkerKey);
 
-        // 執行中：最新一行輸出（每秒顯示在頭上一次，見 JobTick）
+        // 執行中：最新一行輸出（每秒顯示在頭上一次，見 JobTick）；腳本對寵物說的話（::pet）
         run.Latest = run.Shown = null;
+        run.Talks = false;
+        run.Title = null;
+        lock (run) run.Marker = null;
         void OnLine(string line)
         {
             if (line.Trim().Length > 0) run.Latest = line.Trim();
+        }
+        void OnMarker(PetMarker m)
+        {
+            lock (run) run.Marker = Merge(run.Marker, m);
+            if (m.Text != null) run.Talks = true;
+            // 狀態變了（叫你、完成…）馬上反應；進度、一句話每秒套用一次
+            if (m.State != null) _ui.Post(_ => { if (!_disposed && _pets.Contains(h)) ApplyMarkers(h, run); }, null);
         }
 
         CommandResult r;
         try
         {
-            r = await CommandRunner.RunAsync(c.Command, folder, TimeSpan.FromMinutes(Math.Max(1, c.TimeoutMinutes)),
-                ConsoleEncoding.Value, OnLine, run.Cts.Token, CommandEnvironment());
+            r = await CommandRunner.RunAsync(c.Command, folder, new CommandOptions
+            {
+                Timeout = c.TimeoutMinutes > 0 ? TimeSpan.FromMinutes(c.TimeoutMinutes) : null,
+                Fallback = ConsoleEncoding.Value,
+                OnLine = OnLine,
+                OnMarker = OnMarker,
+                Environment = CommandEnvironment(),
+                Stop = ProcessTree.StopSparingWindows,
+            }, run.Cts.Token);
         }
         catch (Exception ex)
         {
@@ -520,8 +555,34 @@ internal sealed partial class PetApp
         var detail = $"> {c.Command}\n{r.Tail}\n\n（{summary}，花了 {CommandRunner.Format(r.Duration)}，{DateTime.Now:HH:mm} 結束）";
         var state = !call ? JobState.Idle : r.Succeeded ? JobState.Done : JobState.Failed;
         var text = c.Notify == "changed" && changed && r.Succeeded ? "輸出變了：" + summary : summary;
-        _jobs.Apply(new JobSignal(key, JobKind.Command, state) { Title = title, Text = text, Detail = detail, Progress = null }, h.WorkerKey);
+        lock (run) run.Marker = null;
+        _jobs.Apply(new JobSignal(key, JobKind.Command, state) { Title = run.Title ?? title, Text = text, Detail = detail, Progress = null }, h.WorkerKey);
         if (c.RepeatMinutes > 0 && risks.Count == 0) run.NextRun = DateTime.Now.AddMinutes(c.RepeatMinutes);
+    }
+
+    private static PetMarker Merge(PetMarker? a, PetMarker b) => a == null ? b : new PetMarker
+    {
+        State = b.State ?? a.State,
+        Text = b.Text ?? a.Text,
+        Progress = b.Progress ?? a.Progress,
+        Title = b.Title ?? a.Title,
+    };
+
+    /// <summary>套用腳本說的話（::pet）：狀態、一句話、進度、標題。</summary>
+    private void ApplyMarkers(PetHost h, CommandRun run)
+    {
+        PetMarker? m;
+        lock (run)
+        {
+            m = run.Marker;
+            run.Marker = null;
+        }
+        if (m == null || !run.Running) return;
+        if (m.Title != null) run.Title = m.Title;
+        _jobs.Apply(new JobSignal(CommandKey(h), JobKind.Command, m.State)
+        {
+            Title = m.Title, Text = m.Text, Progress = m.Progress,
+        }, h.WorkerKey);
     }
 
     // ───────── 計時 ─────────
@@ -640,7 +701,7 @@ internal sealed partial class PetApp
         menu.DropDownItems.Add(timer);
 
         menu.DropDownItems.Add(new ToolStripSeparator());
-        var agents = Item("自動接 AI 的工作（Claude Code、claude.ai）", () =>
+        var agents = Item("自動接回報來的工作（Claude Code、claude.ai、瀏覽器盯哨、其他程式）", () =>
         {
             h.Entry.AcceptsAgents = !(h.Entry.AcceptsAgents ?? true) ? null : false;
             _settings.Save();
@@ -676,7 +737,7 @@ internal sealed partial class PetApp
         }
         menu.DropDownItems.Add(new ToolStripSeparator());
         menu.DropDownItems.Add(Item("連接 Claude Code…", ShowClaudeHooks));
-        menu.DropDownItems.Add(Item("claude.ai 擴充功能（實驗中）…", ShowBrowserExtension));
+        menu.DropDownItems.Add(Item("瀏覽器擴充功能（claude.ai、盯網頁、下載）…", ShowBrowserExtension));
         menu.DropDownItems.Add(Item("讓其他程式回報…", ShowSignalHelp));
         menu.DropDownItems.Add(new ToolStripSeparator());
         var enabled = Item($"接收工作回報（本機 {_settings.Jobs.Port}）" + (_serverError != null && _server == null ? "：沒辦法啟動" : ""), () =>
@@ -706,16 +767,21 @@ internal sealed partial class PetApp
     {
         var dir = AppPaths.BrowserExtension;
         var answer = AskTopmost(
-            "claude.ai 擴充功能（實驗中）：在瀏覽器裡用 claude.ai 時，寵物也會看著每個對話：\n"
-            + "回覆中 → 專心工作；回覆完 → 開心地叫你；點寵物 → 切到那個分頁。\n\n"
+            "瀏覽器擴充功能「DesktopPet 寵物小秘書」（實驗中）：\n"
+            + "・claude.ai：回覆中 → 寵物專心工作；回覆完 → 開心地叫你；點寵物 → 切到那個分頁。\n"
+            + "・盯網頁上的東西：價格、數量、狀態…變了（或高於／低於某個數字）時寵物叫你；"
+            + "不會自己更新的網頁可以定時重新整理。按擴充功能的圖示 →「盯這個頁面上的東西…」。\n"
+            + "・下載：比較久的下載會讓寵物顯示進度，下載完叫你。\n\n"
             + "安裝方法（Chrome／Edge）：\n"
             + "1. 打開 chrome://extensions（Edge：edge://extensions）\n"
             + "2. 打開右上角的「開發人員模式」\n"
             + "3. 按「載入未封裝項目」，選這個資料夾：\n"
-            + dir + "\n\n"
-            + "擴充功能只會讀 claude.ai 頁面上的狀態（有沒有在回覆、對話標題），只送到這台電腦上的 DesktopPet。\n\n"
+            + dir + "\n"
+            + "（已經裝過舊版的：在擴充功能頁面按它的「重新載入」↻）\n\n"
+            + "擴充功能只讀你選的東西和 claude.ai 的狀態，只送到這台電腦上的 DesktopPet；"
+            + "要盯的網站在你選的時候才會請你允許。\n\n"
             + "要現在打開這個資料夾嗎？",
-            "claude.ai 擴充功能", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+            "瀏覽器擴充功能", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
         if (answer == DialogResult.Yes) OpenPath(dir);
     }
 
@@ -731,6 +797,8 @@ internal sealed partial class PetApp
             + "其他：--title 標題　--progress 0.5　--detail 詳細內容　--ended（工作結束）\n\n"
             + $"也可以直接 POST JSON 到 http://127.0.0.1:{_settings.Jobs.Port}/v1/signal：\n"
             + "{\"job\":\"build\",\"state\":\"done\",\"text\":\"建置成功\"}\n\n"
+            + "寵物替你跑的腳本更簡單：直接印出 ::pet 開頭的一行，例如 echo ::pet progress 40 正在壓縮、"
+            + "echo ::pet needs-you 請插入隨身碟（「幫我跑指令」對話框裡有說明）。\n\n"
             + "要把範例複製到剪貼簿嗎？",
             "讓其他程式回報", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
         if (answer == DialogResult.Yes)

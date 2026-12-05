@@ -155,6 +155,7 @@ internal sealed class JobCard : Form
     {
         JobKind.ClaudeCode => "Claude Code",
         JobKind.Web => "claude.ai",
+        JobKind.Watch => "瀏覽器盯哨",
         JobKind.Command => "指令",
         JobKind.Timer => "計時",
         _ => "回報",
