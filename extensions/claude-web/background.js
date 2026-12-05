@@ -244,7 +244,8 @@ async function readWatch(w) {
     tab = await chrome.tabs.create({ url: w.url, active: false });
     opened = true;
     await waitLoaded(tab.id, 30000);
-  } else if (w.reload !== false && !(await isViewed(tab))) {
+  } else if (tab.discarded || (w.reload !== false && !(await isViewed(tab)))) {
+    // 被瀏覽器丟掉的分頁（記憶體不夠、睡眠中）讀不到東西：沒勾重新整理也要先載入
     const loaded = waitLoaded(tab.id, 30000);
     await chrome.tabs.reload(tab.id);
     await loaded;

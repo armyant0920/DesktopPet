@@ -8,3 +8,6 @@ obj/
 /out/
 /preview/
 TestResults/
+# 瀏覽器的「封裝擴充功能」做出來的檔案（.pem 是私密金鑰，不要提交）
+*.crx
+*.pem
