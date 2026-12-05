@@ -722,4 +722,76 @@ public class JobTests
         Assert.Equal(200, Post("{\"watch\":\"dl-7\",\"ended\":true}").Status);
         Assert.True(b.Get("watch:dl-7")!.Ended);
     }
+
+    [Fact]
+    public void WatchesCanAskForAPetAndStayWithIt()
+    {
+        var (b, c, _) = Board();
+        b.AddWorker(1, acceptsAgents: true);
+        b.AddWorker(2, acceptsAgents: false); // 粉紅：不自動接工作，只負責指定給牠的
+        b.AddWorker(3, acceptsAgents: true);
+        var kinds = new Dictionary<int, string> { [1] = "bobo", [2] = "mochi", [3] = "spark" };
+        b.PetOf = k => kinds.GetValueOrDefault(k);
+        var router = new JobRouter(s => b.Apply(s));
+        void Post(string body) => Assert.Equal(200, router.Handle(new SignalRequest("POST", "/v1/watch", "", "chrome-extension://abc", body)).Status);
+
+        // 指定給麻糬：就算牠沒勾「自動接」也交給牠
+        Post("{\"watch\":\"el-amy\",\"title\":\"Amy\",\"state\":\"done\",\"text\":\"你還有多少token?\",\"pet\":\"MOCHI\"}");
+        var amy = b.Get("watch:el-amy")!;
+        Assert.Equal(2, amy.Worker);
+        Assert.Equal("MOCHI", amy.Pet);
+
+        // 沒指定的不會交給不自動接的麻糬
+        Post("{\"watch\":\"el-bob\",\"title\":\"Bob\",\"state\":\"done\",\"text\":\"開會囉\"}");
+        Assert.NotEqual(2, b.Get("watch:el-bob")!.Worker);
+
+        // 麻糬在忙（Amy 還沒看）：另一個指定給麻糬的盯哨先交給別隻
+        Post("{\"watch\":\"el-cat\",\"title\":\"Cat\",\"state\":\"done\",\"text\":\"嗨\",\"pet\":\"mochi\"}");
+        Assert.NotNull(b.Get("watch:el-cat")!.Worker);
+        Assert.NotEqual(2, b.Get("watch:el-cat")!.Worker);
+
+        // 同一個盯哨收掉之後再來：交給上次負責的寵物（每個聊天對象有固定的寵物）
+        int bobPet = b.Get("watch:el-bob")!.Worker!.Value;
+        b.Acknowledge("watch:el-bob");
+        c.Add(b.SignalKeep.TotalSeconds + 1);
+        b.Tick();
+        Assert.Null(b.Get("watch:el-bob"));
+        Post("{\"watch\":\"el-bob\",\"title\":\"Bob\",\"state\":\"done\",\"text\":\"人呢？\"}");
+        Assert.Equal(bobPet, b.Get("watch:el-bob")!.Worker);
+
+        // 空字串 = 不再指定
+        Post("{\"watch\":\"el-amy\",\"pet\":\"\"}");
+        Assert.Null(b.Get("watch:el-amy")!.Pet);
+    }
+
+    [Fact]
+    public void QuietWatchesOnlyShowTheBubble()
+    {
+        var (b, _, _) = Board();
+        b.AddWorker(1, acceptsAgents: true);
+        var router = new JobRouter(s => b.Apply(s));
+        router.Handle(new SignalRequest("POST", "/v1/watch", "", "chrome-extension://abc",
+            "{\"watch\":\"el-1\",\"title\":\"群組\",\"state\":\"done\",\"text\":\"午餐吃什麼\",\"quiet\":true}"));
+        var j = b.Get("watch:el-1")!;
+        Assert.True(j.Quiet);
+        Assert.True(j.Pending); // 對話框照樣顯示，等你看
+        router.Handle(new SignalRequest("POST", "/v1/watch", "", "chrome-extension://abc", "{\"watch\":\"el-1\",\"quiet\":false}"));
+        Assert.False(j.Quiet);
+        router.Handle(new SignalRequest("POST", "/v1/watch", "", "chrome-extension://abc", "{\"watch\":\"el-1\",\"text\":\"x\"}"));
+        Assert.False(j.Quiet); // 沒寫 = 不變
+    }
+
+    [Fact]
+    public void ThePetListIsAvailableToTheExtension()
+    {
+        var router = new JobRouter(_ => { });
+        router.SetPets(new[] { new PetChoice("mochi", "麻糬"), new PetChoice("spark", "霹霹"), new PetChoice("mochi", "麻糬") });
+        var r = router.Handle(new SignalRequest("GET", "/v1/pets", "", "chrome-extension://abc", ""));
+        Assert.Equal(200, r.Status);
+        var o = System.Text.Json.Nodes.JsonNode.Parse(r.Json)!;
+        var pets = o["pets"]!.AsArray();
+        Assert.Equal(2, pets.Count);
+        Assert.Equal("mochi", (string?)pets[0]!["id"]);
+        Assert.Equal("麻糬", (string?)pets[0]!["name"]);
+    }
 }

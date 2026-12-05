@@ -46,7 +46,12 @@ async function listWatches() {
     v.title = w.last ?? "";
     const meta = document.createElement("div");
     meta.className = "small";
-    meta.textContent = `每 ${w.intervalMin} 分鐘・${condText(w.cond)}・${ago(w.lastCheck)}看過` + (w.fails ? `・找不到 ${w.fails} 次` : "");
+    const how = w.live
+      ? (w.away ? "即時（分頁沒開，暫停中）" : "即時")
+      : `每 ${w.intervalMin} 分鐘${w.reload ? "（先重新整理）" : ""}`;
+    meta.textContent = `${how}・${condText(w.cond)}・${ago(w.lastCheck)}看過`
+      + (w.petName ? `・交給${w.petName}` : "") + (w.quiet ? "・安靜" : "")
+      + (w.fails ? `・找不到 ${w.fails} 次` : "");
     const act = document.createElement("div");
     act.className = "act";
     const now = document.createElement("button");
@@ -57,16 +62,33 @@ async function listWatches() {
       await chrome.runtime.sendMessage({ type: "watch-check", id: w.id });
       listWatches();
     };
+    const edit = document.createElement("button");
+    edit.textContent = "改設定…";
+    edit.onclick = () => editWatch(w);
     const del = document.createElement("button");
     del.textContent = "不盯了";
     del.onclick = async () => {
       await chrome.runtime.sendMessage({ type: "watch-remove", id: w.id });
       listWatches();
     };
-    act.append(now, del);
+    act.append(now, edit, del);
     li.append(b, v, meta, act);
     ul.append(li);
   }
+}
+
+// 改設定：切到（或打開）盯著的網頁，放進選取工具並填好原本的設定。
+// 切分頁時這個小視窗會關掉，所以交給背景去做；網站的權限要在這裡（你按了按鈕）先確認。
+async function editWatch(w) {
+  let origin;
+  try { origin = new URL(w.url).origin; } catch (e) { return; }
+  const granted = await chrome.permissions.request({ origins: [origin + "/*"] }).catch(() => false);
+  if (!granted) {
+    $("pickMsg").innerHTML = '<span class="bad">要允許讀取這個網站，才能改設定。</span>';
+    return;
+  }
+  await chrome.runtime.sendMessage({ type: "watch-edit", id: w.id }).catch(() => {});
+  window.close();
 }
 
 // 盯這個頁面：先取得這個網站的權限（之後才能在背景重新整理、讀取），再把選取工具放進頁面

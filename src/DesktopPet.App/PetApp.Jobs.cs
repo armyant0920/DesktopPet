@@ -66,6 +66,8 @@ internal sealed partial class PetApp
     {
         _jobs.Changed += OnJobChanged;
         _jobs.WorkerWanted += OnWorkerWanted;
+        // 指定給某種寵物的盯哨：住在資料夾裡、資料夾沒開的，還有正在離開的小幫手不算
+        _jobs.PetOf = key => HostOf(key) is { Away: false } h && !_leaving.ContainsKey(h) ? h.Pet.Def.Id : null;
         _router = new JobRouter(s => _ui.Post(_ => { if (!_disposed) _jobs.Apply(s); }, null));
         if (_settings.Jobs.Enabled) StartServer();
         _jobTimer = new System.Windows.Forms.Timer { Interval = 1000 };
@@ -151,7 +153,9 @@ internal sealed partial class PetApp
     {
         _jobs.SetAcceptsAgents(h.WorkerKey, AcceptsAgents(h));
         var job = _jobs.JobOf(h.WorkerKey);
-        if (job is { Ended: false }) h.Pet.SetWork(job.State, job.Seen);
+        // 安靜的工作（例如設成安靜的盯哨）：只顯示對話框，寵物照常活動，不跳起來叫你
+        if (job is { Ended: false, Quiet: true, Pending: true }) h.Pet.SetWork(null, true);
+        else if (job is { Ended: false }) h.Pet.SetWork(job.State, job.Seen);
         else h.Pet.SetWork(null, true);
     }
 
@@ -160,6 +164,8 @@ internal sealed partial class PetApp
         var now = DateTime.Now;
         double t = _clock.Elapsed.TotalSeconds;
         _jobs.Tick();
+        // 擴充功能讓你挑「交給哪一隻」：只列自己的寵物（不列臨時小幫手）
+        _router?.SetPets(_pets.Where(h => !h.Temporary).Select(h => new PetChoice(h.Pet.Def.Id, h.Pet.Def.Name)));
 
         foreach (var h in _pets.ToList())
         {
@@ -769,8 +775,8 @@ internal sealed partial class PetApp
         var answer = AskTopmost(
             "瀏覽器擴充功能「DesktopPet 寵物小秘書」（實驗中）：\n"
             + "・claude.ai：回覆中 → 寵物專心工作；回覆完 → 開心地叫你；點寵物 → 切到那個分頁。\n"
-            + "・盯網頁上的東西：價格、數量、狀態…變了（或高於／低於某個數字）時寵物叫你；"
-            + "不會自己更新的網頁可以定時重新整理。按擴充功能的圖示 →「盯這個頁面上的東西…」。\n"
+            + "・盯網頁上的東西：聊天訊息、價格、數量、狀態…變了（或高於／低於某個數字）時寵物叫你；"
+            + "聊天這種會自己更新的網頁即時通知，其他的網頁可以定時重新整理。按擴充功能的圖示 →「盯這個頁面上的東西…」。\n"
             + "・下載：比較久的下載會讓寵物顯示進度，下載完叫你。\n\n"
             + "安裝方法：\n"
             + "1. 打開 edge://extensions（Chrome：chrome://extensions）\n"

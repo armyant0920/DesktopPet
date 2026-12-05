@@ -40,6 +40,11 @@ public sealed class JobBoard
     private readonly HashSet<string> _wanted = new(StringComparer.Ordinal);
 
     public Func<DateTime> Clock { get; set; } = () => DateTime.Now;
+    /// <summary>
+    /// 寵物是哪一種（worker key → 品種 id）：給指定了 <see cref="Job.Pet"/> 的工作挑寵物用。
+    /// 不能接工作的寵物（例如住在資料夾裡、資料夾沒開）回傳 null。
+    /// </summary>
+    public Func<int, string?>? PetOf { get; set; }
     /// <summary>沒在做事（看過、待命）多久的 AI 工作可以把寵物讓給新的工作（從進入目前的狀態算起）。</summary>
     public TimeSpan ReleaseAfter { get; set; } = TimeSpan.FromMinutes(10);
     /// <summary>瀏覽器分頁多久沒有回報就當作關掉了（擴充功能每幾秒回報一次）。</summary>
@@ -130,6 +135,8 @@ public sealed class JobBoard
         if (s.Progress != null) job.Progress = Math.Clamp(s.Progress.Value, 0, 1);
         if (s.Window != 0) job.Window = s.Window;
         if (s.Group != null) job.Group = s.Group;
+        if (s.Pet != null) job.Pet = s.Pet.Trim() is { Length: > 0 } pet ? pet : null;
+        if (s.Quiet is { } quiet) job.Quiet = quiet;
         job.Updated = now;
 
         if (s.State is { } st)
@@ -231,9 +238,10 @@ public sealed class JobBoard
     }
 
     /// <summary>這隻寵物現在可以接新的 AI 工作嗎？（沒工作、工作結束了、或負責的工作已經安靜很久）</summary>
-    private bool IsFree(JobWorker w, DateTime now)
+    private bool IsFree(JobWorker w, DateTime now, bool requested = false)
     {
-        if (!w.AcceptsAgents) return false;
+        // 指定給這種寵物的工作：牠沒勾「自動接回報來的工作」也可以接（例如讓一隻寵物只負責某個聊天對象）
+        if (!w.AcceptsAgents && !requested) return false;
         var cur = JobOf(w.Key);
         // 用「進入目前狀態多久了」而不是「多久沒回報」：瀏覽器分頁每幾秒就回報一次（心跳），但可能早就沒事了
         return cur == null || cur.Ended
@@ -245,8 +253,11 @@ public sealed class JobBoard
         // 已經有人負責了（例如 WorkerWanted 的處理函式馬上加了一隻寵物，牠就接走了）
         if (!IsAgentKind(job.Kind) || job.Worker != null) return;
         var now = Clock();
-        var pick = _workers.Where(w => IsFree(w, now))
-            .OrderBy(w => job.Group != null && w.LastGroup == job.Group ? 0 : 1)
+        bool Requested(JobWorker w)
+            => job.Pet != null && PetOf?.Invoke(w.Key) is { } id && string.Equals(id, job.Pet, StringComparison.OrdinalIgnoreCase);
+        var pick = _workers.Where(w => IsFree(w, now, Requested(w)))
+            .OrderBy(w => Requested(w) ? 0 : 1)
+            .ThenBy(w => job.Group != null && w.LastGroup == job.Group ? 0 : 1)
             .ThenBy(w => w.Temporary ? 1 : 0)
             .ThenBy(w => w.FreeSince)
             .FirstOrDefault();

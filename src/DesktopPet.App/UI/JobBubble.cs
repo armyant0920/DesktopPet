@@ -87,15 +87,22 @@ internal sealed class JobBubble : Form
         Relayout();
     }
 
+    /// <summary>一句話最多顯示幾行（聊天訊息、回覆的開頭；更多的在小卡裡）。</summary>
+    private const int MaxLines = 3;
+    private const TextFormatFlags TextFlags = TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.EndEllipsis;
+    private int _textH;
+
     private void Relayout()
     {
         _dpi = DeviceDpi / 96f;
         int pad = (int)(8 * _dpi), maxW = (int)(260 * _dpi), dot = (int)(8 * _dpi);
         var flags = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis;
         var t1 = TextRenderer.MeasureText(_title, _bold, new Size(maxW, 100), flags);
-        var t2 = TextRenderer.MeasureText(_text, _normal, new Size(maxW, 100), flags);
+        var t2 = TextRenderer.MeasureText(_text, _normal, new Size(maxW, 1000), TextFlags);
+        int lineH = TextRenderer.MeasureText("Ag", _normal).Height;
+        _textH = Math.Clamp(t2.Height, lineH, lineH * MaxLines);
         int w = Math.Min(maxW, Math.Max(t1.Width + dot + (int)(4 * _dpi), t2.Width)) + pad * 2;
-        int h = t1.Height + t2.Height + pad * 2 - (int)(2 * _dpi) + (_progress != null ? (int)(6 * _dpi) : 0) + (int)(6 * _dpi);
+        int h = t1.Height + _textH + pad * 2 - (int)(2 * _dpi) + (_progress != null ? (int)(6 * _dpi) : 0) + (int)(6 * _dpi);
         Size = new Size(Math.Max(w, (int)(60 * _dpi)), h);
         Invalidate();
     }
@@ -128,10 +135,10 @@ internal sealed class JobBubble : Form
         using (var b = new SolidBrush(color)) g.FillEllipse(b, pad, pad + (lineH - dot) / 2, dot, dot);
         TextRenderer.DrawText(g, _title, _bold, new Rectangle(pad + dot + (int)(4 * _dpi), pad - (int)(1 * _dpi), Width - pad * 2 - dot, lineH), Color.FromArgb(50, 44, 34), flags);
         int y2 = pad + lineH - (int)(2 * _dpi);
-        TextRenderer.DrawText(g, _text, _normal, new Rectangle(pad, y2, Width - pad * 2, lineH), Color.FromArgb(70, 64, 54), flags);
+        TextRenderer.DrawText(g, _text, _normal, new Rectangle(pad, y2, Width - pad * 2, _textH), Color.FromArgb(70, 64, 54), TextFlags);
         if (_progress is { } p)
         {
-            int y3 = y2 + lineH + (int)(1 * _dpi), bw = Width - pad * 2, bh = Math.Max(2, (int)(3 * _dpi));
+            int y3 = y2 + _textH + (int)(1 * _dpi), bw = Width - pad * 2, bh = Math.Max(2, (int)(3 * _dpi));
             using var track = new SolidBrush(Color.FromArgb(230, 224, 205));
             using var fill = new SolidBrush(color);
             g.FillRectangle(track, pad, y3, bw, bh);

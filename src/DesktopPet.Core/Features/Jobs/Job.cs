@@ -54,6 +54,13 @@ public sealed record JobSignal(string Key, JobKind Kind, JobState? State)
     /// 分組（例如 Claude Code 的專案資料夾）：同一組的新工作優先交給上次負責這組的寵物。
     /// </summary>
     public string? Group { get; init; }
+    /// <summary>
+    /// 想交給哪一種寵物（品種 id，例如 <c>mochi</c>）；null = 不變，空字串 = 不指定（交給任何有空的寵物）。
+    /// 那隻寵物有空時優先交給牠，就算牠沒勾「自動接回報來的工作」也一樣；在忙的話交給別隻。
+    /// </summary>
+    public string? Pet { get; init; }
+    /// <summary>安靜：只顯示對話框，寵物不跳起來、不做反應（null = 不變）。</summary>
+    public bool? Quiet { get; init; }
 }
 
 /// <summary>工作紀錄的一筆。</summary>
@@ -86,6 +93,10 @@ public sealed class Job
     public bool Ended { get; internal set; }
     public long Window { get; internal set; }
     public string? Group { get; internal set; }
+    /// <summary>想交給哪一種寵物（品種 id）；null = 誰都可以。</summary>
+    public string? Pet { get; internal set; }
+    /// <summary>安靜：只顯示對話框，寵物不跳起來叫你。</summary>
+    public bool Quiet { get; internal set; }
     /// <summary>負責的寵物（<see cref="JobBoard.AddWorker"/> 的 key）；null = 沒有寵物負責。</summary>
     public int? Worker { get; internal set; }
 

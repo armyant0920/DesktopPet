@@ -44,6 +44,7 @@ public static class SignalPayloads
     /// <summary>
     /// 瀏覽器擴充功能的盯哨（下載完成、網頁上盯著的東西變了）：
     /// <c>{"watch":"el-3","title":"商品價格","state":"done","text":"1,280 → 1,180"}</c>。
+    /// 可以加 <c>"pet":"mochi"</c>（交給哪一種寵物；空字串 = 不指定）、<c>"quiet":true</c>（只顯示對話框，不跳起來）。
     /// 點寵物時由擴充功能切到那個分頁（或打開下載的資料夾）。
     /// </summary>
     public static JobSignal? Watch(JsonObject p)
@@ -55,11 +56,14 @@ public static class SignalPayloads
         return new JobSignal("watch:" + Safe(id, 80), JobKind.Watch, ParseState(ClaudeHooks.Str(p["state"])))
         {
             Title = string.IsNullOrWhiteSpace(title) ? null : ClaudeHooks.Cap(title.Trim(), 60),
-            Text = ClaudeHooks.Str(p["text"]) is { Length: > 0 } text ? ClaudeHooks.Cap(text, 80) : null,
+            Text = ClaudeHooks.Str(p["text"]) is { Length: > 0 } text ? ClaudeHooks.Cap(text, 120) : null,
             Detail = ClaudeHooks.Str(p["detail"]) is { Length: > 0 } det ? ClaudeHooks.Cap(det, 4000) : null,
             Progress = progress is { } pr && double.IsFinite(pr) ? Math.Clamp(pr, 0, 1) : null,
             Ended = p["ended"] is JsonValue ev && ev.TryGetValue<bool>(out var e) && e,
-            Group = "browser",
+            // 同一個盯哨優先交給上次負責的寵物（每個聊天對象有固定的寵物）
+            Group = "watch:" + Safe(id, 80),
+            Pet = p["pet"] is JsonValue pt && pt.TryGetValue<string>(out var pet) ? Safe(pet, 64) : null,
+            Quiet = p["quiet"] is JsonValue qv && qv.TryGetValue<bool>(out var q) ? q : null,
         };
     }
 

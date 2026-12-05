@@ -12,6 +12,7 @@ namespace DesktopPet.Core.Features.Jobs;
 /// <item><term>POST /v1/web</term><description>瀏覽器擴充功能（claude.ai 對話）的回報。</description></item>
 /// <item><term>GET /v1/web/commands</term><description>擴充功能來拿「切到這個分頁」的要求（也包括盯哨的工作）。</description></item>
 /// <item><term>POST /v1/watch</term><description>擴充功能的盯哨：下載完成、網頁上盯著的東西變了。</description></item>
+/// <item><term>GET /v1/pets</term><description>畫面上有哪幾種寵物（擴充功能讓你挑盯哨交給誰）：<c>{"pets":[{"id":"mochi","name":"麻糬"}]}</c>。</description></item>
 /// </list>
 /// 處理函式在伺服器的背景執行緒上呼叫；<c>apply</c> 要自己切回 UI 執行緒。
 /// 這裡只收狀態回報，不會執行任何指令。
@@ -21,6 +22,7 @@ public sealed class JobRouter
     private readonly Action<JobSignal> _apply;
     private readonly object _gate = new();
     private readonly Dictionary<string, DateTime> _focus = new(StringComparer.Ordinal);
+    private volatile IReadOnlyList<PetChoice> _pets = Array.Empty<PetChoice>();
 
     public JobRouter(Action<JobSignal> apply) => _apply = apply;
 
@@ -33,6 +35,12 @@ public sealed class JobRouter
     {
         lock (_gate) _focus[jobKey] = Clock();
     }
+
+    /// <summary>更新畫面上的寵物（任何執行緒都可以呼叫；同一種只列一次）。</summary>
+    public void SetPets(IEnumerable<PetChoice> pets)
+        => _pets = pets.GroupBy(p => p.Id, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
+
+    public IReadOnlyList<PetChoice> Pets => _pets;
 
     public SignalResponse Handle(SignalRequest r)
     {
@@ -73,6 +81,13 @@ public sealed class JobRouter
                 if (SignalPayloads.Watch(o) is not { } s) return SignalResponse.Error(400, "缺少 watch（盯哨的編號）");
                 _apply(s);
                 return SignalResponse.Ok();
+            }
+
+            case ("GET", "/v1/pets"):
+            {
+                var list = new JsonArray();
+                foreach (var p in _pets) list.Add(new JsonObject { ["id"] = p.Id, ["name"] = p.Name });
+                return SignalResponse.Ok(new JsonObject { ["ok"] = true, ["pets"] = list }.ToJsonString());
             }
 
             case ("GET", "/v1/web/commands"):
@@ -120,3 +135,6 @@ public sealed class JobRouter
         catch (JsonException) { return null; }
     }
 }
+
+/// <summary>可以指定負責盯哨的寵物（品種 id 與名稱）。</summary>
+public sealed record PetChoice(string Id, string Name);

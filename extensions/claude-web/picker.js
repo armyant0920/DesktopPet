@@ -1,8 +1,11 @@
 // DesktopPet：在網頁上點選要盯的東西（由擴充功能的按鈕放進目前的分頁；只在你按了之後執行一次）。
-// 滑鼠移過去會框起來，點一下選定，然後設定多久看一次、什麼時候叫你。Esc 取消。
+// 滑鼠移過去會框起來，點一下選定，然後設定怎麼看（即時／定時）、什麼時候叫你、交給哪隻寵物。Esc 取消。
+// 改設定時，擴充功能先把原本的設定放在 window.__desktoppetEdit，再放進這個檔案。
 (() => {
   "use strict";
   if (window.__desktoppetPicker) window.__desktoppetPicker.stop();
+  const editing = window.__desktoppetEdit || null;
+  delete window.__desktoppetEdit;
 
   const host = document.createElement("div");
   host.id = "desktoppet-picker";
@@ -15,13 +18,20 @@
   * { box-sizing: border-box; font: 13px/1.5 "Microsoft JhengHei UI", "Segoe UI", sans-serif; }
   .panel, .panel * { color-scheme: light only; }
   input, select, button, option { color: #3a3226; -webkit-text-fill-color: #3a3226; background-color: #fff; forced-color-adjust: none; opacity: 1; }
-  input[type=checkbox] { accent-color: #f08014; width: 14px; height: 14px; vertical-align: -2px; }
+  input[type=checkbox], input[type=radio] { accent-color: #f08014; width: 14px; height: 14px; vertical-align: -2px; margin: 0 4px 0 0; }
   .box { position: fixed; border: 2px solid #f08014; background: rgba(240,128,20,.12); border-radius: 3px; pointer-events: none; display: none; }
   .bar { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); background: #3a3226; color: #fffdf6; padding: 6px 14px;
          border-radius: 16px; box-shadow: 0 2px 10px rgba(0,0,0,.3); pointer-events: auto; }
   .bar button { margin-left: 8px; }
-  .panel { position: fixed; width: 320px; background: #fffdf6; color: #3a3226; border: 1px solid #c8be9f; border-radius: 8px;
-           box-shadow: 0 4px 18px rgba(0,0,0,.25); padding: 12px; pointer-events: auto; display: none; }
+  .panel { position: fixed; width: 340px; background: #fffdf6; color: #3a3226; border: 1px solid #c8be9f; border-radius: 8px;
+           box-shadow: 0 4px 18px rgba(0,0,0,.25); padding: 12px; pointer-events: auto; display: none;
+           max-height: calc(100vh - 16px); overflow: auto; }
+  .mode { border: 1px solid #e6dcc0; border-radius: 6px; padding: 2px 8px 6px; margin-top: 6px; background: #fffaf0; }
+  .mode label { margin-top: 4px; }
+  .mode .small { margin-left: 20px; }
+  .sub { margin-left: 20px; }
+  input.words { width: 100%; }
+  select.pet { max-width: 170px; }
   .panel h1 { font-size: 14px; font-weight: bold; margin: 0 0 6px; }
   .value { background: #fff; border: 1px solid #e0d8c0; border-radius: 4px; padding: 4px 6px; max-height: 64px; overflow: auto;
            word-break: break-all; margin-bottom: 8px; }
@@ -38,15 +48,19 @@
 <div class="box"></div>
 <div class="bar">DesktopPet：點一下要盯的東西（價格、數量、狀態…）<button class="cancel">取消</button></div>
 <div class="panel">
-  <h1>盯這個東西</h1>
+  <h1 class="head">盯這個東西</h1>
   <div class="value"></div>
   <label>名稱 <input class="name" type="text" maxlength="60"></label>
-  <label>每 <select class="interval">
-    <option value="1">1</option><option value="5" selected>5</option><option value="15">15</option>
-    <option value="30">30</option><option value="60">60</option><option value="180">180</option>
-  </select> 分鐘看一次</label>
-  <label><input class="reload" type="checkbox" checked> 看之前先重新整理頁面</label>
-  <div class="small">網頁不會自己更新的話要勾。你正在看這個分頁時不會重新整理；分頁關掉時會在背景開一下、讀完關掉。</div>
+  <div class="mode">
+    <label><input type="radio" name="mode" value="live" checked> <b>即時</b>：網頁開著時，一變就叫你</label>
+    <div class="small">聊天、儀表板這種自己會更新的網頁。分頁要開著（可以放在背景）。</div>
+    <label><input type="radio" name="mode" value="timed"> <b>定時</b>：每 <select class="interval">
+      <option value="1">1</option><option value="5" selected>5</option><option value="15">15</option>
+      <option value="30">30</option><option value="60">60</option><option value="180">180</option>
+    </select> 分鐘看一次</label>
+    <label class="sub"><input class="reload" type="checkbox" checked> 看之前先重新整理頁面</label>
+    <div class="small">要重新整理才會更新的網頁（價格、訂單狀態）。分頁關掉時會在背景開一下、讀完關掉。</div>
+  </div>
   <label>什麼時候叫我 <select class="cond">
     <option value="changed">內容變了</option>
     <option value="up">數字變大</option>
@@ -55,6 +69,11 @@
     <option value="above">數字高於…</option>
     <option value="contains">出現文字…</option>
   </select> <input class="val" type="text" style="display:none"></label>
+  <label><input class="ignoreTime" type="checkbox" checked> 只有時間、日期變了不算（16:42 → 昨天）</label>
+  <label>內容有這些字時不叫 <input class="words" type="text" maxlength="200" placeholder="例如：已讀, 你:（用逗號分開）"></label>
+  <label>交給 <select class="pet"><option value="">有空的寵物</option></select></label>
+  <label><input class="quiet" type="checkbox"> 安靜：只顯示對話框，寵物不跳起來</label>
+  <div class="small petmsg"></div>
   <div class="row">
     <button class="parent" title="選到的範圍太小時，改選包住它的那一層">選大一點</button>
     <button class="again">重新選</button>
@@ -69,6 +88,7 @@
   const box = $(".box"), bar = $(".bar"), panel = $(".panel");
   let picking = true;
   let current = null;
+  let repicked = false;
 
   function textOf(el) {
     return (el.innerText || el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 2000);
@@ -120,7 +140,10 @@
     e.preventDefault();
     e.stopPropagation();
     const el = under(e.clientX, e.clientY);
-    if (el) choose(el);
+    if (el) {
+      repicked = true;
+      choose(el);
+    }
   }
 
   function block(e) {
@@ -148,11 +171,42 @@
   }
 
   function again() {
+    repicked = true;
     panel.style.display = "none";
     bar.style.display = "";
     picking = true;
     current = null;
   }
+
+  const mode = () => root.querySelector('input[name="mode"]:checked').value;
+  function syncMode() {
+    const timed = mode() === "timed";
+    $(".interval").disabled = !timed;
+    $(".reload").disabled = !timed;
+  }
+  root.querySelectorAll('input[name="mode"]').forEach(r => r.addEventListener("change", syncMode));
+  syncMode();
+
+  // 可以交給哪幾隻寵物（DesktopPet 沒開的話只有「有空的寵物」）
+  chrome.runtime.sendMessage({ type: "pets" }).then(r => {
+    const sel = $(".pet");
+    for (const p of (r && r.pets) || []) {
+      const o = document.createElement("option");
+      o.value = p.id;
+      o.textContent = p.name;
+      sel.append(o);
+    }
+    if (editing && editing.pet) {
+      if (![...sel.options].some(o => o.value === editing.pet)) {
+        const o = document.createElement("option");
+        o.value = editing.pet;
+        o.textContent = editing.petName || editing.pet;
+        sel.append(o);
+      }
+      sel.value = editing.pet;
+    }
+    if (!r || !r.ok) $(".petmsg").textContent = "（連不上 DesktopPet，現在只能選「有空的寵物」）";
+  }).catch(() => {});
 
   $(".cond").addEventListener("change", () => {
     const c = $(".cond").value;
@@ -176,19 +230,29 @@
       $(".msg").textContent = "請輸入要等的文字。";
       return;
     }
+    const petSel = $(".pet");
     const watch = {
-      url: location.href,
+      id: editing ? editing.id : undefined,
+      url: editing && !repicked ? editing.url : location.href,
       selector: selectorOf(current),
       name: $(".name").value.trim() || document.title,
+      live: mode() === "live",
       intervalMin: Number($(".interval").value),
       reload: $(".reload").checked,
       cond: { type, value: type === "below" || type === "above" ? Number(value.replace(/,/g, "")) : value || undefined },
+      ignoreTime: $(".ignoreTime").checked,
+      ignoreWords: $(".words").value,
+      pet: petSel.value,
+      petName: petSel.value ? petSel.options[petSel.selectedIndex].textContent : "",
+      quiet: $(".quiet").checked,
       text: textOf(current),
     };
     try {
       const r = await chrome.runtime.sendMessage({ type: "watch-add", watch });
       if (!r || !r.ok) throw new Error("no reply");
-      $(".msg").innerHTML = '<span class="ok">✔ 開始盯了！變了的時候寵物會叫你。</span>（擴充功能的圖示裡可以看、可以刪）';
+      $(".msg").innerHTML = editing
+        ? '<span class="ok">✔ 改好了！</span>'
+        : '<span class="ok">✔ 開始盯了！變了的時候寵物會叫你。</span>（擴充功能的圖示裡可以看、改設定、不盯了）';
       setTimeout(stop, 1800);
     } catch (e) {
       $(".msg").textContent = "沒辦法加入：請重新載入擴充功能後再試一次。";
@@ -204,6 +268,29 @@
     document.removeEventListener("keydown", onKey, true);
     host.remove();
     delete window.__desktoppetPicker;
+  }
+
+  if (editing) {
+    $(".head").textContent = "改設定：" + (editing.name || "");
+    $(".go").textContent = "儲存";
+    $(".name").value = editing.name || "";
+    root.querySelector(`input[name="mode"][value="${editing.live ? "live" : "timed"}"]`).checked = true;
+    $(".interval").value = String(editing.intervalMin || 5);
+    $(".reload").checked = editing.reload !== false;
+    syncMode();
+    $(".cond").value = (editing.cond && editing.cond.type) || "changed";
+    $(".cond").dispatchEvent(new Event("change"));
+    if (editing.cond && editing.cond.value !== undefined) $(".val").value = String(editing.cond.value);
+    $(".ignoreTime").checked = editing.ignoreTime !== false;
+    $(".words").value = (editing.ignoreWords || []).join(", ");
+    $(".quiet").checked = !!editing.quiet;
+    let el = null;
+    try { el = document.querySelector(editing.selector); } catch (e) { el = null; }
+    if (el) {
+      el.scrollIntoView({ block: "center" });
+      setTimeout(() => choose(el), 50);
+    }
+    else bar.firstChild.textContent = "DesktopPet：原本盯的東西找不到了，請重新點一下要盯的東西";
   }
 
   document.addEventListener("mousemove", onMove, true);
