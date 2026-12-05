@@ -23,6 +23,23 @@ async function call(method, path, body) {
   return res.ok ? res.json() : null;
 }
 
+/**
+ * 分頁所在的瀏覽器視窗（位置、大小；分頁是那個視窗目前顯示的分頁時再加上標題）：
+ * DesktopPet 用它找出是哪個視窗，讓工作中的寵物站到那個視窗上。最小化、全螢幕、找不到 = undefined。
+ */
+async function placeOf(tab) {
+  try {
+    if (!tab || !(tab.windowId >= 0)) return undefined;
+    const w = await chrome.windows.get(tab.windowId);
+    if (!w || w.type !== "normal" || w.state === "minimized" || w.state === "fullscreen") return undefined;
+    const place = { left: w.left, top: w.top, width: w.width, height: w.height };
+    if (tab.active && tab.title) place.title = tab.title;
+    return place;
+  } catch (e) {
+    return undefined;
+  }
+}
+
 async function watchReport(body) {
   const r = await call("POST", "/v1/watch", body).catch(() => null);
   if (r) poll();
@@ -477,7 +494,7 @@ async function gotValue(id, text, opts = {}) {
     // 你正在看著那個分頁：已經看到了，不用叫
     if (opts.tab && (await isViewed(opts.tab))) return;
     await watchReport({
-      watch: id, title: w.name, state: "done", text: newsText(w, before, text), ...petFields(w),
+      watch: id, title: w.name, state: "done", text: newsText(w, before, text), ...petFields(w), place: await placeOf(opts.tab),
       detail: `${w.name}（${condText(w.cond)}叫你）\n${w.url}\n\n之前：${before}\n現在：${text}`,
     });
   });
@@ -503,7 +520,7 @@ async function checkWatch(id) {
     await serial(() => updateWatch(id, { fails, lastCheck: now, nextAt: now + interval }));
     if (fails === 3 && !elsewhere) {
       await watchReport({
-        watch: id, title: w.name, state: "failed", text: "找不到要盯的東西（網頁改版了，或要重新登入？）", ...petFields(w),
+        watch: id, title: w.name, state: "failed", text: "找不到要盯的東西（網頁改版了，或要重新登入？）", ...petFields(w), place: await placeOf(r.tab),
         detail: `${w.name}\n${w.url}\n\n連續 3 次都找不到：${w.selector}`,
       });
     }
@@ -592,6 +609,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     const key = keyOf(payload, tab.id);
     (async () => {
       await remember(key, tab.id, tab.windowId);
+      payload.place = await placeOf(tab);
       const r = await call("POST", "/v1/web", payload).catch(() => null);
       await chrome.storage.session.set({ connected: !!r, lastReport: Date.now() });
       if (r && r.focus) await focus(key);

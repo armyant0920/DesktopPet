@@ -106,6 +106,7 @@ tests/                   xUnit 測試
   - 盯哨可以指定寵物（`pet` = 品種 id；`JobBoard.PetOf` 由 App 提供，指定的寵物有空時優先、不管牠有沒有勾自動接）與安靜（`quiet`：App 的 `SyncWork` 不讓寵物叫，只顯示對話框）。擴充功能從 `GET /v1/pets` 拿寵物清單。
   - `SignalServer` 只在 127.0.0.1 聽、檢查 Host 與 Origin；`JobRouter` 只把請求轉成回報，**絕不因為收到請求而執行任何指令**。
   - 寵物的表現：`Pet.SetWork(state, seen)`（`Pet.Work.cs`）→ `WorkBehavior`／`CallBehavior`（`WorkBehaviors.cs`），工作中不睡覺。新的工作狀態表現也放這裡，並在 `PetWorkTests` 加測試；`petkit sim --job 0:working,8:needs-you,20:seen` 可以看。
+  - 站到工作的視窗上：`Pet.SetWorkWindow(handle)` → `Pet.WorkPlace`；`Pet.Station`（住在資料夾裡 = 家，不然 = 工作的視窗）是寵物該待的視窗，`HomeBehavior`（名稱 `toWork`）爬過去、`AtStation()`；有 `Station` 時不自己跳下來、不爬別的視窗、不管活動範圍。工作結束（`Job.AtWork` 變 false）時 `Brain` 排 `hopDown`。新的「待在某個視窗」的邏輯用 `Station`，不要只看 `IsResident`。App 在 `PetApp.WorkWindows.cs`：工作的視窗（`Job.Window` 的根視窗；瀏覽器用擴充功能的 `place` → `WindowHint` 對出視窗）加進 `World.Windows`，掃描執行緒（`DesktopScanner.WorkWindows`）取樣被擋住的邊。`petkit sim --windows 2 --job … --job-window` 可以看，測試在 `WindowTests`。
   - 替你跑的指令：`CommandRunner.RunAsync(command, workDir, CommandOptions)`；`CommandSafety.Risks` 有風險的指令每次執行前都要問，而且不能自動重複、自動開始（`autoStart`）。輸出由 `OutputLines` 一行一行解碼（UTF-8，不是的話用系統主控台字碼頁）；`CommandRunner.ForFile` 把選的程式／腳本變成指令；`Executables.Hint` 在對話框提醒找不到的程式、商店捷徑、有視窗的程式。
   - 腳本跟寵物說話：輸出裡 `::pet` 開頭的行由 `PetMarkers.Parse` 解析、交給 `CommandOptions.OnMarker`，不算在輸出（小卡、雜湊、最後一行）裡；結束時仍照結束代碼決定完成或失敗。新的動詞加在 `PetMarkers`，並在 `JobTests` 加例子。
   - 停止指令（時間到、按停止）：`CommandOptions.Stop` 決定怎麼停；App 用 `ProcessTree.StopSparingWindows`，**不關有視窗的程式**和它們底下的行程（不能讓使用者沒存檔的東西不見）。`TimeoutMinutes` 0 = 不限（長期盯哨的腳本）。

@@ -51,11 +51,11 @@ public sealed class CallBehavior : Behavior
         yield return new PlayStep(clip, c is { Loop: true } ? c.Length * 2 : null, until: p => !p.Calling);
     }
 
-    /// <summary>往滑鼠的方向走（飄）一段，停在離滑鼠一點距離的地方；太近、不同螢幕、住在資料夾裡就不動。</summary>
+    /// <summary>往滑鼠的方向走（飄）一段，停在離滑鼠一點距離的地方；太近、不同螢幕、住在資料夾裡、在工作視窗上就不動。</summary>
     public static Step? Approach(Pet pet)
     {
         var w = pet.World;
-        if (!w.CursorKnown || pet.HomeWindow != null) return null;
+        if (!w.CursorKnown || pet.Station != null) return null;
         var cur = w.Cursor;
         if (w.ScreenAt(cur.X, cur.Y) is not { } cs || w.ScreenAt(pet.Pos.X, pet.Pos.Y - 1) is not { } ps || cs != ps) return null;
         double dx = cur.X - pet.Pos.X;

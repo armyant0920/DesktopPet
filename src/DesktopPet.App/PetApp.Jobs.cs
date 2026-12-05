@@ -153,6 +153,8 @@ internal sealed partial class PetApp
     {
         _jobs.SetAcceptsAgents(h.WorkerKey, AcceptsAgents(h));
         var job = _jobs.JobOf(h.WorkerKey);
+        // 工作中站到工作的視窗上（先設定視窗，SetWork 開始工作時才會先過去）
+        h.Pet.SetWorkWindow(h.WorkHandle);
         // 安靜的工作（例如設成安靜的盯哨）：只顯示對話框，寵物照常活動，不跳起來叫你
         if (job is { Ended: false, Quiet: true, Pending: true }) h.Pet.SetWork(null, true);
         else if (job is { Ended: false }) h.Pet.SetWork(job.State, job.Seen);
@@ -758,7 +760,11 @@ internal sealed partial class PetApp
         helpers.Checked = _settings.Jobs.Helpers;
         var text = Item("工作進行中也在頭上顯示一句話", () => { _settings.Jobs.ShowWorkingText = !_settings.Jobs.ShowWorkingText; _settings.Save(); });
         text.Checked = _settings.Jobs.ShowWorkingText;
-        menu.DropDownItems.AddRange(new ToolStripItem[] { enabled, helpers, text });
+        var stand = Item("工作中站到工作的視窗上（終端機、VS Code、瀏覽器）", () => SetStandOnWorkWindows(!_settings.Jobs.StandOnWindows));
+        stand.Checked = _settings.Jobs.StandOnWindows;
+        stand.Enabled = _settings.WindowsArePlatforms;
+        if (!_settings.WindowsArePlatforms) stand.ToolTipText = "要先打開「和資料夾視窗互動」";
+        menu.DropDownItems.AddRange(new ToolStripItem[] { enabled, helpers, text, stand });
     }
 
     private static string AppExe => Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "DesktopPet.exe");

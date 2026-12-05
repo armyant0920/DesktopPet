@@ -137,6 +137,7 @@ public sealed class JobBoard
         if (s.Group != null) job.Group = s.Group;
         if (s.Pet != null) job.Pet = s.Pet.Trim() is { Length: > 0 } pet ? pet : null;
         if (s.Quiet is { } quiet) job.Quiet = quiet;
+        if (s.Place != null) job.Place = s.Place;
         job.Updated = now;
 
         if (s.State is { } st)

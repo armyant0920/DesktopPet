@@ -392,7 +392,7 @@ public sealed class ClimbWindowBehavior : Behavior
 {
     private ClimbPlanner.Plan? Plan(Pet pet) => ClimbPlanner.Find(pet, null, Config.Num("maxWalk", 260) * pet.Scale, needTop: false);
 
-    public override bool CanStart(Pet pet) => !pet.IsResident && pet.Grounded && Plan(pet) != null;
+    public override bool CanStart(Pet pet) => pet.Station == null && pet.Grounded && Plan(pet) != null;
 
     public override IEnumerable<Step> Run(Pet pet)
     {
@@ -485,19 +485,26 @@ public sealed class NibbleBehavior : Behavior
     }
 }
 
-/// <summary>住在資料夾裡的寵物不在家（掉下去了、家被移走）：爬回去，爬不上去就瞬間移動回去。</summary>
+/// <summary>
+/// 不在該待的視窗（<see cref="Pet.Station"/>）上：住在資料夾裡的寵物不在家（掉下去了、家被移走）、
+/// 工作中的寵物還沒到工作的視窗上。爬過去，爬不上去就瞬間移動過去。
+/// </summary>
 public sealed class HomeBehavior : Behavior
 {
-    public override string Name => "home";
+    private bool _work;
+    public override string Name => _work ? "toWork" : "home";
     public override bool Important => true;
 
+    public static HomeBehavior For(Pet pet) => new() { _work = !pet.IsResident };
+
     public static bool ShouldStart(Pet pet)
-        => pet.IsResident && pet.HomeWindow != null && !pet.AtHome()
-            && (pet.Grounded || pet.Def.Movement.Mode == MoveMode.Float);
+        => pet.Station is { } st && !pet.AtStation()
+            && (pet.Grounded || pet.Def.Movement.Mode == MoveMode.Float)
+            && (pet.Def.Movement.Mode == MoveMode.Float || HasSpot(pet, st));
 
     public override IEnumerable<Step> Run(Pet pet)
     {
-        var home = pet.HomeWindow;
+        var home = pet.Station;
         if (home == null) yield break;
         var f = home.Frame;
         if (pet.Def.Movement.Mode == MoveMode.Float)
@@ -510,7 +517,7 @@ public sealed class HomeBehavior : Behavior
         if (ClimbPlanner.Find(pet, home, pet.World.Bounds.Width) is { } plan)
         {
             foreach (var s in ClimbPlanner.ClimbUp(pet, plan)) yield return s;
-            if (pet.AtHome() || !pet.Grounded) yield break;
+            if (pet.AtStation() || !pet.Grounded) yield break;
         }
         // 爬不上去（家在半空中、側邊被擋住…）：用魔法回家
         if (Spot(pet, home) is { } spot) yield return new TeleportTo(spot);
@@ -529,6 +536,17 @@ public sealed class HomeBehavior : Behavior
         }
         if (best == null) return Spot(pet, home);
         return new Vec2(Math.Clamp(x, best.Left + pet.HalfWidth, best.Right - pet.HalfWidth), best.Top);
+    }
+
+    /// <summary>那個視窗上有沒有可以站的地方（頂邊整個被別的視窗擋住時沒有）。</summary>
+    public static bool HasSpot(Pet pet, WindowSurface home)
+    {
+        foreach (var p in pet.World.Platforms)
+            if (p.Window == home && p.Width > pet.HalfWidth * 2) return true;
+        var f = home.Frame;
+        var floor = pet.World.NearestFloor(f.CenterX);
+        return floor.Top >= f.Top && floor.Top <= f.Bottom + 4
+            && Math.Min(f.Right, floor.Right) - Math.Max(f.Left, floor.Left) > pet.HalfWidth * 2;
     }
 
     /// <summary>家裡隨便一個可以站的位置。</summary>
@@ -560,7 +578,7 @@ public sealed class HoldOnBehavior : Behavior
 
     public override IEnumerable<Step> Run(Pet pet)
     {
-        bool up = pet.IsResident ? pet.ClingWindow == pet.HomeWindow : pet.Rng.Chance(0.6);
+        bool up = pet.Station is { } st ? pet.ClingWindow == st : pet.Rng.Chance(0.6);
         foreach (var s in ClimbPlanner.Finish(pet, up)) yield return s;
     }
 }

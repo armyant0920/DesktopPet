@@ -58,16 +58,22 @@ internal sealed partial class PetApp
         if (!_settings.WindowsArePlatforms)
         {
             if (_world.Windows.Count > 0) _world.SetWindows(Array.Empty<WindowSurface>());
+            _addedWork.Clear();
             return;
         }
         // 讀取失敗（例如檔案總管正在重新啟動）：保留上一次的
         if (!snap.WindowsAvailable) return;
         var list = new List<WindowSurface>(snap.Windows);
+        // 寵物在上面工作的視窗（終端機、瀏覽器）：還需要的才放
+        foreach (var w in snap.WorkWindows)
+            if (_workHandles.Contains(w.Handle) && !list.Any(x => x.Handle == w.Handle)) list.Add(w);
         // 這次剛好沒讀到、但其實還開著的資料夾視窗：先留著（不然住在裡面的寵物會閃一下）
         foreach (var old in _world.Windows)
         {
             var hwnd = (IntPtr)old.Handle;
             if (list.Any(w => w.Handle == old.Handle)) { old.MissedScans = 0; continue; }
+            // 剛加進來、掃描執行緒還沒讀到的工作視窗
+            if (_workHandles.Contains(old.Handle) && IsShowing(hwnd)) { list.Add(old); continue; }
             if (!IsShowing(hwnd) || Native.ClassNameOf(hwnd) != "CabinetWClass" || ++old.MissedScans > 3) continue;
             list.Add(old);
         }
@@ -91,6 +97,7 @@ internal sealed partial class PetApp
         else
         {
             _world.SetWindows(Array.Empty<WindowSurface>());
+            _addedWork.Clear();
             if (_pets.Any(h => h.Pet.IsResident))
                 ShowBalloon("住在資料夾裡的寵物先躲起來了", "重新打開「和資料夾視窗互動」之後，打開牠們的資料夾就會再出現。");
         }
@@ -206,6 +213,7 @@ internal sealed partial class PetApp
         if (hwnd == IntPtr.Zero) return null;
         var w = _world.FindWindow(hwnd.ToInt64());
         if (w == null || !w.Visible || p.Y < w.Frame.Top + 8) return null;
+        if (_addedWork.Contains(w.Handle)) return null; // 寵物在上面工作的終端機、瀏覽器：不是資料夾
         return w;
     }
 
@@ -262,16 +270,17 @@ internal sealed partial class PetApp
             yield break;
         }
         var s = _lastSnapshot;
-        yield return $"資料夾視窗 {_world.Windows.Count}　可爬的邊 {_world.Walls.Count}"
+        yield return $"資料夾視窗 {_world.Windows.Count - _addedWork.Count}　工作視窗 {_addedWork.Count}　可爬的邊 {_world.Walls.Count}"
             + (s?.WindowError != null ? "　讀取錯誤：" + s.WindowError : "");
         foreach (var w in _world.Windows.Take(5))
         {
             var f = w.Frame;
             int tops = _world.Platforms.Count(p => p.Window == w);
-            yield return $"  「{w.Title}」{w.FolderPath ?? "（虛擬資料夾）"}  {f.Left:0},{f.Top:0} {f.Width:0}x{f.Height:0}"
+            yield return $"  「{w.Title}」{w.FolderPath ?? (_addedWork.Contains(w.Handle) ? "（工作視窗）" : "（虛擬資料夾）")}  {f.Left:0},{f.Top:0} {f.Width:0}x{f.Height:0}"
                 + $"{(w.Visible ? "" : " 隱藏")}  頂邊 {tops} 段  牆 {_world.Walls.Count(x => x.Window == w)}";
         }
         foreach (var h in _pets.Where(h => h.Pet.IsResident))
             yield return $"  {h.Pet.Def.Name} 住在 {h.Entry.Home}{(h.Away ? "（資料夾沒開，躲起來了）" : h.Pet.AtHome() ? "" : "（出去玩）")}";
+        foreach (var line in WorkWindowDebugLines()) yield return line;
     }
 }

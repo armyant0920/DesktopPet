@@ -61,7 +61,15 @@ public sealed record JobSignal(string Key, JobKind Kind, JobState? State)
     public string? Pet { get; init; }
     /// <summary>安靜：只顯示對話框，寵物不跳起來、不做反應（null = 不變）。</summary>
     public bool? Quiet { get; init; }
+    /// <summary>工作所在的瀏覽器視窗的位置提示（擴充功能提供；null = 不變）。App 用它找出真正的視窗。</summary>
+    public WindowHint? Place { get; init; }
 }
+
+/// <summary>
+/// 瀏覽器視窗的位置、大小（瀏覽器的座標，通常是 DPI 縮放前的像素）與目前分頁的標題（不知道 = null）。
+/// 瀏覽器擴充功能拿不到 Windows 的視窗 Handle，App 用這些去對出是哪一個視窗。
+/// </summary>
+public sealed record WindowHint(double Left, double Top, double Width, double Height, string? Title);
 
 /// <summary>工作紀錄的一筆。</summary>
 public sealed record JobEvent(DateTime Time, JobState State, string? Text);
@@ -97,6 +105,8 @@ public sealed class Job
     public string? Pet { get; internal set; }
     /// <summary>安靜：只顯示對話框，寵物不跳起來叫你。</summary>
     public bool Quiet { get; internal set; }
+    /// <summary>工作所在的瀏覽器視窗的位置提示（最後一次回報的）。</summary>
+    public WindowHint? Place { get; internal set; }
     /// <summary>負責的寵物（<see cref="JobBoard.AddWorker"/> 的 key）；null = 沒有寵物負責。</summary>
     public int? Worker { get; internal set; }
 
@@ -106,6 +116,11 @@ public sealed class Job
 
     /// <summary>寵物需要表現出來的狀態（看過的「需要你」「完成」「失敗」不再叫、不再抱著小卡）。</summary>
     public bool Pending => !Seen && State is JobState.NeedsYou or JobState.Done or JobState.Failed;
+    /// <summary>寵物還在忙這份工作（進行中、等你回覆、有還沒看的結果）：工作中的寵物站在工作的視窗上。</summary>
+    public bool AtWork => !Ended && IsAtWork(State, Seen);
+
+    public static bool IsAtWork(JobState? state, bool seen)
+        => state is JobState.Working or JobState.NeedsYou || !seen && state is JobState.Done or JobState.Failed;
 
     internal void Record(DateTime now)
     {

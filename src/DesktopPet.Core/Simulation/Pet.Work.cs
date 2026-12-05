@@ -62,6 +62,8 @@ public sealed partial class Pet
     private void RunWork(Behavior b)
     {
         if (Dragged || IsBusyInAir || ForcedSleep || InTheWay || Clinging || Scripted) return;
+        // 工作所在的視窗還沒到：先過去
+        if (HomeBehavior.ShouldStart(this)) b = HomeBehavior.For(this);
         Brain.Run(this, b);
     }
 

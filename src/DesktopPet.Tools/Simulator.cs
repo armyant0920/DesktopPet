@@ -28,6 +28,8 @@ public static class Simulator
         public bool Throw;
         /// <summary>手上工作的狀態變化（秒數 → 狀態；Seen = 使用者看過了）。每隻寵物錯開 1.5 秒。</summary>
         public List<(double Time, JobState? State, bool Seen)>? Job;
+        /// <summary>工作在視窗裡（第 i 隻寵物的工作在第 i 個視窗）：工作中的寵物站到那個視窗上。</summary>
+        public bool JobWindow;
     }
 
     public sealed record Result(List<PixelCanvas> Frames, PixelCanvas Snapshots, List<string> Log);
@@ -81,7 +83,10 @@ public static class Simulator
                 for (int i = 0; i < pets.Count; i++)
                 {
                     var cue = o.Job.LastOrDefault(j => j.Time + i * 1.5 <= t);
-                    if (cue != default && (cue.State != pets[i].Work || cue.Seen != pets[i].WorkSeen)) pets[i].SetWork(cue.State, cue.Seen);
+                    if (cue == default || cue.State == pets[i].Work && cue.Seen == pets[i].WorkSeen) continue;
+                    if (o.JobWindow && world.Windows.Count > 0)
+                        pets[i].SetWorkWindow(Job.IsAtWork(cue.State, cue.Seen) ? world.Windows[i % world.Windows.Count].Handle : 0);
+                    pets[i].SetWork(cue.State, cue.Seen);
                 }
             foreach (var p in pets) p.Update(simDt);
 
@@ -91,7 +96,7 @@ public static class Simulator
                 string state = $"{p.Brain.CurrentName ?? "-"}/{p.Anim.Current?.Name}";
                 if (state != last[i])
                 {
-                    if (o.Trace) log.Add($"{t,6:0.00}s {p.Def.Id,-7} {state,-28} pos={p.Pos} {(p.Grounded ? p.Ground?.Kind.ToString() : p.Clinging ? "Wall" : p.Scripted ? "Script" : "air")}{(p.IsResident ? (p.AtHome() ? " 在家" : " 不在家") : "")}{(p.InTheWay ? " 擋到打字" : "")}{(p.Work is { } js ? $" 工作={js}{(p.WorkSeen ? "（看過）" : "")}" : "")}");
+                    if (o.Trace) log.Add($"{t,6:0.00}s {p.Def.Id,-7} {state,-28} pos={p.Pos} {(p.Grounded ? p.Ground?.Kind.ToString() : p.Clinging ? "Wall" : p.Scripted ? "Script" : "air")}{(p.IsResident ? (p.AtHome() ? " 在家" : " 不在家") : p.WorkPlace != null ? (p.AtStation() ? " 在工作視窗上" : " 不在工作視窗上") : "")}{(p.InTheWay ? " 擋到打字" : "")}{(p.Work is { } js ? $" 工作={js}{(p.WorkSeen ? "（看過）" : "")}" : "")}");
                     last[i] = state;
                 }
             }

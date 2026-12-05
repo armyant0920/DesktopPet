@@ -765,6 +765,43 @@ public class JobTests
     }
 
     [Fact]
+    public void BrowserJobsCarryTheirWindowPlace()
+    {
+        var (b, _, _) = Board();
+        b.AddWorker(1, acceptsAgents: true);
+        var router = new JobRouter(s => b.Apply(s));
+        void Post(string path, string body) => Assert.Equal(200, router.Handle(new SignalRequest("POST", path, "", "chrome-extension://abc", body)).Status);
+
+        Post("/v1/web", "{\"conversation\":\"c1\",\"tab\":3,\"state\":\"working\",\"place\":{\"left\":-8,\"top\":-8,\"width\":1296,\"height\":736,\"title\":\"Claude\"}}");
+        var web = b.Get("web:c1")!;
+        Assert.Equal(new WindowHint(-8, -8, 1296, 736, "Claude"), web.Place);
+        Assert.True(web.AtWork);
+        // 沒附上位置的回報：沿用上一次的
+        Post("/v1/web", "{\"conversation\":\"c1\",\"tab\":3,\"state\":\"needs-you\"}");
+        Assert.NotNull(b.Get("web:c1")!.Place);
+
+        Post("/v1/watch", "{\"watch\":\"el-1\",\"state\":\"done\",\"text\":\"新訊息\",\"place\":{\"left\":100,\"top\":50,\"width\":900,\"height\":700}}");
+        Assert.Equal(new WindowHint(100, 50, 900, 700, null), b.Get("watch:el-1")!.Place);
+
+        // 不合理的位置不算
+        Assert.Null(SignalPayloads.PlaceOf(JsonNode.Parse("{\"left\":0,\"top\":0,\"width\":10,\"height\":800}")));
+        Assert.Null(SignalPayloads.PlaceOf(JsonNode.Parse("{\"left\":\"x\",\"top\":0,\"width\":800,\"height\":800}")));
+        Assert.Null(SignalPayloads.PlaceOf(JsonNode.Parse("[1,2]")));
+    }
+
+    [Fact]
+    public void PetsStayAtWorkUntilTheResultIsSeen()
+    {
+        Assert.True(Job.IsAtWork(JobState.Working, true));
+        Assert.True(Job.IsAtWork(JobState.NeedsYou, true)); // 看過了，但還在等你回覆
+        Assert.True(Job.IsAtWork(JobState.Done, false));
+        Assert.False(Job.IsAtWork(JobState.Done, true));
+        Assert.False(Job.IsAtWork(JobState.Failed, true));
+        Assert.False(Job.IsAtWork(JobState.Idle, false));
+        Assert.False(Job.IsAtWork(null, false));
+    }
+
+    [Fact]
     public void QuietWatchesOnlyShowTheBubble()
     {
         var (b, _, _) = Board();

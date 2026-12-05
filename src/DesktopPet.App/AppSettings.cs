@@ -89,6 +89,8 @@ internal sealed class AppSettings
         public int MaxHelpers { get; set; } = 2;
         /// <summary>工作進行中也在寵物頭上顯示一句話（關掉 = 只有需要你、完成、失敗時才顯示）。</summary>
         public bool ShowWorkingText { get; set; } = true;
+        /// <summary>工作中的寵物站到工作所在的視窗上（終端機、VS Code、瀏覽器）；需要開著「和資料夾視窗互動」。</summary>
+        public bool StandOnWindows { get; set; } = true;
     }
 
     public sealed class HotkeySettings

@@ -74,8 +74,9 @@ public static class Program
                                             --typing 模擬在輸入框打字（寵物要讓路）、
                                             --area 活動範圍 left|right|0.6:1|500:900、
                                             --throw 把寵物丟向別的寵物（撞飛／掉在頭上彈開）
-                  [--job 0:working,8:needs-you,20:seen,26:done]
-                                            --job 手上工作的狀態變化（秒數:狀態），看寵物工作、叫你的樣子
+                  [--job 0:working,8:needs-you,20:seen,26:done] [--job-window]
+                                            --job 手上工作的狀態變化（秒數:狀態），看寵物工作、叫你的樣子；
+                                            --job-window 工作在視窗裡（要有 --windows）：工作中站到那個視窗上
               new <id> --from <id> [--name 名稱] [--color #rrggbb] [--into <dir>]
                                             建立新寵物；--color 依主色自動配色
               set <id> 路徑=值 [路徑=值...] [--force]
@@ -335,6 +336,7 @@ public static class Program
             Area = ParseArea(a.Get("area"), a.GetInt("width", 960)),
             Throw = a.Has("throw"),
             Job = ParseJob(a.Get("job")),
+            JobWindow = a.Has("job-window"),
         };
         var result = Simulator.Run(pets, opt);
         var dir = OutDir(a);

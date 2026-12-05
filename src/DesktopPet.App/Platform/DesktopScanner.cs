@@ -14,7 +14,8 @@ internal sealed record DesktopSnapshot(
     string? Error,
     IReadOnlyList<WindowSurface> Windows,
     bool WindowsAvailable,
-    string? WindowError);
+    string? WindowError,
+    IReadOnlyList<WindowSurface> WorkWindows);
 
 /// <summary>
 /// 背景執行緒：定期讀取桌面圖示、判斷哪些圖示被其他視窗擋住、讀取開著的資料夾視窗、偵測全螢幕程式。
@@ -33,6 +34,8 @@ internal sealed class DesktopScanner : IDisposable
     public volatile bool ReadIcons = true;
     /// <summary>讀取開著的資料夾視窗（寵物可以爬上去、住進去）。</summary>
     public volatile bool ReadWindows = true;
+    /// <summary>寵物正在工作的視窗（終端機、VS Code、瀏覽器）：也讀取哪些邊被擋住。</summary>
+    public volatile IntPtr[] WorkWindows = Array.Empty<IntPtr>();
     public double IconImageScale = 1, IconOffsetX, IconOffsetY;
     /// <summary>主螢幕 DPI 縮放（1 = 100%）。</summary>
     public double DpiScale = 1;
@@ -89,8 +92,12 @@ internal sealed class DesktopScanner : IDisposable
                 string? winErr = ReadWindows ? explorer.LastError : null;
                 if (winErr != null && winErr != lastWindowError) Log.Warn("讀取資料夾視窗失敗：" + winErr);
                 lastWindowError = winErr;
+                var work = new List<WindowSurface>();
+                if (ReadWindows)
+                    foreach (var hwnd in WorkWindows)
+                        if (!windows.Any(w => w.Handle == hwnd.ToInt64()) && explorer.Surface(hwnd) is { } ws) work.Add(ws);
                 var snap = new DesktopSnapshot(icons ?? new List<DesktopIcon>(), icons != null, fullscreen != null, fullscreen, blockerInfo, err,
-                    windows, ReadWindows && winErr == null, winErr);
+                    windows, ReadWindows && winErr == null, winErr, work);
                 _ui.Post(_ => { if (_running) _onSnapshot(snap); }, null);
             }
             catch (Exception ex)

@@ -39,7 +39,7 @@ public sealed partial class Pet
         get
         {
             if (Area is not { } a || !MathX.IsFinite(a.Min) || !MathX.IsFinite(a.Max)) return null;
-            if (IsResident && HomeWindow != null) return null;
+            if (Station != null) return null; // 住在資料夾裡、在工作視窗上工作：待在那個視窗上
             var b = World.Bounds;
             double left = b.Left + HalfWidth, right = b.Right - HalfWidth;
             if (right <= left) return null;

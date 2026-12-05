@@ -329,6 +329,16 @@ internal static class Native
     public static extern int SHQueryUserNotificationState(out int state);
     public const int QUNS_BUSY = 2, QUNS_RUNNING_D3D_FULL_SCREEN = 3, QUNS_PRESENTATION_MODE = 4;
 
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(IntPtr hwnd);
+
+    /// <summary>視窗所在螢幕的 DPI（96 = 100%）；舊版 Windows 沒有這個函式時回傳 96。</summary>
+    public static uint DpiOf(IntPtr hwnd)
+    {
+        try { return GetDpiForWindow(hwnd) is var d and > 0 ? d : 96; }
+        catch (EntryPointNotFoundException) { return 96; }
+    }
+
     public static string ClassNameOf(IntPtr hwnd)
     {
         var sb = new StringBuilder(256);

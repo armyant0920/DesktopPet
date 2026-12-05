@@ -1,3 +1,4 @@
+using DesktopPet.Core.Features.Jobs;
 using DesktopPet.Core.Definitions;
 
 namespace DesktopPet.Core.Simulation;
@@ -184,6 +185,13 @@ public static class TestDesktop
             {
                 double a = rng.Range(0, 1200);
                 pet.Area = pet.Area == null ? new Range2(a, a + rng.Range(10, 600)) : null;
+            }
+            // 同伴接到在某個視窗裡的工作（站到那個視窗上）、做完了（跳下來）
+            if (rng.Chance(0.002))
+            {
+                bool start = buddy.WorkWindow == 0;
+                buddy.SetWorkWindow(start ? world.Windows[rng.Int(0, world.Windows.Count)].Handle : 0);
+                buddy.SetWork(start ? JobState.Working : null, true);
             }
             if (rng.Chance(0.002) && buddy.Grounded)
             {

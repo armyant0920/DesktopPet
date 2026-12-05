@@ -59,6 +59,18 @@ public sealed partial class Pet
     /// <summary>家（顯示著那個資料夾或它的子資料夾、看得到的視窗）；沒開著就是 null。</summary>
     public WindowSurface? HomeWindow => HomeKey != null && World.FindFolderWindow(HomeKey) is { Visible: true } w ? w : null;
 
+    /// <summary>手上的工作所在的視窗（終端機、VS Code、瀏覽器…的 Handle；0 = 沒有）。由 App 用 <see cref="SetWorkWindow"/> 設定。</summary>
+    public long WorkWindow { get; private set; }
+    /// <summary>工作所在的視窗（看得到的時候）。</summary>
+    public WindowSurface? WorkPlace => WorkWindow != 0 && World.FindWindow(WorkWindow) is { Visible: true } w ? w : null;
+    /// <summary>
+    /// 應該待在哪個視窗上：住在資料夾裡 = 家；不然是手上工作的視窗；null = 整個桌面都可以去。
+    /// 有的話不會自己跳下來、不爬別的視窗、不管活動範圍，離開了會回去（<see cref="HomeBehavior"/>）。
+    /// </summary>
+    public WindowSurface? Station => IsResident ? HomeWindow : WorkPlace;
+    /// <summary>工作剛結束時站著的那個工作視窗：站在上面的話跳下來回到桌面。</summary>
+    private long _leaveWindow;
+
     /// <summary>正抓著的牆（爬在視窗側邊）；null = 沒有。</summary>
     public Wall? Wall { get; private set; }
     public bool Clinging => Wall != null;
@@ -308,9 +320,40 @@ public sealed partial class Pet
     }
 
     /// <summary>是不是待在家（自己的資料夾視窗）上。沒有家、或家沒開著時視為 true。</summary>
-    public bool AtHome()
+    public bool AtHome() => IsOn(HomeWindow);
+
+    /// <summary>是不是待在該待的視窗（<see cref="Station"/>）上；沒有的話視為 true。</summary>
+    public bool AtStation() => IsOn(Station);
+
+    /// <summary>
+    /// 工作所在的視窗換了（0 = 沒有工作、或工作不在任何視窗裡）。
+    /// 剛有工作：不在那個視窗上就馬上過去；工作結束：站在那個視窗上的話之後跳下來回到桌面。
+    /// </summary>
+    public void SetWorkWindow(long handle)
     {
-        var home = HomeWindow;
+        if (handle == WorkWindow) return;
+        long old = WorkWindow;
+        WorkWindow = handle;
+        if (handle == 0) { _leaveWindow = old; return; }
+        _leaveWindow = 0;
+        if (PreviewMode || IsResident || Dragged || IsBusyInAir || ForcedSleep || InTheWay || Clinging || Scripted) return;
+        if (Brain.Current is { Important: true }) return;
+        if (HomeBehavior.ShouldStart(this)) Brain.Run(this, HomeBehavior.For(this));
+    }
+
+    /// <summary>工作結束了、還站在那個工作視窗上：跳下來（每次只問一次）。</summary>
+    internal bool ShouldLeaveWorkWindow()
+    {
+        if (_leaveWindow == 0) return false;
+        if (Station != null) { _leaveWindow = 0; return false; }
+        if (!Grounded) return false; // 還在爬、在空中：之後再看
+        bool on = Ground?.Window?.Handle == _leaveWindow;
+        _leaveWindow = 0;
+        return on && Def.Movement.Mode != MoveMode.Float;
+    }
+
+    private bool IsOn(WindowSurface? home)
+    {
         if (home == null) return true;
         if (Clinging || Scripted) return ClingWindow == home;
         if (Grounded && Ground?.Window == home) return true;

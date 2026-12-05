@@ -17,6 +17,17 @@
 - **系統匣 →「工作」**：所有的工作與負責的寵物、連接 Claude Code、安裝擴充功能、相關設定。
 - 專注模式時寵物不會跳起來叫你，只有「需要你」「完成」「失敗」的對話框會顯示。
 
+### 站到工作的視窗上
+
+工作中的寵物會走過去、爬上牠負責的那個視窗，站在視窗頂邊（標題列上）工作、叫你；視窗被拖動時跟著移動。看一眼就知道哪隻寵物在顧哪個視窗，桌面上也不會擠成一團。
+
+- **Claude Code**：終端機或 VS Code 的視窗。
+- **claude.ai、盯網頁**：那個分頁所在的瀏覽器視窗（需要 0.3.2 以上的擴充功能；盯哨是在有新消息時才過去）。下載、替你跑的指令、計時沒有視窗，寵物照常在桌面上。
+- 工作做完而且你看過了（點過寵物或小卡），寵物就跳下來回到桌面；「需要你」看過了但還在等你回覆的，會繼續待著。
+- 視窗最小化、或頂邊整個被別的視窗蓋住時沒地方站，寵物先在桌面上活動，看得到了再回去。最大化的視窗頂邊不能站，寵物會待在那個視窗下方的工作列上。
+- 住在資料夾裡的寵物、設成安靜的盯哨不會過去。
+- 不想要的話：系統匣 →「工作」→ 取消「工作中站到工作的視窗上」。這需要開著「設定」→「和資料夾視窗互動」。
+
 ## 工作從哪裡來
 
 ### 1. Claude Code（每個 session 交給一隻寵物）
@@ -202,6 +213,7 @@ while ($true) {
 | `helpers` | `true` | 寵物都在忙時叫臨時小幫手 |
 | `maxHelpers` | `2` | 同時最多幾隻小幫手（0～6） |
 | `showWorkingText` | `true` | 進行中也短暫顯示一句話（關掉 = 只有需要你、完成、失敗時才顯示） |
+| `standOnWindows` | `true` | 工作中的寵物站到工作所在的視窗上（終端機、VS Code、瀏覽器） |
 
 每隻寵物（`pets[]`）：`acceptsAgents`（`false` = 不自動接回報來的工作：Claude Code、claude.ai、瀏覽器盯哨、其他程式）、`command`（替你跑的指令：`command`、`workDir`、`timeoutMinutes`（0 = 不限）、`repeatMinutes`、`notify`、`autoStart`（DesktopPet 開啟時自動開始））。
 
@@ -225,6 +237,7 @@ while ($true) {
 - **擴充功能圖示裡沒有「盯這個頁面上的東西」**：還在用舊版，請在擴充功能頁面按「重新載入」↻。
 - **腳本的 `::pet` 沒反應**：那一行要以 `::pet` 開頭、後面空一格。寵物跑的 Python 已經自動設成不緩衝；其他語言（例如 C 的 `printf`、Node 寫到檔案）如果會緩衝輸出，要在印完後 flush，否則會等到程式結束才一起出現。
 - **寵物沒有切到正確的視窗**：在你送出下一個提示之後會更新成那時的前景視窗。
+- **寵物沒有站到瀏覽器視窗上**：擴充功能回報的是視窗的位置與大小，DesktopPet 用它找出是哪個瀏覽器視窗；兩個一樣大的瀏覽器視窗疊在一起時可能會對錯。「顯示除錯圖層」左上角會列出每隻寵物在哪個視窗工作，記錄檔也會寫「瀏覽器的工作 … 在「…」」。
 - **記錄檔**：`%LOCALAPPDATA%\DesktopPet\desktoppet.log` 會記下每份工作的狀態變化與負責的寵物；「顯示除錯圖層」左上角也會列出所有工作。
 
 ## 開發者
@@ -242,4 +255,4 @@ while ($true) {
 ./petkit.sh sim --pets bobo,spark,wisp --seconds 40 --job 0:working,12:needs-you,30:seen,33:done,38:none --trace
 ```
 
-- HTTP API（`/v1/…`）：`GET ping`、`POST signal`（任何程式）、`POST relay`（`signal claude-code` 用，只接受本機程式）、`POST web`（擴充功能；回覆 `{"focus":true}` = 請切到這個分頁）、`GET web/commands`（擴充功能來拿「切到這個分頁」的要求）、`POST watch`（擴充功能的盯網頁與下載：`{"watch":"el-…","title","state","text","detail","progress","ended","pet","quiet"}`；`pet` = 交給哪一種寵物，空字串 = 不指定；`quiet` = 只顯示對話框）、`GET pets`（畫面上的寵物，擴充功能讓你挑「交給」誰）。
+- HTTP API（`/v1/…`）：`GET ping`、`POST signal`（任何程式）、`POST relay`（`signal claude-code` 用，只接受本機程式）、`POST web`（擴充功能；回覆 `{"focus":true}` = 請切到這個分頁）、`web` 與 `watch` 都可以加 `"place":{"left","top","width","height","title"}`（分頁所在的瀏覽器視窗；App 用它找出視窗，讓寵物站上去）、`GET web/commands`（擴充功能來拿「切到這個分頁」的要求）、`POST watch`（擴充功能的盯網頁與下載：`{"watch":"el-…","title","state","text","detail","progress","ended","pet","quiet","place"}`；`pet` = 交給哪一種寵物，空字串 = 不指定；`quiet` = 只顯示對話框）、`GET pets`（畫面上的寵物，擴充功能讓你挑「交給」誰）。

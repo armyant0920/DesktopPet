@@ -38,13 +38,29 @@ public static class SignalPayloads
             Detail = ClaudeHooks.Str(p["detail"]) is { Length: > 0 } d ? ClaudeHooks.Cap(d, 4000) : null,
             Ended = p["ended"] is JsonValue ev && ev.TryGetValue<bool>(out var e) && e,
             Group = "claude.ai",
+            Place = PlaceOf(p["place"]),
         };
+    }
+
+    /// <summary>
+    /// 擴充功能附上的瀏覽器視窗位置：<c>"place":{"left":0,"top":0,"width":1280,"height":800,"title":"分頁標題"}</c>。
+    /// 數字不合理（太小、太大）就當作沒有。
+    /// </summary>
+    public static WindowHint? PlaceOf(JsonNode? node)
+    {
+        if (node is not JsonObject o) return null;
+        static double? Num(JsonNode? n) => n is JsonValue v && v.TryGetValue<double>(out var d) && double.IsFinite(d) && Math.Abs(d) < 100000 ? d : null;
+        if (Num(o["left"]) is not { } l || Num(o["top"]) is not { } t || Num(o["width"]) is not { } w || Num(o["height"]) is not { } h) return null;
+        if (w < 50 || h < 50) return null;
+        var title = ClaudeHooks.Str(o["title"]);
+        return new WindowHint(l, t, w, h, string.IsNullOrWhiteSpace(title) ? null : ClaudeHooks.Cap(title.Trim(), 200));
     }
 
     /// <summary>
     /// 瀏覽器擴充功能的盯哨（下載完成、網頁上盯著的東西變了）：
     /// <c>{"watch":"el-3","title":"商品價格","state":"done","text":"1,280 → 1,180"}</c>。
-    /// 可以加 <c>"pet":"mochi"</c>（交給哪一種寵物；空字串 = 不指定）、<c>"quiet":true</c>（只顯示對話框，不跳起來）。
+    /// 可以加 <c>"pet":"mochi"</c>（交給哪一種寵物；空字串 = 不指定）、<c>"quiet":true</c>（只顯示對話框，不跳起來）、
+    /// <c>"place":{…}</c>（網頁所在的瀏覽器視窗，見 <see cref="PlaceOf"/>）。
     /// 點寵物時由擴充功能切到那個分頁（或打開下載的資料夾）。
     /// </summary>
     public static JobSignal? Watch(JsonObject p)
@@ -64,6 +80,7 @@ public static class SignalPayloads
             Group = "watch:" + Safe(id, 80),
             Pet = p["pet"] is JsonValue pt && pt.TryGetValue<string>(out var pet) ? Safe(pet, 64) : null,
             Quiet = p["quiet"] is JsonValue qv && qv.TryGetValue<bool>(out var q) ? q : null,
+            Place = PlaceOf(p["place"]),
         };
     }
 

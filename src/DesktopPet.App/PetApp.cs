@@ -353,6 +353,7 @@ internal sealed partial class PetApp : ApplicationContext
         UpdateTyping(now, dt, cursor);
 
         PollWindows(now);
+        SyncWorkWindows(now);
         RefreshPetHandles();
 
         // 一起活動的寵物（住在資料夾裡、家沒開著的不算）：保持距離、撞到

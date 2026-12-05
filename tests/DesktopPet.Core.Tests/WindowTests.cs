@@ -1,4 +1,5 @@
 using DesktopPet.Core.Definitions;
+using DesktopPet.Core.Features.Jobs;
 using DesktopPet.Core.Simulation;
 
 namespace DesktopPet.Core.Tests;
@@ -254,6 +255,78 @@ public class WindowTests
         Assert.False(pet.MoveInto(null));
         Assert.False(pet.IsResident);
         Assert.True(pet.AtHome()); // 沒有家 = 到哪裡都是家
+    }
+
+    [Theory]
+    [MemberData(nameof(PetIds))]
+    public void WorkingPetGoesToItsJobWindowAndComesBackDown(string id)
+    {
+        // 終端機視窗（不是資料夾）
+        var world = World.SingleScreen(1280, 720, 40);
+        world.SetWindows(new[] { new WindowSurface(7, new RectD(500, 300, 900, 620)) { Title = "終端機" } });
+        var win = world.Windows[0];
+        var pet = MakePet(id, world);
+        pet.PlaceOnFloor(150);
+        Run(pet, 1);
+        Assert.Null(pet.Station);
+
+        pet.SetWorkWindow(7);
+        pet.SetWork(JobState.Working, false);
+        Assert.Same(win, pet.Station);
+        Assert.False(pet.IsResident);
+        Run(pet, 60, () => pet.AtStation());
+        Assert.True(pet.AtStation(), $"{id} 沒有到工作的視窗上：{pet}");
+        // 工作中一直待在上面（視窗移動也跟著）
+        Run(pet, 20);
+        world.UpdateWindow(7, new RectD(560, 260, 960, 580), true);
+        Run(pet, 20);
+        Run(pet, 30, () => pet.AtStation());
+        Assert.True(pet.AtStation(), $"{id} 離開了工作的視窗：{pet}");
+
+        // 視窗最小化：沒有地方可以去，在桌面上照常活動
+        world.UpdateWindow(7, win.Frame, false);
+        Assert.Null(pet.Station);
+        Run(pet, 5);
+        world.UpdateWindow(7, new RectD(560, 260, 960, 580), true);
+        Run(pet, 60, () => pet.AtStation());
+        Assert.True(pet.AtStation(), $"{id}：{pet}");
+
+        // 工作結束：跳下來回到桌面
+        pet.SetWorkWindow(0);
+        pet.SetWork(null, true);
+        Assert.Null(pet.Station);
+        if (pet.Def.Movement.Mode == MoveMode.Float) { Run(pet, 10); return; }
+        Run(pet, 60, () => pet.Grounded && pet.Ground?.Window == null);
+        Assert.True(pet.Grounded && pet.Ground?.Window == null, $"{id} 工作結束後沒有下來：{pet}");
+    }
+
+    [Fact]
+    public void CoveredWorkWindowDoesNotTrapThePet()
+    {
+        // 工作的視窗頂邊整個被別的視窗擋住：沒有地方站，照常在桌面上活動（不會卡在「要過去」）
+        var world = World.SingleScreen(1280, 720, 40);
+        world.SetWindows(new[] { new WindowSurface(7, new RectD(500, 300, 900, 620))
+        {
+            Title = "終端機",
+            TopExposed = Array.Empty<(double, double)>(),
+            LeftExposed = Array.Empty<(double, double)>(),
+            RightExposed = Array.Empty<(double, double)>(),
+        } });
+        var pet = MakePet("spark", world);
+        pet.PlaceOnFloor(150);
+        Run(pet, 1);
+        pet.SetWorkWindow(7);
+        pet.SetWork(JobState.Working, false);
+        Assert.False(HomeBehavior.ShouldStart(pet));
+        var names = new HashSet<string?>();
+        for (int i = 0; i < 600; i++) { pet.Update(Dt); names.Add(pet.Brain.CurrentName); }
+        Assert.DoesNotContain("toWork", names);
+        Assert.Contains("work", names);
+
+        // 露出來了：過去
+        world.SetWindows(new[] { new WindowSurface(7, new RectD(500, 300, 900, 620)) { Title = "終端機" } });
+        Run(pet, 60, () => pet.AtStation());
+        Assert.True(pet.AtStation(), pet.ToString());
     }
 
     [Theory]

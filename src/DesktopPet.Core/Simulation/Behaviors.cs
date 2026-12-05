@@ -85,9 +85,9 @@ public sealed class WanderBehavior : Behavior
         if (pet.Def.Movement.Mode == MoveMode.Float)
         {
             var to = pet.PickFloatPoint(pet.Rng.Range(dist) * pet.Scale);
-            if (pet.HomeWindow is { } home)
+            if (pet.Station is { } home)
             {
-                // 住在資料夾裡：在家（視窗頂邊）上方飄來飄去
+                // 住在資料夾裡、在工作視窗上工作：在那個視窗頂邊上方飄來飄去
                 var f = home.Frame;
                 double lo = f.Left + pet.HalfWidth * 2, hi = Math.Max(lo, f.Right - pet.HalfWidth * 2);
                 to = new Vec2(Math.Clamp(to.X, lo, hi),
@@ -112,7 +112,7 @@ public sealed class WanderBehavior : Behavior
         }
         if (pet.Pos.X + dir * d > right && pet.Pos.X - d > left) dir = -1;
         else if (pet.Pos.X + dir * d < left && pet.Pos.X + d < right) dir = 1;
-        bool drop = g.Kind != PlatformKind.Floor && !pet.IsResident && pet.Rng.Chance(Config.Num("dropChance", 0.25));
+        bool drop = g.Kind != PlatformKind.Floor && pet.Station == null && pet.Rng.Chance(Config.Num("dropChance", 0.25));
         double target = pet.Pos.X + dir * d;
         if (drop)
         {
@@ -166,7 +166,7 @@ public sealed class ClimbBehavior : Behavior
         return pet.Rng.PickWeighted(list, x => (x.Item3 > 0 ? 2.0 : 1.0) / (1 + Math.Abs(x.Item2 - pet.Pos.X) / (60 * pet.Scale)));
     }
 
-    public override bool CanStart(Pet pet) => pet.Def.Movement.Mode != MoveMode.Float && !pet.IsResident && Choose(pet) != null;
+    public override bool CanStart(Pet pet) => pet.Def.Movement.Mode != MoveMode.Float && pet.Station == null && Choose(pet) != null;
 
     public override IEnumerable<Step> Run(Pet pet)
     {
@@ -189,7 +189,7 @@ public sealed class ClimbBehavior : Behavior
 public sealed class HopDownBehavior : Behavior
 {
     public override bool CanStart(Pet pet)
-        => pet.Grounded && pet.Def.Movement.Mode != MoveMode.Float && !pet.IsResident
+        => pet.Grounded && pet.Def.Movement.Mode != MoveMode.Float && pet.Station == null
             && pet.Ground?.Kind is PlatformKind.Icon or PlatformKind.Window;
 
     public override IEnumerable<Step> Run(Pet pet)
@@ -301,7 +301,7 @@ public sealed class TeleportBehavior : Behavior
 {
     public override IEnumerable<Step> Run(Pet pet)
     {
-        if (pet.HomeWindow is { } home)
+        if (pet.Station is { } home)
         {
             if (HomeBehavior.Spot(pet, home) is { } spot)
             {

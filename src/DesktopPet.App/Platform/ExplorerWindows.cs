@@ -95,6 +95,19 @@ internal sealed class ExplorerWindowReader : IDisposable
         return result;
     }
 
+    /// <summary>
+    /// 不是資料夾的視窗（寵物在上面工作的終端機、瀏覽器…）：位置與哪些邊沒被擋住。
+    /// 看不到、太小 = null。
+    /// </summary>
+    public WindowSurface? Surface(IntPtr hwnd)
+    {
+        if (!IsWindow(hwnd) || !IsWindowVisible(hwnd) || IsIconic(hwnd) || IsCloaked(hwnd)) return null;
+        if (!TryGetVisibleRect(hwnd, out var r) || r.Width < 80 || r.Height < 60) return null;
+        var w = new WindowSurface(hwnd.ToInt64(), new RectD(r.Left, r.Top, r.Right, r.Bottom)) { Title = TitleOf(hwnd) };
+        SampleExposure(w, hwnd);
+        return w;
+    }
+
     public void Dispose()
     {
         Release(_shell);
