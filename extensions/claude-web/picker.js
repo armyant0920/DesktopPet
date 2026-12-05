@@ -6,11 +6,16 @@
 
   const host = document.createElement("div");
   host.id = "desktoppet-picker";
-  host.style.cssText = "all: initial; position: fixed; inset: 0; z-index: 2147483647; pointer-events: none;";
+  host.style.cssText = "all: initial; color-scheme: light only; position: fixed; inset: 0; z-index: 2147483647; pointer-events: none;";
   const root = host.attachShadow({ mode: "open" });
   root.innerHTML = `
 <style>
+  /* 網頁或瀏覽器的深色主題不能影響面板：輸入框、選單、按鈕都固定用淺色、文字顏色寫死 */
+  :host { color-scheme: light only; }
   * { box-sizing: border-box; font: 13px/1.5 "Microsoft JhengHei UI", "Segoe UI", sans-serif; }
+  .panel, .panel * { color-scheme: light only; }
+  input, select, button, option { color: #3a3226; -webkit-text-fill-color: #3a3226; background-color: #fff; forced-color-adjust: none; opacity: 1; }
+  input[type=checkbox] { accent-color: #f08014; width: 14px; height: 14px; vertical-align: -2px; }
   .box { position: fixed; border: 2px solid #f08014; background: rgba(240,128,20,.12); border-radius: 3px; pointer-events: none; display: none; }
   .bar { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); background: #3a3226; color: #fffdf6; padding: 6px 14px;
          border-radius: 16px; box-shadow: 0 2px 10px rgba(0,0,0,.3); pointer-events: auto; }
@@ -26,7 +31,7 @@
   input.val { width: 90px; }
   .row { display: flex; gap: 6px; justify-content: flex-end; margin-top: 10px; }
   button { border: 1px solid #c8be9f; background: #fff; border-radius: 4px; padding: 3px 10px; cursor: pointer; }
-  button.go { background: #f08014; border-color: #d06a08; color: #fff; }
+  button.go { background: #f08014; border-color: #d06a08; color: #fff; -webkit-text-fill-color: #fff; }
   .small { font-size: 11px; color: #7a6e5a; }
   .ok { color: #2f8a4a; font-weight: bold; }
 </style>
