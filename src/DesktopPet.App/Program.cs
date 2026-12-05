@@ -5,8 +5,11 @@ namespace DesktopPet.App;
 internal static class Program
 {
     [STAThread]
-    private static int Main()
+    private static int Main(string[] args)
     {
+        // DesktopPet.exe signal …：Claude Code 的 hook、其他程式回報工作狀態。送完就結束，不開視窗。
+        if (args.Length > 0 && args[0] == "signal") return SignalClient.Run(args);
+
         // 同一個使用者只跑一份；重複啟動時改成「把寵物叫出來」
         using var mutex = new Mutex(true, @"Local\DesktopPet.SingleInstance", out bool first);
         if (!first)

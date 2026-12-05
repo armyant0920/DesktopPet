@@ -17,6 +17,17 @@ internal static class AppPaths
     /// <summary>使用者自己的寵物（同 id 會覆蓋內建的）。</summary>
     public static string UserPets => Path.Combine(RoamingData, "pets");
 
+    /// <summary>claude.ai 的瀏覽器擴充功能（開發時用 repo 裡的 extensions/claude-web）。</summary>
+    public static string BrowserExtension
+    {
+        get
+        {
+            var pets = BuiltInPets;
+            var repo = Path.Combine(Path.GetDirectoryName(pets.TrimEnd('\\', '/')) ?? "", "extensions", "claude-web");
+            return Directory.Exists(repo) ? repo : Path.Combine(AppContext.BaseDirectory, "extensions", "claude-web");
+        }
+    }
+
     /// <summary>
     /// 內建寵物資料夾。開發時（從 repo 的 bin 執行）直接用 repo 裡的 pets/，
     /// 這樣編輯 JSON 存檔後桌面上的寵物會立刻更新。

@@ -30,6 +30,7 @@ tests/                   xUnit 測試
 ./petkit.sh sim --pets <id> --windows 3 --home --move-windows --trace   # 6. 爬資料夾視窗、住在資料夾裡、視窗被拖動
 ./petkit.sh sim --pets all --typing --area right --trace                # 7. 打字時讓路、活動範圍
 ./petkit.sh sim --pets all --area 0.15:0.85 --throw --trace             # 8. 寵物之間：保持距離、撞到、撞飛、彈開
+./petkit.sh sim --pets bobo,spark --job 0:working,8:needs-you,20:seen,24:done --trace   # 9. 寵物替你工作、叫你、完成
 ```
 
 - Windows 上用 `petkit` 取代 `./petkit.sh`。
@@ -97,6 +98,12 @@ tests/                   xUnit 測試
   - 測試在 `tests/.../SocialTests.cs`；`TestDesktop.SmokeTest` 會放一隻同種的同伴，也會把寵物往牠身上丟。
 - 新的動畫通道：`DefinitionParser.NumericChannels` + `Pet.BuildPose()` + `SlimeRig`。
 - 編輯寵物的邏輯在 `DesktopPet.Core/Editing/`：`PetDraft`（只寫和父定義不同的欄位、有錯誤時保留上一個好的定義）、`PaletteGenerator`（一鍵配色）、`EditorFields`（工作室右邊的欄位清單）、`Decorations`（裝飾目錄與混搭：複製像素圖、調色盤字元衝突時改字元、拿掉時清理）、`FaceStyles`（眼睛與嘴巴樣式，像素圖在範本 `_slime`）、`PixelArt`（可以編輯的像素圖：畫筆、填色、翻轉、和 stamp 互轉）與 `Drawings.cs` 的 `Drawing`（自己畫：讀出寵物身上的東西、寫回去時決定像素圖名稱、自動眨眼與傾斜、清掉沒用到的；工作室的像素編輯器 `UI/Studio/PixelEditorDialog.cs` 和 `petkit draw` 共用，測試在 `DrawingTests`，`EverythingOnEveryPetCanBeRedrawn` 會把每隻寵物身上的每樣東西打開再寫回去）。工作室的視窗只負責顯示；要加新的可調欄位，在 `EditorFields.All` 加一行，`EditorFieldTests` 會自動把滑桿拉到兩端跑模擬；新品種的裝飾不用寫程式，加上 `"label"` 就會出現在混搭清單，`DecorationTests` 會自動把每個裝飾加到每隻寵物身上測試。
+- 寵物小秘書（`Features/Jobs/`，說明在 `docs/JOBS.md`）：
+  - 每隻寵物同時負責一份工作；`JobBoard` 決定誰負責（AI 的工作自動分給有空的寵物，指令與計時指定給某隻）。回報都是 `JobSignal`（`State` 是 null = 狀態不變）。
+  - 來源：Claude Code 的 hooks（`ClaudeHooks`；`DesktopPet.exe signal claude-code` 在自己的行程裡整理成 `SignalPayloads.ToRelay` 再送出）、瀏覽器擴充功能（`extensions/claude-web`）、其他程式（`signal --job …`、POST `/v1/signal`）。
+  - `SignalServer` 只在 127.0.0.1 聽、檢查 Host 與 Origin；`JobRouter` 只把請求轉成回報，**絕不因為收到請求而執行任何指令**。
+  - 寵物的表現：`Pet.SetWork(state, seen)`（`Pet.Work.cs`）→ `WorkBehavior`／`CallBehavior`（`WorkBehaviors.cs`），工作中不睡覺。新的工作狀態表現也放這裡，並在 `PetWorkTests` 加測試；`petkit sim --job 0:working,8:needs-you,20:seen` 可以看。
+  - 替你跑的指令：`CommandRunner`；`CommandSafety.Risks` 有風險的指令每次執行前都要問，而且不能自動重複。
 - 新的實用功能（搜尋、整理…）：邏輯放 `DesktopPet.Core/Features/`（純 C#、寫單元測試），視窗與選單放 `DesktopPet.App`（`PetApp.Features.cs`、`UI/`）。寵物要對功能做反應時用 `Pet.React(...)`。
 - 會動到使用者檔案的功能：**絕不刪除**，先給預覽，執行後寫紀錄（`MoveJournal`）讓使用者可以復原。
 - 建置與測試：

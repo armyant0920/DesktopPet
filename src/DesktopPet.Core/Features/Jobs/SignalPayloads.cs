@@ -1,0 +1,124 @@
+using System.Text.Json.Nodes;
+
+namespace DesktopPet.Core.Features.Jobs;
+
+/// <summary>
+/// 其他來源的回報格式：
+/// <list type="bullet">
+/// <item>瀏覽器擴充功能（claude.ai）：<c>{"conversation":"…","tab":12,"title":"…","state":"working","text":"…"}</c></item>
+/// <item>任何程式（建置腳本、CI…）：<c>{"job":"build","state":"done","title":"建置","text":"成功","progress":0.5}</c></item>
+/// </list>
+/// state：idle、working、needs-you、done、failed；"ended": true = 這份工作結束了。
+/// </summary>
+public static class SignalPayloads
+{
+    /// <summary>文字 → 狀態（也接受幾個常見的別名）；看不懂 = null。</summary>
+    public static JobState? ParseState(string? s) => s?.Trim().ToLowerInvariant() switch
+    {
+        "idle" or "none" => JobState.Idle,
+        "working" or "busy" or "running" or "start" or "started" => JobState.Working,
+        "needs-you" or "needs_you" or "needsyou" or "attention" or "waiting" or "input" => JobState.NeedsYou,
+        "done" or "success" or "succeeded" or "ok" or "finished" => JobState.Done,
+        "failed" or "fail" or "error" or "failure" => JobState.Failed,
+        _ => null,
+    };
+
+    /// <summary>瀏覽器擴充功能的回報（每個 claude.ai 對話是一份工作）。</summary>
+    public static JobSignal? Web(JsonObject p)
+    {
+        var conv = ClaudeHooks.Str(p["conversation"]);
+        var tab = p["tab"] is JsonValue tv && tv.TryGetValue<long>(out var t) ? t : (long?)null;
+        if (string.IsNullOrWhiteSpace(conv) && tab == null) return null;
+        var key = "web:" + (string.IsNullOrWhiteSpace(conv) ? "tab" + tab : Safe(conv, 80));
+        var title = ClaudeHooks.Str(p["title"]);
+        return new JobSignal(key, JobKind.Web, ParseState(ClaudeHooks.Str(p["state"])))
+        {
+            Title = string.IsNullOrWhiteSpace(title) ? null : ClaudeHooks.Cap(title.Trim(), 60),
+            Text = ClaudeHooks.Str(p["text"]) is { Length: > 0 } text ? ClaudeHooks.Cap(text, 60) : null,
+            Detail = ClaudeHooks.Str(p["detail"]) is { Length: > 0 } d ? ClaudeHooks.Cap(d, 4000) : null,
+            Ended = p["ended"] is JsonValue ev && ev.TryGetValue<bool>(out var e) && e,
+            Group = "claude.ai",
+        };
+    }
+
+    /// <summary>一般程式的回報（<c>DesktopPet.exe signal --job build --state done</c> 或 POST /v1/signal）。</summary>
+    public static JobSignal? Generic(JsonObject p)
+    {
+        var job = ClaudeHooks.Str(p["job"]);
+        if (string.IsNullOrWhiteSpace(job)) return null;
+        double? progress = p["progress"] is JsonValue pv && pv.TryGetValue<double>(out var d) ? d : null;
+        var title = ClaudeHooks.Str(p["title"]);
+        return new JobSignal("signal:" + Safe(job, 64), JobKind.Signal, ParseState(ClaudeHooks.Str(p["state"])))
+        {
+            Title = ClaudeHooks.Cap(string.IsNullOrWhiteSpace(title) ? job.Trim() : title.Trim(), 60),
+            Text = ClaudeHooks.Str(p["text"]) is { Length: > 0 } text ? ClaudeHooks.Cap(text, 80) : null,
+            Detail = ClaudeHooks.Str(p["detail"]) is { Length: > 0 } det ? ClaudeHooks.Cap(det, 4000) : null,
+            Progress = progress,
+            Ended = p["ended"] is JsonValue ev && ev.TryGetValue<bool>(out var e) && e,
+            Group = ClaudeHooks.Str(p["group"]),
+        };
+    }
+
+    /// <summary>狀態 → 文字（<see cref="ParseState"/> 的反向）。</summary>
+    public static string StateText(JobState s) => s switch
+    {
+        JobState.Working => "working",
+        JobState.NeedsYou => "needs-you",
+        JobState.Done => "done",
+        JobState.Failed => "failed",
+        _ => "idle",
+    };
+
+    /// <summary>
+    /// 本機轉送：<c>DesktopPet.exe signal claude-code</c> 在自己的行程裡把 hook 的內容轉成 <see cref="JobSignal"/>，
+    /// 只把整理好的幾個欄位送給 App（不會把整個 hook 內容、工具的輸入傳過去）。
+    /// </summary>
+    public static JsonObject ToRelay(JobSignal s)
+    {
+        var o = new JsonObject
+        {
+            ["key"] = s.Key,
+            ["kind"] = s.Kind == JobKind.ClaudeCode ? "claude-code" : "signal",
+        };
+        if (s.State is { } st) o["state"] = StateText(st);
+        if (s.Title != null) o["title"] = s.Title;
+        if (s.Text != null) o["text"] = s.Text;
+        if (s.Detail != null) o["detail"] = s.Detail;
+        if (s.Progress != null) o["progress"] = s.Progress;
+        if (s.Ended) o["ended"] = true;
+        if (s.Window != 0) o["window"] = s.Window;
+        if (s.Group != null) o["group"] = s.Group;
+        return o;
+    }
+
+    /// <summary>讀回 <see cref="ToRelay"/> 的內容；只接受 Claude Code 與一般 signal 的工作（指令、計時只能由 App 自己建立）。</summary>
+    public static JobSignal? FromRelay(JsonObject p)
+    {
+        var key = ClaudeHooks.Str(p["key"]);
+        if (string.IsNullOrWhiteSpace(key)) return null;
+        var kind = ClaudeHooks.Str(p["kind"]) switch
+        {
+            "claude-code" when key.StartsWith("claude:", StringComparison.Ordinal) => JobKind.ClaudeCode,
+            "signal" when key.StartsWith("signal:", StringComparison.Ordinal) => JobKind.Signal,
+            _ => (JobKind?)null,
+        };
+        if (kind == null) return null;
+        var title = ClaudeHooks.Str(p["title"]);
+        return new JobSignal(Safe(key, 120), kind.Value, ParseState(ClaudeHooks.Str(p["state"])))
+        {
+            Title = string.IsNullOrWhiteSpace(title) ? null : ClaudeHooks.Cap(title.Trim(), 60),
+            Text = ClaudeHooks.Str(p["text"]) is { Length: > 0 } text ? ClaudeHooks.Cap(text, 80) : null,
+            Detail = ClaudeHooks.Str(p["detail"]) is { Length: > 0 } d ? ClaudeHooks.Cap(d, 4000) : null,
+            Progress = p["progress"] is JsonValue pv && pv.TryGetValue<double>(out var pr) ? pr : null,
+            Ended = p["ended"] is JsonValue ev && ev.TryGetValue<bool>(out var e) && e,
+            Window = p["window"] is JsonValue wv && wv.TryGetValue<long>(out var w) ? w : 0,
+            Group = ClaudeHooks.Str(p["group"]),
+        };
+    }
+
+    private static string Safe(string s, int max)
+    {
+        var t = new string(s.Trim().Where(c => !char.IsControl(c)).ToArray());
+        return t.Length > max ? t[..max] : t;
+    }
+}

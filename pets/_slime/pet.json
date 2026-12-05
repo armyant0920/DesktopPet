@@ -71,6 +71,9 @@
     "note":    { "rows": ["..nN", "..N.", "..N.", "NNN.", "NN.."] },
     "sweat":   { "rows": [".S.", "SsS", "SSS", ".S."] },
     "exclaim": { "rows": ["XX", "XX", "Xx", "..", "XX"] },
+    "busy_1":  { "rows": ["Zn......", "nn......"] },
+    "busy_2":  { "rows": ["Zn.Zn...", "nn.nn..."] },
+    "busy_3":  { "rows": ["Zn.Zn.Zn", "nn.nn.nn"] },
     "spark_1": { "rows": ["y"] },
     "spark_2": { "rows": [".y.", "yYy", ".y."] },
     "spark_3": { "rows": ["..y..", "..Y..", "yYWYy", "..Y..", "..y.."] },
@@ -115,6 +118,7 @@
     "note":    { "frames": ["note"], "life": 1.0, "anchor": "top", "offset": [8, 2], "vel": [6, 12], "sway": [1, 1.4] },
     "sweat":   { "frames": ["sweat"], "life": 0.7, "anchor": "top", "offset": [-9, -3], "vel": [-8, 6], "gravity": 70 },
     "exclaim": { "frames": ["exclaim"], "life": 0.75, "anchor": "top", "offset": [1, 9], "blinkOut": false },
+    "busy":    { "frames": ["busy_1", "busy_2", "busy_3"], "frameTime": 0.32, "life": 1.3, "anchor": "top", "offset": [0, 6], "blinkOut": false },
     "sparkle": { "frames": ["spark_1", "spark_2", "spark_3", "spark_2", "spark_1"], "life": 0.5, "anchor": "top", "offset": [0, 2], "spread": [11, 6] },
     "stars":   { "frames": ["star"], "life": 0.9, "anchor": "top", "offset": [0, 3], "spread": [9, 1], "vel": [0, 3], "sway": [5, 1.2], "count": 2 },
     "stardust": { "frames": ["spark_3", "spark_2", "spark_1"], "life": 0.7, "anchor": "center", "spread": [13, 9], "vel": [0, 10], "velSpread": [6, 4], "count": 3, "world": true },
@@ -302,6 +306,33 @@
         "mouth": [[0, "o"]]
       },
       "events": [{ "t": 0, "fx": "exclaim" }]
+    },
+    // 工作中（寵物替你看著 Claude、跑指令、計時）：專心低頭，一點一點地動，頭上冒「…」
+    "work": {
+      "length": 1.6, "loop": true,
+      "tracks": {
+        "squashY": [[0, 1], [0.1, 0.95, "out"], [0.2, 1, "sine"], [0.3, 0.95, "out"], [0.4, 1, "sine"], [0.8, 1], [0.9, 0.95, "out"], [1.0, 1, "sine"], [1.1, 0.95, "out"], [1.2, 1, "sine"], [1.6, 1]],
+        "squashX": [[0, 1], [0.1, 1.04, "out"], [0.2, 1, "sine"], [0.3, 1.04, "out"], [0.4, 1, "sine"], [0.8, 1], [0.9, 1.04, "out"], [1.0, 1, "sine"], [1.1, 1.04, "out"], [1.2, 1, "sine"], [1.6, 1]],
+        "lean": [[0, 1.2], [0.8, 0.6, "sine"], [1.6, 1.2, "sine"]],
+        "lookX": [[0, 1]],
+        "lookY": [[0, 1]],
+        "eyes": [[0, "focus"]],
+        "mouth": [[0, "small"]]
+      },
+      "events": [{ "t": 0, "fx": "busy" }]
+    },
+    // 需要你（要核准、時間到…）：跳起來揮手，頭上一直冒「！」
+    "call": {
+      "length": 1.1, "loop": true,
+      "tracks": {
+        "hop": [[0, 0], [0.12, 0], [0.3, 9, "out"], [0.48, 0, "in"], [0.56, 0], [0.68, 4, "out"], [0.8, 0, "in"]],
+        "squashY": [[0, 1], [0.1, 0.8, "out"], [0.16, 1.15, "out"], [0.3, 1.05, "sine"], [0.48, 0.85, "in"], [0.56, 0.92, "out"], [0.62, 1.08, "out"], [0.8, 0.9, "in"], [0.9, 1.03, "out"], [1.1, 1, "sine"]],
+        "squashX": [[0, 1], [0.1, 1.18, "out"], [0.16, 0.88, "out"], [0.3, 0.96, "sine"], [0.48, 1.15, "in"], [0.56, 1.08, "out"], [0.62, 0.94, "out"], [0.8, 1.1, "in"], [0.9, 0.98, "out"], [1.1, 1, "sine"]],
+        "lean": [[0, 0], [0.3, -1.5, "sine"], [0.7, 1.5, "sine"], [1.1, 0, "sine"]],
+        "eyes": [[0, "wide"], [0.56, "open", "step"]],
+        "mouth": [[0, "open"]]
+      },
+      "events": [{ "t": 0.3, "fx": "exclaim" }, { "t": 0.48, "jiggle": 0.12 }, { "t": 0.8, "jiggle": 0.06 }]
     },
     "petted": {
       "length": 1.2, "loop": true,

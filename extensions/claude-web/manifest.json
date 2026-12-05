@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "DesktopPet 寵物小秘書（claude.ai）",
+  "short_name": "DesktopPet",
+  "version": "0.1.0",
+  "description": "讓桌面寵物看著你在 claude.ai 的對話：回覆中專心工作、回覆完叫你、點寵物切回那個分頁。只連到這台電腦上的 DesktopPet。",
+  "permissions": ["storage", "alarms"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["https://claude.ai/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": { "default_title": "DesktopPet", "default_popup": "popup.html" },
+  "icons": { "128": "icon128.png" }
+}

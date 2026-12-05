@@ -1,5 +1,6 @@
 using DesktopPet.Core;
 using DesktopPet.Core.Definitions;
+using DesktopPet.Core.Features.Jobs;
 using DesktopPet.Core.Graphics;
 using DesktopPet.Core.Simulation;
 
@@ -25,6 +26,8 @@ public static class Simulator
         public Range2? Area;
         /// <summary>模擬使用者把寵物丟向別的寵物（輪流：從旁邊丟過去、從上面掉在頭上）。</summary>
         public bool Throw;
+        /// <summary>手上工作的狀態變化（秒數 → 狀態；Seen = 使用者看過了）。每隻寵物錯開 1.5 秒。</summary>
+        public List<(double Time, JobState? State, bool Seen)>? Job;
     }
 
     public sealed record Result(List<PixelCanvas> Frames, PixelCanvas Snapshots, List<string> Log);
@@ -60,6 +63,12 @@ public static class Simulator
         int snapEvery = Math.Max(1, total / 8);
         var canvas = new PixelCanvas(defs.Max(d => d.Canvas.Width), defs.Max(d => d.Canvas.Height));
         bool clicked = false;
+        if (o.Job != null && !o.Cursor)
+        {
+            // 滑鼠停在右下方（需要你的時候寵物會往這邊靠）
+            world.CursorKnown = true;
+            world.Cursor = new Vec2(o.Width * 0.85, o.Height - TestDesktop.Taskbar - 60);
+        }
 
         for (int step = 0; step < total; step++)
         {
@@ -68,6 +77,12 @@ public static class Simulator
             mover?.Update(simDt);
             typing?.Update(t, simDt);
             thrower?.Update(world, pets, t);
+            if (o.Job != null)
+                for (int i = 0; i < pets.Count; i++)
+                {
+                    var cue = o.Job.LastOrDefault(j => j.Time + i * 1.5 <= t);
+                    if (cue != default && (cue.State != pets[i].Work || cue.Seen != pets[i].WorkSeen)) pets[i].SetWork(cue.State, cue.Seen);
+                }
             foreach (var p in pets) p.Update(simDt);
 
             for (int i = 0; i < pets.Count; i++)
@@ -76,7 +91,7 @@ public static class Simulator
                 string state = $"{p.Brain.CurrentName ?? "-"}/{p.Anim.Current?.Name}";
                 if (state != last[i])
                 {
-                    if (o.Trace) log.Add($"{t,6:0.00}s {p.Def.Id,-7} {state,-28} pos={p.Pos} {(p.Grounded ? p.Ground?.Kind.ToString() : p.Clinging ? "Wall" : p.Scripted ? "Script" : "air")}{(p.IsResident ? (p.AtHome() ? " 在家" : " 不在家") : "")}{(p.InTheWay ? " 擋到打字" : "")}");
+                    if (o.Trace) log.Add($"{t,6:0.00}s {p.Def.Id,-7} {state,-28} pos={p.Pos} {(p.Grounded ? p.Ground?.Kind.ToString() : p.Clinging ? "Wall" : p.Scripted ? "Script" : "air")}{(p.IsResident ? (p.AtHome() ? " 在家" : " 不在家") : "")}{(p.InTheWay ? " 擋到打字" : "")}{(p.Work is { } js ? $" 工作={js}{(p.WorkSeen ? "（看過）" : "")}" : "")}");
                     last[i] = state;
                 }
             }
@@ -178,6 +193,18 @@ public static class Simulator
             p.Render(petCanvas);
             var (ox, oy) = p.CanvasOrigin;
             c.Draw(petCanvas, ox, oy, (int)p.Scale, p.Fade);
+            if (p.Work is { } js)
+            {
+                var label = js switch
+                {
+                    JobState.Working => "WORK",
+                    JobState.NeedsYou => p.WorkSeen ? "WAIT" : "CALL",
+                    JobState.Done => "DONE",
+                    JobState.Failed => "FAIL",
+                    _ => "",
+                };
+                MiniFont.Draw(c, label, (int)(p.Pos.X - label.Length * 2), (int)(p.Pos.Y + 4), 0xFFFFFFFF);
+            }
         }
         if (world.KeepClear is { } zone)
         {

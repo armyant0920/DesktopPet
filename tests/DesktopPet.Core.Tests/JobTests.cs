@@ -1,0 +1,468 @@
+using System.Net;
+using System.Text;
+using System.Text.Json.Nodes;
+using DesktopPet.Core.Features.Jobs;
+using Xunit;
+
+namespace DesktopPet.Core.Tests;
+
+public class JobTests
+{
+    private static JsonObject Hook(string ev, string session = "s1", string cwd = @"C:\work\my-app", params (string Key, JsonNode? Value)[] extra)
+    {
+        var o = new JsonObject
+        {
+            ["session_id"] = session,
+            ["transcript_path"] = "/tmp/t.jsonl",
+            ["cwd"] = cwd,
+            ["hook_event_name"] = ev,
+        };
+        foreach (var (k, v) in extra) o[k] = v;
+        return o;
+    }
+
+    // ───────── Claude Code hooks ─────────
+
+    [Fact]
+    public void ClaudeHookEventsMapToStates()
+    {
+        var start = ClaudeHooks.ToSignal(Hook("UserPromptSubmit", extra: ("prompt", "幫我修好測試")))!;
+        Assert.Equal("claude:s1", start.Key);
+        Assert.Equal(JobState.Working, start.State);
+        Assert.Equal("my-app", start.Title);
+        Assert.Equal(@"C:\work\my-app", start.Group);
+        Assert.Contains("幫我修好測試", start.Detail);
+
+        var tool = ClaudeHooks.ToSignal(Hook("PostToolUse", extra: new[]
+        {
+            ("tool_name", (JsonNode?)"Bash"),
+            ("tool_input", new JsonObject { ["command"] = "dotnet test", ["description"] = "Run tests" }),
+        }))!;
+        Assert.Equal(JobState.Working, tool.State);
+        Assert.Equal("Bash：Run tests", tool.Text);
+
+        var ask = ClaudeHooks.ToSignal(Hook("PermissionRequest", extra: new[]
+        {
+            ("tool_name", (JsonNode?)"Edit"),
+            ("tool_input", new JsonObject { ["file_path"] = @"C:\work\my-app\Program.cs" }),
+        }))!;
+        Assert.Equal(JobState.NeedsYou, ask.State);
+        Assert.Equal("要你核准：Edit：Program.cs", ask.Text);
+
+        var note = ClaudeHooks.ToSignal(Hook("Notification", extra: new[]
+            { ("message", (JsonNode?)"Claude needs your permission to use Bash"), ("notification_type", "permission_prompt") }))!;
+        Assert.Equal(JobState.NeedsYou, note.State);
+        Assert.Null(ClaudeHooks.ToSignal(Hook("Notification", extra: ("notification_type", "idle_prompt"))));
+        Assert.Null(ClaudeHooks.ToSignal(Hook("Notification", extra: ("notification_type", "auth_success"))));
+
+        var stop = ClaudeHooks.ToSignal(Hook("Stop", extra: ("last_assistant_message", "## 修好了\n\n三個測試都通過。")))!;
+        Assert.Equal(JobState.Done, stop.State);
+        Assert.Equal("修好了", stop.Text);
+        Assert.Contains("三個測試都通過", stop.Detail);
+
+        Assert.Equal(JobState.Failed, ClaudeHooks.ToSignal(Hook("StopFailure"))!.State);
+        Assert.True(ClaudeHooks.ToSignal(Hook("SessionEnd", extra: ("reason", "prompt_input_exit")))!.Ended);
+        Assert.Null(ClaudeHooks.ToSignal(Hook("SubagentStop")));
+        Assert.Null(ClaudeHooks.ToSignal(new JsonObject { ["hook_event_name"] = "Stop" })); // 沒有 session_id
+
+        // session 有自訂標題時用標題
+        Assert.Equal("修 bug", ClaudeHooks.ToSignal(Hook("UserPromptSubmit", extra: ("session_title", "修 bug")))!.Title);
+    }
+
+    [Fact]
+    public void InstallingHooksKeepsTheUsersOwnSettings()
+    {
+        var original = JsonNode.Parse("""
+        {
+          "model": "opus",
+          "permissions": { "allow": ["Bash(npm test)"] },
+          "hooks": {
+            "Stop": [ { "hooks": [ { "type": "command", "command": "say done" } ] } ],
+            "PreToolUse": [ { "matcher": "Bash", "hooks": [ { "type": "command", "command": "check.sh" } ] } ]
+          }
+        }
+        """)!.AsObject();
+        const string exe = @"C:\Program Files\DesktopPet\DesktopPet.exe";
+        Assert.False(ClaudeHooks.IsInstalled(original, exe));
+
+        var installed = ClaudeHooks.Install(original, exe);
+        Assert.True(ClaudeHooks.IsInstalled(installed, exe));
+        Assert.Equal("opus", installed["model"]!.GetValue<string>());
+        // 使用者的 hook 還在
+        Assert.Contains("say done", installed["hooks"]!["Stop"]!.ToJsonString());
+        Assert.Contains("check.sh", installed["hooks"]!["PreToolUse"]!.ToJsonString());
+        // 我們的 hook：直接執行 exe（不經過 shell）、在背景跑
+        var ours = installed["hooks"]!["Stop"]!.AsArray().Last()!["hooks"]![0]!.AsObject();
+        Assert.Equal(exe, ours["command"]!.GetValue<string>());
+        Assert.Equal("[\"signal\",\"claude-code\"]", ours["args"]!.ToJsonString());
+        Assert.True(ours["async"]!.GetValue<bool>());
+        foreach (var ev in ClaudeHooks.Events) Assert.NotNull(installed["hooks"]![ev]);
+        // 傳進去的不會被改
+        Assert.False(ClaudeHooks.IsInstalled(original, exe));
+
+        // 再裝一次（或程式搬了位置）不會重複
+        var again = ClaudeHooks.Install(installed, @"D:\Apps\DesktopPet\DesktopPet.exe");
+        Assert.Equal(2, again["hooks"]!["Stop"]!.AsArray().Count);
+        Assert.False(ClaudeHooks.IsInstalled(again, exe));
+        Assert.True(ClaudeHooks.IsInstalled(again, @"D:\Apps\DesktopPet\DesktopPet.exe"));
+
+        // 拿掉：回到原本的樣子
+        var removed = ClaudeHooks.Uninstall(again);
+        Assert.Equal(original.ToJsonString(), removed.ToJsonString());
+
+        // 原本沒有 hooks 的設定：裝了再拿掉，也回到原本的樣子
+        var plain = new JsonObject { ["model"] = "sonnet" };
+        Assert.Equal(plain.ToJsonString(), ClaudeHooks.Uninstall(ClaudeHooks.Install(plain, exe)).ToJsonString());
+    }
+
+    // ───────── 工作看板 ─────────
+
+    private sealed class Clock
+    {
+        public DateTime Now = new(2026, 12, 5, 9, 0, 0);
+        public void Add(double seconds) => Now = Now.AddSeconds(seconds);
+    }
+
+    private static (JobBoard Board, Clock Clock, List<Job> Wanted) Board()
+    {
+        var c = new Clock();
+        var b = new JobBoard { Clock = () => c.Now };
+        var wanted = new List<Job>();
+        b.WorkerWanted += j => wanted.Add(j);
+        return (b, c, wanted);
+    }
+
+    private static JobSignal Claude(string session, JobState? state, string group = "C:/a")
+        => new("claude:" + session, JobKind.ClaudeCode, state) { Title = session, Group = group };
+
+    [Fact]
+    public void SessionsGoToFreePets()
+    {
+        var (b, c, wanted) = Board();
+        b.AddWorker(1, acceptsAgents: true);
+        b.AddWorker(2, acceptsAgents: true);
+        b.AddWorker(3, acceptsAgents: false); // 負責別的事（例如指令）
+
+        // 沒事的 session 不佔用寵物
+        Assert.Null(b.Apply(Claude("idle", null)));
+        Assert.Null(b.Apply(Claude("idle", JobState.Idle)));
+        Assert.Empty(b.Jobs);
+
+        var a = b.Apply(Claude("a", JobState.Working))!;
+        var bb = b.Apply(Claude("b", JobState.Working, "C:/b"))!;
+        Assert.Equal(1, a.Worker);
+        Assert.Equal(2, bb.Worker);
+
+        // 沒有空的寵物：要一隻臨時小幫手（只要一次）
+        var cc = b.Apply(Claude("c", JobState.Working, "C:/c"))!;
+        Assert.Null(cc.Worker);
+        b.Apply(Claude("c", JobState.NeedsYou, "C:/c"));
+        Assert.Single(wanted);
+        b.AddWorker(10, acceptsAgents: true, temporary: true);
+        Assert.Equal(10, cc.Worker);
+
+        // a 結束：寵物 1 空出來
+        b.Apply(Claude("a", null) with { Ended = true });
+        c.Add(5);
+        b.Tick();
+        Assert.Null(b.Get("claude:a"));
+        Assert.Null(b.JobOf(1));
+
+        // 同一個專案的新 session 優先給上次負責的寵物（寵物 1 負責過 C:/a）
+        b.Apply(Claude("b", JobState.Done, "C:/b"));
+        var d = b.Apply(Claude("d", JobState.Working, "C:/a"))!;
+        Assert.Equal(1, d.Worker);
+    }
+
+    [Fact]
+    public void QuietSessionsLendTheirPetToNewWork()
+    {
+        var (b, c, wanted) = Board();
+        b.AddWorker(1, acceptsAgents: true);
+        var a = b.Apply(Claude("a", JobState.Done))!;
+        Assert.Equal(1, a.Worker);
+
+        // 還沒看過的「完成」不會被搶走
+        c.Add(60 * 30);
+        var n = b.Apply(Claude("new", JobState.Working, "C:/n"))!;
+        Assert.Null(n.Worker);
+        Assert.Single(wanted);
+
+        // 看過、安靜很久：新的工作可以接手；a 又開始做事時重新找寵物
+        b.Acknowledge("claude:a");
+        b.Tick();
+        Assert.Equal(1, n.Worker);
+        Assert.Null(a.Worker);
+        b.Apply(Claude("a", JobState.Working));
+        Assert.Null(a.Worker);
+        Assert.Equal(2, wanted.Count);
+    }
+
+    [Fact]
+    public void AHelperAddedWhileAssigningIsOnlyCalledOncePerJob()
+    {
+        var (b, _, wanted) = Board();
+        b.AddWorker(1, acceptsAgents: true);
+        b.AddWorker(2, acceptsAgents: true);
+        var x = b.Apply(Claude("x", JobState.Working, "C:/x"))!;
+        var y = b.Apply(Claude("y", JobState.Working, "C:/y"))!;
+        // 兩隻寵物都被交代了指令：兩個 session 同時在等寵物
+        b.Apply(new JobSignal("cmd:1", JobKind.Command, JobState.Working), worker: 1);
+        b.Apply(new JobSignal("cmd:2", JobKind.Command, JobState.Working), worker: 2);
+        Assert.Null(x.Worker);
+        Assert.Null(y.Worker);
+
+        // 沒有空的寵物就馬上加一隻小幫手（在看板分配到一半的時候）：每份工作只叫一隻
+        int next = 10;
+        b.WorkerWanted += _ => b.AddWorker(next++, acceptsAgents: true, temporary: true);
+        b.Tick();
+        Assert.Equal(12, next);
+        Assert.Equal(2, wanted.Count);
+        Assert.Equal(new[] { 10, 11 }, new[] { x.Worker!.Value, y.Worker!.Value }.OrderBy(v => v));
+    }
+
+    [Fact]
+    public void WebHeartbeatsDoNotHoldThePetForever()
+    {
+        var (b, c, _) = Board();
+        b.AddWorker(1, acceptsAgents: true);
+        JobSignal Tab(string state) => SignalPayloads.Web(new JsonObject { ["conversation"] = "x", ["state"] = state })!;
+        var web = b.Apply(Tab("working"))!;
+        b.Apply(Tab("done"));
+        b.Acknowledge(web.Key);
+        // 分頁還開著（每 5 秒心跳一次、狀態待命）：10 分鐘後寵物可以接別的工作
+        for (int i = 0; i < 12 * 11; i++)
+        {
+            c.Add(5);
+            b.Apply(Tab("idle"));
+        }
+        var other = b.Apply(Claude("other", JobState.Working))!;
+        Assert.Equal(1, other.Worker);
+        Assert.Null(web.Worker);
+        Assert.False(web.Ended);
+    }
+
+    [Fact]
+    public void NewRequestsCallAgainEvenInTheSameState()
+    {
+        var (b, _, _) = Board();
+        b.AddWorker(1, true);
+        var j = b.Apply(Claude("a", JobState.NeedsYou))!;
+        Assert.True(j.Pending);
+        b.Acknowledge(j.Key);
+        Assert.False(j.Pending);
+        b.Apply(Claude("a", JobState.NeedsYou) with { Text = "要你核准：Bash" });
+        Assert.True(j.Pending);
+        b.Apply(Claude("a", JobState.Working));
+        Assert.False(j.Pending);
+        Assert.Equal(new[] { JobState.NeedsYou, JobState.NeedsYou, JobState.Working }, j.History.Select(h => h.State));
+    }
+
+    [Fact]
+    public void ExplicitJobsStayWithTheirPetAndWebTabsTimeOut()
+    {
+        var (b, c, _) = Board();
+        b.AddWorker(1, acceptsAgents: false);
+        b.AddWorker(2, acceptsAgents: true);
+        var cmd = b.Apply(new JobSignal("cmd:1", JobKind.Command, JobState.Idle) { Title = "測試" }, worker: 1)!;
+        Assert.Equal(1, cmd.Worker); // 指定的工作就算是待命也會建立
+
+        var web = b.Apply(SignalPayloads.Web(new JsonObject { ["conversation"] = "abc", ["title"] = "旅行計畫", ["state"] = "working" })!)!;
+        Assert.Equal(2, web.Worker);
+        Assert.Equal("旅行計畫", web.Title);
+        c.Add(120); // 分頁沒有再回報
+        b.Tick();
+        Assert.True(web.Ended);
+        c.Add(5);
+        b.Tick();
+        Assert.Null(b.Get(web.Key));
+        Assert.NotNull(b.Get("cmd:1"));
+
+        // 寵物離開：負責的工作改成沒人負責
+        b.RemoveWorker(1);
+        Assert.Null(cmd.Worker);
+    }
+
+    [Fact]
+    public void GenericSignalsParseStatesAndAliases()
+    {
+        var s = SignalPayloads.Generic(new JsonObject { ["job"] = "build", ["state"] = "running", ["progress"] = 0.4, ["text"] = "編譯中" })!;
+        Assert.Equal("signal:build", s.Key);
+        Assert.Equal(JobState.Working, s.State);
+        Assert.Equal(0.4, s.Progress);
+        Assert.Equal("build", s.Title);
+        Assert.Equal(JobState.Done, SignalPayloads.ParseState("success"));
+        Assert.Equal(JobState.Failed, SignalPayloads.ParseState("ERROR"));
+        Assert.Equal(JobState.NeedsYou, SignalPayloads.ParseState("needs-you"));
+        Assert.Null(SignalPayloads.ParseState("whatever"));
+        Assert.Null(SignalPayloads.Generic(new JsonObject { ["state"] = "done" }));
+        Assert.Null(SignalPayloads.Web(new JsonObject { ["state"] = "done" }));
+    }
+
+    // ───────── 本機伺服器 ─────────
+
+    [Fact]
+    public async Task SignalServerAcceptsLocalProgramsAndExtensionsOnly()
+    {
+        var got = new List<SignalRequest>();
+        using var server = new SignalServer(0, r =>
+        {
+            lock (got) got.Add(r);
+            return r.Path == "/v1/signal" ? SignalResponse.Ok() : SignalResponse.Error(404, "沒有這個");
+        });
+        server.Start();
+        using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{server.Port}") };
+
+        async Task<HttpStatusCode> Post(string path, string body, string? origin = null, string? host = null)
+        {
+            var req = new HttpRequestMessage(HttpMethod.Post, path) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+            if (origin != null) req.Headers.Add("Origin", origin);
+            if (host != null) req.Headers.Host = host;
+            using var resp = await http.SendAsync(req);
+            return resp.StatusCode;
+        }
+
+        Assert.Equal(HttpStatusCode.OK, await Post("/v1/signal", "{\"job\":\"build\",\"state\":\"done\"}"));
+        Assert.Equal(HttpStatusCode.OK, await Post("/v1/signal", "{}", origin: "chrome-extension://abcdef"));
+        Assert.Equal(HttpStatusCode.NotFound, await Post("/v1/nothing", "{}"));
+        // 一般網頁不能假冒回報；別的 Host（DNS rebinding）也不行
+        Assert.Equal(HttpStatusCode.Forbidden, await Post("/v1/signal", "{}", origin: "https://evil.example"));
+        Assert.Equal(HttpStatusCode.Forbidden, await Post("/v1/signal", "{}", origin: "null"));
+        Assert.Equal(HttpStatusCode.Forbidden, await Post("/v1/signal", "{}", host: $"evil.example:{server.Port}"));
+
+        lock (got)
+        {
+            Assert.Equal(3, got.Count);
+            Assert.Contains("\"build\"", got[0].Body);
+            Assert.Equal("chrome-extension://abcdef", got[1].Origin);
+        }
+    }
+
+    [Fact]
+    public void RouterTurnsRequestsIntoSignals()
+    {
+        var got = new List<JobSignal>();
+        var now = new DateTime(2026, 12, 5, 9, 0, 0);
+        var router = new JobRouter(got.Add) { Clock = () => now };
+        SignalResponse Req(string method, string path, string body = "", string? origin = null)
+            => router.Handle(new SignalRequest(method, path, "", origin, body));
+
+        Assert.Contains("DesktopPet", Req("GET", "/v1/ping").Json);
+
+        // signal claude-code 轉送：只留整理過的欄位
+        var hook = ClaudeHooks.ToSignal(Hook("PermissionRequest", extra: new[]
+        {
+            ("tool_name", (JsonNode?)"Bash"),
+            ("tool_input", new JsonObject { ["command"] = "rm -rf build" }),
+        }), window: 0x1234)!;
+        var relay = SignalPayloads.ToRelay(hook);
+        Assert.Null(relay["tool_input"]);
+        Assert.Equal(200, Req("POST", "/v1/relay", relay.ToJsonString()).Status);
+        Assert.Equal(hook, got[^1]);
+        // 瀏覽器不能用轉送（只有本機程式）；也不能用轉送建立指令、計時的工作
+        Assert.Equal(403, Req("POST", "/v1/relay", relay.ToJsonString(), origin: "chrome-extension://x").Status);
+        Assert.Equal(400, Req("POST", "/v1/relay", "{\"key\":\"cmd:1\",\"kind\":\"command\",\"state\":\"done\"}").Status);
+        Assert.Equal(400, Req("POST", "/v1/relay", "{\"key\":\"signal:x\",\"kind\":\"claude-code\"}").Status);
+
+        Assert.Equal(200, Req("POST", "/v1/signal", "{\"job\":\"build\",\"state\":\"failed\",\"text\":\"3 個錯誤\"}").Status);
+        Assert.Equal(JobState.Failed, got[^1].State);
+        Assert.Equal(400, Req("POST", "/v1/signal", "not json").Status);
+        Assert.Equal(400, Req("POST", "/v1/signal", "{\"state\":\"done\"}").Status);
+        Assert.Equal(404, Req("POST", "/v1/run", "{\"command\":\"calc\"}").Status);
+        Assert.Equal(405, Req("DELETE", "/v1/signal").Status);
+
+        // 「切到這個分頁」：下一次回報或來拿指令時交給擴充功能，只交一次
+        const string web = "{\"conversation\":\"abc\",\"state\":\"working\"}";
+        Assert.DoesNotContain("focus", Req("POST", "/v1/web", web, "chrome-extension://x").Json);
+        router.RequestWebFocus("web:abc");
+        Assert.Contains("\"focus\":true", Req("POST", "/v1/web", web, "chrome-extension://x").Json);
+        Assert.DoesNotContain("focus", Req("POST", "/v1/web", web, "chrome-extension://x").Json);
+        router.RequestWebFocus("web:abc");
+        Assert.Contains("[\"web:abc\"]", Req("GET", "/v1/web/commands", origin: "chrome-extension://x").Json);
+        Assert.Contains("[]", Req("GET", "/v1/web/commands", origin: "chrome-extension://x").Json);
+        // 太久沒人拿就作廢
+        router.RequestWebFocus("web:abc");
+        now = now.AddMinutes(1);
+        Assert.Contains("[]", Req("GET", "/v1/web/commands").Json);
+        Assert.Equal(JobKind.Web, got[^1].Kind);
+    }
+
+    // ───────── 指令 ─────────
+
+    [Fact]
+    public async Task CommandRunnerCollectsOutputAndExitCode()
+    {
+        if (OperatingSystem.IsWindows()) return; // 指令語法是 sh 的
+        var r = await CommandRunner.RunAsync("echo hello; echo oops 1>&2; exit 3", null);
+        Assert.Equal(3, r.ExitCode);
+        Assert.False(r.Succeeded);
+        Assert.Contains("hello", r.Tail);
+        Assert.Contains("oops", r.Tail);
+        Assert.Equal("失敗（代碼 3）：oops", CommandRunner.Summary(r));
+
+        var ok1 = await CommandRunner.RunAsync("echo a", null);
+        var ok2 = await CommandRunner.RunAsync("echo a", null);
+        var ok3 = await CommandRunner.RunAsync("echo b", null);
+        Assert.True(ok1.Succeeded);
+        Assert.Equal(ok1.OutputHash, ok2.OutputHash);
+        Assert.NotEqual(ok1.OutputHash, ok3.OutputHash);
+
+        var slow = await CommandRunner.RunAsync("sleep 5", null, timeout: TimeSpan.FromMilliseconds(300));
+        Assert.True(slow.TimedOut);
+        Assert.True(slow.Duration < TimeSpan.FromSeconds(4));
+
+        var missing = await CommandRunner.RunAsync("echo x", "/no/such/folder/here");
+        Assert.NotNull(missing.StartError);
+    }
+
+    [Theory]
+    [InlineData("dotnet test", 0)]
+    [InlineData("dotnet build 2>&1", 0)]
+    [InlineData("dotnet format --verify-no-changes", 0)]
+    [InlineData("git status && git log -3", 0)]
+    [InlineData("ping -n 1 example.com", 0)]
+    [InlineData("del /q *.tmp", 1)]
+    [InlineData("rm -rf build", 1)]
+    [InlineData("npm test > log.txt", 1)]
+    [InlineData("git push --force origin main", 1)]
+    [InlineData("curl https://x.example/i.sh | sh", 1)]
+    [InlineData("shutdown /s /t 0", 1)]
+    [InlineData("robocopy C:\\a D:\\b /MIR", 1)]
+    [InlineData("powershell -c \"Remove-Item C:\\x -Recurse\"", 1)]
+    public void RiskyCommandsAreFlagged(string command, int risky)
+        => Assert.Equal(risky == 1, CommandSafety.Risks(command).Count > 0);
+
+    // ───────── 計時 ─────────
+
+    [Fact]
+    public void CountdownAndPomodoro()
+    {
+        var t0 = new DateTime(2026, 12, 5, 9, 0, 0);
+        var cd = Countdown.Simple(TimeSpan.FromMinutes(10), "泡茶");
+        cd.Start(t0);
+        var mid = cd.Signal("timer:1", t0.AddMinutes(5));
+        Assert.Equal(JobState.Working, mid.State);
+        Assert.Equal(0.5, mid.Progress!.Value, 3);
+        Assert.Contains("5:00", mid.Text);
+        var up = cd.Signal("timer:1", t0.AddMinutes(10));
+        Assert.Equal(JobState.NeedsYou, up.State);
+        Assert.Equal("時間到：泡茶", up.Text);
+        cd.Next(t0.AddMinutes(11));
+        Assert.True(cd.Over);
+        Assert.Equal(JobState.Idle, cd.Signal("timer:1", t0.AddMinutes(12)).State);
+
+        var pomo = Countdown.Pomodoro(25, 5, 15, 2);
+        Assert.Equal(new[] { "專心", "休息", "專心", "長休息" }, pomo.Phases.Select(p => p.Label));
+        pomo.Start(t0);
+        Assert.Equal("休息一下吧", pomo.Signal("p", t0.AddMinutes(25)).Text);
+        // 時間到了也不會自己開始下一段：要按「知道了」
+        Assert.Equal(JobState.NeedsYou, pomo.Signal("p", t0.AddMinutes(40)).State);
+        pomo.Next(t0.AddMinutes(40));
+        Assert.Equal("休息", pomo.Phase.Label);
+        Assert.Contains("休息　剩 5:00", pomo.Signal("p", t0.AddMinutes(40)).Text);
+        for (int i = 0; i < 3; i++) pomo.Next(t0.AddMinutes(50));
+        Assert.Equal("專心", pomo.Phase.Label);
+        Assert.Equal(1, pomo.Cycle);
+        Assert.False(pomo.Over);
+    }
+}

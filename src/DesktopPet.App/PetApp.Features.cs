@@ -324,7 +324,7 @@ internal sealed partial class PetApp
     /// <summary>功能視窗開著時，維持在寵物上面（寵物每幾秒會重新置頂）。</summary>
     private void KeepFeatureWindowsOnTop()
     {
-        foreach (var f in new Form?[] { _search, _organize })
+        foreach (var f in new Form?[] { _search, _organize, _card })
             if (f is { IsDisposed: false, Visible: true })
                 Native.SetWindowPos(f.Handle, Native.HWND_TOPMOST, 0, 0, 0, 0,
                     Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | Native.SWP_NOOWNERZORDER);

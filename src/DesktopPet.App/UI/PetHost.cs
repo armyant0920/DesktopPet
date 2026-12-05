@@ -13,6 +13,11 @@ internal sealed class PetHost : IDisposable
     public AppSettings.PetEntry Entry { get; }
     public PetWindow Window { get; }
     public int PixelScale { get; private set; }
+    /// <summary>在工作看板上代表這隻寵物的號碼（每次啟動重新編號）。</summary>
+    public int WorkerKey { get; } = Interlocked.Increment(ref _nextWorker);
+    /// <summary>臨時小幫手（沒有空的寵物時叫來的；不會存進設定，沒事做一陣子就離開）。</summary>
+    public bool Temporary { get; set; }
+    private static int _nextWorker;
 
     private PixelCanvas _canvas;
 
@@ -24,6 +29,8 @@ internal sealed class PetHost : IDisposable
     public event Action<PetHost, string[]>? FilesDropped;
     /// <summary>現在能不能把檔案拖給牠（設定關閉、專注模式時不接受）。</summary>
     public Func<bool> CanAcceptDrop { get; set; } = () => true;
+    /// <summary>點了寵物（沒有拖動）。回傳 true = 已經處理（例如切到需要你的視窗），不做平常的反應。</summary>
+    public Func<PetHost, bool>? Clicked { get; set; }
     /// <summary>拖著寵物放開時（參數：拋出的速度）。回傳 true = 已經處理（例如住進資料夾），不用再丟出去。</summary>
     public Func<PetHost, Vec2, bool>? Released { get; set; }
 
@@ -80,6 +87,14 @@ internal sealed class PetHost : IDisposable
         try { handled = Released?.Invoke(this, velocity) == true; }
         catch (Exception ex) { Log.Error("放開寵物", ex); }
         if (!handled) Pet.EndDrag(velocity);
+    }
+
+    internal void RaiseClick()
+    {
+        bool handled = false;
+        try { handled = Clicked?.Invoke(this) == true; }
+        catch (Exception ex) { Log.Error("點寵物", ex); }
+        if (!handled) Pet.Click();
     }
 
     internal void RaiseMenu() => MenuRequested?.Invoke(this);
@@ -211,7 +226,7 @@ internal sealed class PetWindow : LayeredWindow
         var velocity = wasDragging ? ThrowVelocity() : Vec2.Zero;
         Capture = false;
         if (wasDragging) _host.RaiseReleased(velocity);
-        else _host.Pet.Click();
+        else _host.RaiseClick();
     }
 
     protected override void OnMouseCaptureChanged(EventArgs e)

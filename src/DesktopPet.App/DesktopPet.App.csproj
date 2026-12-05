@@ -21,4 +21,8 @@
   <ItemGroup>
     <None Include="..\..\pets\**\*.json" LinkBase="pets" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- claude.ai 的瀏覽器擴充功能（實驗中）：一起放在輸出資料夾，讓使用者「載入未封裝項目」 -->
+  <ItemGroup>
+    <None Include="..\..\extensions\claude-web\**\*" LinkBase="extensions\claude-web" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

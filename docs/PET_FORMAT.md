@@ -369,6 +369,8 @@ JSON 可以寫註解（`//`）和結尾逗號。加上 `"$schema": "../pet.schem
 | `edge_peek` | 走到視窗頂邊的邊緣往下看 |
 | `edge_panic` | 發現太邊緣了、驚慌（之後可能掉下去，落地後 `dizzy`） |
 | `nibble` | 啃視窗邊緣（循環；`crumbs` 特效掉碎屑） |
+| `work` | 替你做的工作進行中：專心低頭（循環；`busy` 特效冒「…」）。見 [JOBS.md](JOBS.md) |
+| `call` | 工作需要你（要核准、時間到…）：跳起來揮手（循環；冒「！」） |
 | 其他名稱 | 可以在 `brain.idle.variants` 或 `brain.emote.clips` 引用 |
 
 範本 `_slime` 已經有上面所有的動畫；品種只需要覆寫想要不一樣的部分（例如熔熔爬得特別吃力）。

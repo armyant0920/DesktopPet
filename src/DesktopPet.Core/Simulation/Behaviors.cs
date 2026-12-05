@@ -240,7 +240,7 @@ public sealed class SleepBehavior : Behavior
 
     public override bool CanStart(Pet pet)
         => pet.Grounded || pet.Def.Movement.Mode == MoveMode.Float
-            ? pet.AwakeTime >= Config.Num("minAwake", 45)
+            ? pet.AwakeTime >= Config.Num("minAwake", 45) && !pet.OnDuty // 有工作在做、在等你時不睡
             : false;
 
     public override IEnumerable<Step> Run(Pet pet)

@@ -543,6 +543,7 @@ public sealed partial class Pet
 
         UpdatePetting(dt);
         UpdateKeepClear(dt);
+        UpdateWork(dt);
 
         if (Dragged) UpdateDrag(dt);
         else

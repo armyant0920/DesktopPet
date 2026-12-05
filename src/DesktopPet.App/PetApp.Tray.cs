@@ -76,7 +76,7 @@ internal sealed partial class PetApp
         {
             header, new ToolStripSeparator(),
             _miVisible, _miFocus, miSummon, new ToolStripSeparator(),
-            miSearch, miOrganize, _miUndo, miOpenBox, new ToolStripSeparator(),
+            JobsTrayMenu(), miSearch, miOrganize, _miUndo, miOpenBox, new ToolStripSeparator(),
             _miAdd, _miPets, _miSize, AreaMenuAll(), miStudio, new ToolStripSeparator(),
             settings, dev, new ToolStripSeparator(),
             Item("結束", Quit),
@@ -153,7 +153,7 @@ internal sealed partial class PetApp
         foreach (var h in _pets)
         {
             var host = h;
-            string label = h.Pet.Def.Name;
+            string label = h.Pet.Def.Name + (h.Temporary ? "（小幫手）" : "");
             if (h.Pet.IsResident)
                 label += $"（住在「{FolderName(h.Entry.Home)}」{(h.Away ? "，資料夾沒開" : "")}）";
             var mi = new ToolStripMenuItem(label) { Image = Thumb(h.Pet.Def) };
@@ -239,6 +239,7 @@ internal sealed partial class PetApp
         var title = new ToolStripMenuItem(host.Pet.Def.Name) { Enabled = false, Image = Thumb(host.Pet.Def) };
         menu.Items.Add(title);
         menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(JobMenu(host));
         if (host.Pet.IsResident && host.Entry.Home is { } home)
         {
             // 住在資料夾裡：功能都只針對這個資料夾

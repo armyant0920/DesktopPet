@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using DesktopPet.Core;
 using DesktopPet.Core.Definitions;
 using DesktopPet.Core.Editing;
+using DesktopPet.Core.Features.Jobs;
 using DesktopPet.Core.Graphics;
 using DesktopPet.Core.Simulation;
 
@@ -73,6 +74,8 @@ public static class Program
                                             --typing 模擬在輸入框打字（寵物要讓路）、
                                             --area 活動範圍 left|right|0.6:1|500:900、
                                             --throw 把寵物丟向別的寵物（撞飛／掉在頭上彈開）
+                  [--job 0:working,8:needs-you,20:seen,26:done]
+                                            --job 手上工作的狀態變化（秒數:狀態），看寵物工作、叫你的樣子
               new <id> --from <id> [--name 名稱] [--color #rrggbb] [--into <dir>]
                                             建立新寵物；--color 依主色自動配色
               set <id> 路徑=值 [路徑=值...] [--force]
@@ -331,6 +334,7 @@ public static class Program
             Typing = a.Has("typing"),
             Area = ParseArea(a.Get("area"), a.GetInt("width", 960)),
             Throw = a.Has("throw"),
+            Job = ParseJob(a.Get("job")),
         };
         var result = Simulator.Run(pets, opt);
         var dir = OutDir(a);
@@ -342,6 +346,26 @@ public static class Program
         Console.WriteLine(stripPath);
         foreach (var line in result.Log) Console.WriteLine(line);
         return 0;
+    }
+
+    /// <summary>--job 0:working,8:needs-you,20:seen,26:done,32:none（秒數:狀態；seen = 使用者看過了）</summary>
+    private static List<(double, JobState?, bool)>? ParseJob(string? text)
+    {
+        if (text == null) return null;
+        var list = new List<(double, JobState?, bool)>();
+        JobState? state = null;
+        foreach (var part in text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            int c = part.IndexOf(':');
+            if (c <= 0 || !double.TryParse(part[..c], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var t))
+                throw new ToolException($"看不懂 --job「{part}」：要寫 秒數:狀態，例如 0:working,8:needs-you,20:seen,26:done");
+            var name = part[(c + 1)..];
+            if (name == "seen") { list.Add((t, state, true)); continue; }
+            state = name == "none" ? null
+                : SignalPayloads.ParseState(name) ?? throw new ToolException($"看不懂的狀態「{name}」：working、needs-you、done、failed、seen、none");
+            list.Add((t, state, false));
+        }
+        return list;
     }
 
     /// <summary>--area left|right|0.6:1（畫面寬度的比例）|500:900（像素）</summary>

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<style>
+  body { font: 13px/1.5 "Microsoft JhengHei UI", "Segoe UI", sans-serif; width: 260px; margin: 12px; color: #3a3226; background: #fffdf6; }
+  h1 { font-size: 14px; margin: 0 0 8px; }
+  .ok { color: #2f8a4a; } .bad { color: #c0461d; }
+  label { display: block; margin-top: 10px; }
+  input { width: 80px; }
+  p.small { font-size: 11px; color: #7a6e5a; }
+</style>
+</head>
+<body>
+  <h1>DesktopPet 寵物小秘書</h1>
+  <div id="status">檢查中…</div>
+  <label>連接埠 <input id="port" type="number" min="1" max="65535"> <button id="save">儲存</button></label>
+  <p class="small">和 DesktopPet 的 settings.json 裡 jobs.port 一樣（預設 47213）。<br>只會連到這台電腦（127.0.0.1）。</p>
+  <script src="popup.js"></script>
+</body>
+</html>

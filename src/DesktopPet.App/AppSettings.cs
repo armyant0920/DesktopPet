@@ -36,6 +36,9 @@ internal sealed class AppSettings
     /// <summary>寵物的實用功能（搜尋、整理）。</summary>
     public FeatureSettings Features { get; set; } = new();
 
+    /// <summary>寵物替你做的工作（看著 Claude、跑指令、計時）。</summary>
+    public JobSettings Jobs { get; set; } = new();
+
     /// <summary>額外的寵物資料夾（例如和 AI 協作的工作資料夾）。</summary>
     public List<string> ExtraPetFolders { get; set; } = new();
 
@@ -52,6 +55,38 @@ internal sealed class AppSettings
         /// <summary>活動範圍：腳底的 x 要在這之間（螢幕像素）；任一個是 null = 不限。</summary>
         public double? AreaLeft { get; set; }
         public double? AreaRight { get; set; }
+        /// <summary>自動接 AI 的工作（Claude Code、claude.ai、其他程式的回報）；null = 是。</summary>
+        public bool? AcceptsAgents { get; set; }
+        /// <summary>這隻寵物負責的指令（null = 沒有）。</summary>
+        public CommandJob? Command { get; set; }
+    }
+
+    /// <summary>寵物替你執行的指令。</summary>
+    public sealed class CommandJob
+    {
+        public string Command { get; set; } = "";
+        /// <summary>在哪個資料夾執行（空的 = 使用者資料夾）。</summary>
+        public string? Folder { get; set; }
+        /// <summary>每幾分鐘跑一次（0 = 只在你叫牠的時候跑）。有風險的指令不能自動重複。</summary>
+        public int RepeatMinutes { get; set; }
+        /// <summary>最多跑幾分鐘（超過就停止）。</summary>
+        public int TimeoutMinutes { get; set; } = 30;
+        /// <summary>什麼時候叫你：always 每次跑完、failed 失敗時、changed 輸出和上次不一樣時。</summary>
+        public string Notify { get; set; } = "always";
+    }
+
+    public sealed class JobSettings
+    {
+        /// <summary>開啟本機回報（Claude Code、瀏覽器擴充功能、其他程式）。</summary>
+        public bool Enabled { get; set; } = true;
+        /// <summary>本機回報用的連接埠（只在 127.0.0.1 上聽）。</summary>
+        public int Port { get; set; } = Core.Features.Jobs.SignalServer.DefaultPort;
+        /// <summary>沒有空的寵物時叫臨時小幫手來接 AI 的工作。</summary>
+        public bool Helpers { get; set; } = true;
+        /// <summary>同時最多幾隻小幫手（0～6）。</summary>
+        public int MaxHelpers { get; set; } = 2;
+        /// <summary>工作進行中也在寵物頭上顯示一句話（關掉 = 只有需要你、完成、失敗時才顯示）。</summary>
+        public bool ShowWorkingText { get; set; } = true;
     }
 
     public sealed class HotkeySettings
