@@ -422,6 +422,7 @@ public sealed partial class Pet
     {
         if (Dragged) return;
         Dragged = true;
+        LeftForHome = false;
         Brain.Interrupt(this);
         ClearCling();
         Asleep = false;
@@ -492,6 +493,24 @@ public sealed partial class Pet
 
     public void DoubleClick() => Click();
 
+    /// <summary>回家的動畫播完了（<see cref="LeaveForHome"/>）：App 可以把視窗藏起來。</summary>
+    public bool LeftForHome { get; internal set; }
+
+    /// <summary>正在回家（播放回家的動畫）。</summary>
+    public bool LeavingForHome => Brain.Current is LeaveForHomeBehavior;
+
+    /// <summary>
+    /// 住在資料夾裡、家沒開著：開心一下、「啵」一聲消失，播完時 <see cref="LeftForHome"/> = true。
+    /// 已經在回家、被拖著時不做。
+    /// </summary>
+    public void LeaveForHome()
+    {
+        if (LeavingForHome || Dragged) return;
+        LeftForHome = false;
+        Brain.Interrupt(this);
+        Brain.Run(this, new LeaveForHomeBehavior());
+    }
+
     /// <summary>
     /// 住進某個資料夾（<see cref="WindowSurface.FolderKey"/>；null = 搬回桌面）。
     /// 家開著的話直接出現在頂邊離 <paramref name="nearX"/> 最近的位置（被拖著也會放開），回傳 true。
@@ -515,6 +534,7 @@ public sealed partial class Pet
     {
         var home = HomeWindow;
         if (home == null) return false;
+        LeftForHome = false;
         var spot = nearX is { } x ? HomeBehavior.SpotNear(this, home, x) : HomeBehavior.Spot(this, home);
         if (spot == null) return false;
         Dragged = false;

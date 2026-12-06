@@ -489,6 +489,33 @@ public sealed class NibbleBehavior : Behavior
 /// 不在該待的視窗（<see cref="Pet.Station"/>）上：住在資料夾裡的寵物不在家（掉下去了、家被移走）、
 /// 工作中的寵物還沒到工作的視窗上。爬過去，爬不上去就瞬間移動過去。
 /// </summary>
+/// <summary>
+/// 住在資料夾裡、出來叫你的寵物（家沒開著）看過之後回家：開心一下，「啵」一聲消失（teleport_out），
+/// 然後 <see cref="Pet.LeftForHome"/> = true，App 把視窗藏起來。消失之後停在最後一格，不會又冒出來。
+/// </summary>
+public sealed class LeaveForHomeBehavior : Behavior
+{
+    public override string Name => "leaveForHome";
+    public override bool Important => true;
+
+    public override IEnumerable<Step> Run(Pet pet)
+    {
+        if (pet.Def.Clip("happy") != null) yield return new PlayStep("happy");
+        if (pet.Def.Clip("teleport_out") != null) yield return new PlayStep("teleport_out");
+        yield return new DoStep(p => p.LeftForHome = true);
+        yield return new HoldStep(10);
+    }
+}
+
+/// <summary>什麼都不做，動畫停在現在這一格（例如消失之後）。</summary>
+public sealed class HoldStep : Step
+{
+    private readonly double _seconds;
+    private double _t;
+    public HoldStep(double seconds) => _seconds = seconds;
+    public override bool Update(Pet pet, double dt) => (_t += dt) >= _seconds;
+}
+
 public sealed class HomeBehavior : Behavior
 {
     private bool _work;

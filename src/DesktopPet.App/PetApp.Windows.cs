@@ -115,7 +115,11 @@ internal sealed partial class PetApp
     private bool UpdatePresence(PetHost h)
     {
         var pet = h.Pet;
-        bool away = pet.IsResident && pet.HomeWindow == null && !h.IsDragging && !WantsYou(h);
+        bool homeward = pet.IsResident && pet.HomeWindow == null && !h.IsDragging && !WantsYou(h);
+        // 看得到的寵物要回家：先播回家的動畫（開心一下、「啵」一聲消失），播完才藏起來
+        bool away = homeward && (h.Away || !_shown || pet.LeftForHome);
+        if (homeward && !away) pet.LeaveForHome();
+        else if (!homeward && pet.LeavingForHome) pet.Brain.Interrupt(pet); // 又有事要叫你：不回去了
         if (away == h.Away) return !away;
         h.Away = away;
         if (away)

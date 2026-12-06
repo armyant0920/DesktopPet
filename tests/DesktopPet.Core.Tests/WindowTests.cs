@@ -259,6 +259,34 @@ public class WindowTests
 
     [Theory]
     [MemberData(nameof(PetIds))]
+    public void ResidentWhoCameOutToCallGoesBackHomeWithAPoof(string id)
+    {
+        var (world, win) = OneWindow();
+        var pet = MakePet(id, world);
+        pet.PlaceOnFloor(150);
+        Assert.True(pet.MoveInto(win.FolderKey, 760));
+        // 家關著、出來叫過你了：開心一下、「啵」一聲消失
+        world.UpdateWindow(1, win.Frame, visible: false);
+        // App 每一格都會要牠回家（家不見了牠會先掉下去，落地時行為被打斷，再重新開始）
+        pet.LeaveForHome();
+        Assert.True(pet.LeavingForHome);
+        for (double t = 0; t < 6 && !pet.LeftForHome; t += Dt)
+        {
+            pet.LeaveForHome();
+            pet.Update(Dt);
+        }
+        Assert.True(pet.LeftForHome, $"{id}：{pet}");
+        Run(pet, 1);
+        Assert.True(pet.LeavingForHome, "消失之後停在最後一格");
+        // 家打開：直接出現在家裡
+        world.UpdateWindow(1, win.Frame, visible: true);
+        Assert.True(pet.ArriveHome());
+        Assert.False(pet.LeftForHome);
+        Assert.False(pet.LeavingForHome);
+    }
+
+    [Theory]
+    [MemberData(nameof(PetIds))]
     public void WorkingPetGoesToItsJobWindowAndComesBackDown(string id)
     {
         // 終端機視窗（不是資料夾）
