@@ -369,7 +369,7 @@ internal sealed partial class PetApp
         {
             Title = f.Name, Pet = run.By?.Pet.Def.Id ?? f.Pet ?? "", Group = key, Progress = 0,
             Text = $"開始（{FlowVars.ReasonName(reason)}）" + (files is { Count: > 0 } ? $"：{files.Count} 個檔案" : ""),
-            Detail = $"{FlowVars.ReasonName(reason)}開始，{now:HH:mm}\n\n" + string.Join("\n", f.Steps.Select((s, i) => $"{i + 1}. {s.DisplayName(i)}\n> {s.Command}")),
+            Detail = $"{FlowVars.ReasonName(reason)}開始，{now:HH:mm}\n\n" + string.Join("\n", f.Steps.Select((s, i) => $"{i + 1}. {s.DisplayName(i)}\n> {s.Describe()}")),
         }, f.Background ? null : run.By?.WorkerKey);
         Log.Info($"流程「{f.Name}」開始（{FlowVars.ReasonName(reason)}，第 {runNumber} 次）" + (files is { Count: > 0 } ? $"，{files.Count} 個檔案" : ""));
 
@@ -380,6 +380,7 @@ internal sealed partial class PetApp
             Environment = CommandEnvironment(),
             Fallback = ConsoleEncoding.Value,
             Stop = ProcessTree.StopSparingWindows,
+            Secret = SecretStore.Get,
             DefaultFolder = folder,
             OnStep = (i, step, command) => _ui.Post(_ =>
             {
@@ -737,7 +738,7 @@ internal sealed partial class PetApp
         {
             f.Enabled = false;
             sb.Append($"・{f.Name}（{FlowSchedule.Describe(f.Trigger, id => all.FirstOrDefault(x => x.Id == id)?.Name)}，{f.Steps.Count} 個步驟）\n");
-            foreach (var s in f.Steps.Select((s, i) => $"    {i + 1}. {s.DisplayName(i)}：{s.Command}")) sb.Append(s).Append('\n');
+            foreach (var s in f.Steps.Select((s, i) => $"    {i + 1}. {s.DisplayName(i)}：{s.Describe()}")) sb.Append(s).Append('\n');
             foreach (var p in FlowStore.Problems(f, all)) sb.Append("    ⚠ ").Append(p).Append('\n');
         }
         if (AskTopmost($"要匯入這些流程嗎？\n\n{sb}\n匯入之後先停用：裡面的指令會在這台電腦上執行，請確認過指令、資料夾，再到「流程」選單裡啟用。",

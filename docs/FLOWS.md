@@ -3,9 +3,9 @@
 寵物**只負責兩件事**：
 
 1. **什麼時候開始**：定時、資料夾有變化、接在別的流程後面、DesktopPet 開啟時、你把檔案拖給牠，或你叫牠。
-2. **照順序叫你的程式，回報結果**：每一步是一個指令（你的 `.bat`、`.ps1`、`.py`、`robocopy`、`curl` 呼叫 API…），失敗就停下來叫你。
+2. **照順序叫你的程式、API，回報結果**：每一步是一個指令（你的 `.bat`、`.ps1`、`.py`、`robocopy`…），或一個 [API 呼叫](#呼叫-api)（填網址、驗證、Body 就好，不用寫 curl），失敗就停下來叫你。
 
-要怎麼搬檔、寫進哪個資料表、寄信給誰，**都留在你自己的腳本與 API 裡**。寵物不內建寄信、資料庫、比對差異這些邏輯，也不需要知道你的帳號密碼——所以同一套流程搬到任何一台裝了 DesktopPet 的電腦都能用，只要那台電腦叫得到你的腳本。
+要怎麼搬檔、寫進哪個資料表、寄信給誰，**都留在你自己的腳本與 API 裡**。寵物不內建寄信、資料庫、比對差異這些邏輯；API 的 Token、密碼存成「金鑰」（Windows 加密、只在這台電腦），不寫在流程設定裡——所以同一套流程搬到任何一台裝了 DesktopPet 的電腦都能用，只要那台電腦叫得到你的腳本、API，金鑰再存一次。
 
 系統匣 →「**流程**」→「**管理流程…**」：所有流程一覽（什麼時候開始、交給誰、上次的結果），新增、修改、複製一份、停用、現在執行、匯入匯出都在這裡。
 
@@ -87,6 +87,39 @@
 | `::pet set copied=12` | 後面的步驟可以用 `{copied}`（環境變數 `PET_COPIED`） |
 | `::pet skip 沒有新檔案` | 這次不用做：後面的步驟不跑，流程安靜結束（不算失敗、不叫你） |
 
+## 呼叫 API
+
+流程設定的步驟旁按「**新增 API…**」：一步就是一個 HTTP 請求，**不經過 cmd、不用自己寫 curl**（引號、跳脫、中文編碼都不用管）。
+
+| 欄位 | 說明 |
+|---|---|
+| 網址 | 方法（GET、POST、PUT、PATCH、DELETE…）＋網址，例如 `https://erp.local/api/v1/orders/{id}?date={date}` |
+| 驗證 | **Bearer Token（JWT）**、**帳號密碼（Basic）**、**自訂標頭**（例如 `X-Api-Key`）。值寫 `{secret:名稱}`（見下面的金鑰），或前一步取出的 `{token}` |
+| 標頭 | 一行一個 `名稱: 值`，例如 `X-Team: 會計` |
+| Body | **JSON**、**表單**（一行一個 `名稱=值`）、**純文字**（可以指定 Content-Type）。JSON 可以按「排版」 |
+| 成功 | 狀態碼 2xx 就算成功；可以再要求「回應裡有某段文字」（例如 `"status":"done"`） |
+| 再試 | 沒成功時每 N 秒再試、最多 M 次：送出工作之後**一直查到做完為止**（配合「成功」的文字）。每次請求最多等幾秒 |
+| 取值 | 一行一個 `名稱 = 路徑`，給後面的步驟用 `{名稱}`（腳本是環境變數 `PET_名稱`） |
+
+- **參數**：網址、標頭、驗證、Body 都可以用 `{folder}`、`{run}`、前面步驟取出或 `::pet set` 的值。JSON 裡**字串的參數寫在引號裡**（`"name": "{flow}"`），**數字寫在外面**（`"run": {run}`）。沒有值的參數：這一步不送出（算失敗、說明是哪一個）。
+- **取值的路徑**：`access_token`、`data.items[0].id`（開頭可以加 `$.`）、`data["有點的.名稱"]`；`header:Location` = 回應的標頭；`$` = 整個回應。字串取出文字，物件、陣列取出 JSON。取不到 = 失敗。
+- **金鑰**：驗證欄旁的「**金鑰…**」。Token、密碼用 Windows 加密存在這台電腦（`%LOCALAPPDATA%\DesktopPet\secrets.json`，只有你的帳號解得開），步驟裡寫 `{secret:名稱}`。**不寫進 flows.json，匯出、分享流程時不會帶出去**；存過的值看不到，只能換掉或移除。Token 直接寫在步驟裡也可以跑，但對話框會提醒你（flows.json 是明碼）。
+- **貼上 curl…**：API 文件的範例、Postman 的「Code → cURL」、Chrome 開發者工具的「Copy as cURL」（bash 或 cmd 都可以）貼上，欄位就填好了；瀏覽器自動加的標頭會略過。
+- **複製成 curl**：把設定複製成 curl（bash 格式，Postman 可以匯入、給同事或 AI 看）。參數和金鑰照設定寫成 `{名稱}`、`{secret:名稱}`，不會把金鑰的值複製出去。
+- **送出測試…**：真的送一次，看狀態碼、花多久、回應、取出的值（前面步驟才會給的參數會先問你測試用的值；GET 以外的會先確認）。
+- **結果**：小卡上看到 `HTTP 200 OK（0.3 秒）`、回應的前幾行（JSON 排好版）、取出的值。看起來像金鑰的欄位與參數（名稱有 token、password、secret、key、auth…）不顯示；用到的金鑰、Token 在小卡和紀錄裡都換成 ●●●。
+
+### 例子：先登入拿 JWT，再呼叫 API，最後交給腳本
+
+| 步驟 | 設定 |
+|---|---|
+| 登入 | `POST https://erp.local/auth/login`、Body（JSON）`{"user": "pet", "password": "{secret:erp}"}`、取值 `token = access_token` |
+| 送出報表工作 | `POST https://erp.local/api/reports`、驗證 Bearer `{token}`、Body（JSON）`{"folder": "{folder}", "run": {run}}`、取值 `job = id` |
+| 等報表做完 | `GET https://erp.local/api/reports/{job}`、驗證 Bearer `{token}`、成功：回應裡有 `"done"`、每 30 秒再試、最多 40 次、取值 `url = result.url` |
+| 下載、通知 | 指令：`powershell -NoProfile -File "C:\scripts\fetch.ps1" -Url "{url}"`（腳本裡也可以讀 `$env:PET_TOKEN`） |
+
+Token 固定、不用登入的 API：第一步省掉，驗證直接寫 `{secret:名稱}`。
+
 ## 結果
 
 - 跑的時候寵物專心工作，頭上顯示「步驟 2/3：寫入結果」與最新一行輸出；完成開心地叫你、失敗冒汗叫你。點寵物打開小卡，看每一步的指令與最後幾行輸出。
@@ -115,6 +148,11 @@
   - 批次檔：用 `"%~1"`（加引號），或 `set "X=%~1"` 之後一律寫 `"%X%"`；不要把參數沒加引號就放進 `echo`、`call`、`if`。
   - PowerShell：用 `-File 腳本.ps1 "{file}"` 傳參數，或在腳本裡讀 `$env:PET_FILE`；**不要**把 `{…}` 寫進 `-Command "…"` 的程式碼裡（檔名可以有 `'`、`$(`，會變成程式碼）。
   - Python 等其他語言同樣：用參數（`sys.argv`）或環境變數，不要把 `{…}` 寫進 `-c "…"`。
+- **API 步驟**不經過 cmd，參數依位置編碼：
+  - 網址的 `https://主機` 這一段**不能用參數**（改不掉要連到哪裡）；路徑、`?` 後面的值做網址編碼（`/`、`&`、`#` 也編碼，跳不出原本的位置）。
+  - 標頭、驗證的值不能有換行（多不出標頭）。
+  - JSON：引號裡的值做 JSON 跳脫；引號外面的值本身是一個完整的 JSON 值（數字、`true`、陣列…）才原樣放，不然當成字串——多不出欄位。展開後不是正確的 JSON 就不送出。
+  - 金鑰、Token 不出現在小卡、紀錄、複製出來的 curl 裡。
 
 ## 例子：資料夾有更新就補傳，第一次整批通知、之後通知異動
 
@@ -125,7 +163,7 @@ ERP 上設定好一個資料夾，使用單位只想收到「整批已上傳」�
 | 步驟 | 指令 | 失敗了也執行 |
 |---|---|---|
 | 搬檔 | `"C:\scripts\sync.bat" "{folder}" "\\erp\inbox\A001"` | |
-| 寫入結果 | `curl -fsS -X POST "https://erp.example/api/upload-result" -d "folder={folder}&run={run}&status={status}"` | ✔ |
+| 寫入結果 | API：`POST https://erp.example/api/upload-result`，Body（JSON）`{"folder": "{folder}", "run": {run}, "status": "{status}"}`，驗證 Bearer `{secret:erp}` | ✔ |
 | 通知 | `powershell -NoProfile -ExecutionPolicy Bypass -File "C:\scripts\notify.ps1" -Run {run} -Status {status}` | ✔ |
 
 `sync.bat`（`robocopy` 的結束代碼 0～7 都算成功，所以包在腳本裡換成 0／1；`/XO` 只複製新的、改過的）：
@@ -163,7 +201,7 @@ Invoke-RestMethod -Method Post -Uri "https://erp.example/api/notify" -Body @{ su
 | | 設定 |
 |---|---|
 | 開始 | 定時，每 1 分鐘 |
-| 步驟 | `curl -fsS --max-time 10 https://example.com/health`（HTTP 錯誤、逾時時結束代碼不是 0） |
+| 步驟 | API：`GET https://example.com/health`，每次最多等 10 秒（要看內容的話，成功加上「回應裡有 `"ok"`」）；或指令 `curl -fsS --max-time 10 https://example.com/health` |
 | 叫我 | 結果變了才叫我 |
 | 背景執行 | ✔ |
 

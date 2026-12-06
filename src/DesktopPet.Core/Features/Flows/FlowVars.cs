@@ -177,6 +177,21 @@ public static class FlowVars
         return list;
     }
 
+    private static readonly Regex SecretLike = new(@"token|jwt|secret|passw|pwd|api_?key|auth|cookie|session|credential|private",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>名稱看起來像金鑰、Token、密碼：小卡、記錄裡不顯示它的值。</summary>
+    public static bool LooksSecret(string name) => SecretLike.IsMatch(name);
+
+    /// <summary>給人看的值：太長的截短，看起來像金鑰的不顯示。</summary>
+    public static string Show(string name, string value) => LooksSecret(name) ? "（不顯示）" : Short(value);
+
+    public static string Short(string value)
+    {
+        value = value.Replace("\r", " ").Replace("\n", " ");
+        return value.Length > 60 ? value[..60] + "…" : value;
+    }
+
     /// <summary>環境變數：PET_名稱（大寫）。</summary>
     public static Dictionary<string, string?> Environment(IReadOnlyDictionary<string, string> vars)
     {

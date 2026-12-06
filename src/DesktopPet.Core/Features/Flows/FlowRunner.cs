@@ -74,6 +74,10 @@ public sealed record FlowRunOptions
     public Func<string, bool>? EnvDefined { get; init; }
     public Encoding? Fallback { get; init; }
     public Func<Process, string?>? Stop { get; init; }
+    /// <summary>用名稱找金鑰（HTTP 步驟的 <c>{secret:名稱}</c>；null = 沒有這個金鑰）。</summary>
+    public Func<string, string?>? Secret { get; init; }
+    /// <summary>怎麼送出 HTTP 請求（預設 <see cref="HttpRunner.SendAsync"/>；測試可以換掉）。</summary>
+    public Func<HttpCall, TimeSpan, CancellationToken, Task<HttpReply>>? Send { get; init; }
 }
 
 /// <summary>
@@ -100,18 +104,18 @@ public static class FlowRunner
             var name = step.DisplayName(i);
             if (cancelled || skip != null)
             {
-                steps.Add(new FlowStepResult(i, name, step.Command, null, cancelled ? "已停止" : "這次略過"));
+                steps.Add(new FlowStepResult(i, name, step.Describe(), null, cancelled ? "已停止" : "這次略過"));
                 continue;
             }
             if (failed != null && !step.Always)
             {
-                steps.Add(new FlowStepResult(i, name, step.Command, null, "前面的步驟失敗了"));
+                steps.Add(new FlowStepResult(i, name, step.Describe(), null, "前面的步驟失敗了"));
                 continue;
             }
             if (cancel.IsCancellationRequested)
             {
                 cancelled = true;
-                steps.Add(new FlowStepResult(i, name, step.Command, null, "已停止"));
+                steps.Add(new FlowStepResult(i, name, step.Describe(), null, "已停止"));
                 continue;
             }
 
@@ -120,6 +124,40 @@ public static class FlowRunner
                 vars["status"] = failed == null ? "ok" : "failed";
                 vars["failed_step"] = failed ?? "";
             }
+            if (step.Http is { } http)
+            {
+                // 呼叫 API：不經過 cmd；參數依位置編碼（HttpTemplate），取出的值給後面的步驟
+                HttpCall? call;
+                string? why;
+                lock (gate) call = HttpTemplate.Build(http, vars, options.Secret, out why);
+                if (call == null)
+                {
+                    steps.Add(new FlowStepResult(i, name, step.Describe(), null, why));
+                    failed ??= name;
+                    continue;
+                }
+                options.OnStep?.Invoke(i, step, call.Display);
+                CommandResult hr;
+                Dictionary<string, string> got;
+                try
+                {
+                    (hr, got) = await HttpRunner.RunAsync(http, call, options.Send, options.OnLine,
+                        step.TimeoutMinutes > 0 ? TimeSpan.FromMinutes(step.TimeoutMinutes) : null, cancel);
+                }
+                catch (Exception ex)
+                {
+                    hr = new CommandResult { StartError = ex.Message, ExitCode = -1 };
+                    got = new();
+                }
+                lock (gate)
+                    foreach (var (k, v) in got)
+                        if (!FlowVars.IsBuiltIn(k)) vars[k] = v;
+                steps.Add(new FlowStepResult(i, name, call.Display, hr, null));
+                if (hr.Cancelled || cancel.IsCancellationRequested) cancelled = true;
+                else if (!hr.Succeeded) failed ??= name;
+                continue;
+            }
+
             string? command, problem;
             lock (gate) command = FlowVars.ExpandCommand(step.Command, vars, out problem, options.EnvDefined)?.Trim();
             if (command == null)
@@ -279,7 +317,7 @@ public static class FlowRunner
         if (custom.Count > 0)
         {
             sb.Append("\n參數：");
-            sb.Append(string.Join("、", custom.Select(kv => $"{kv.Key}={kv.Value}")));
+            sb.Append(string.Join("、", custom.Select(kv => $"{kv.Key}={FlowVars.Show(kv.Key, kv.Value)}")));
             sb.Append('\n');
         }
         return sb.ToString().TrimEnd();

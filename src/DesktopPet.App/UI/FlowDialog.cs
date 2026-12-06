@@ -195,7 +195,7 @@ internal sealed class FlowDialog : Form
         grid.Controls.Add(triggerHost, 1, 3);
 
         // ── 步驟 ──
-        var stepsBox = new TableLayoutPanel { Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top, ColumnCount = 2, Height = 150, Margin = new Padding(0) };
+        var stepsBox = new TableLayoutPanel { Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top, ColumnCount = 2, Height = 172, Margin = new Padding(0) };
         stepsBox.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         stepsBox.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         _steps = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false, HorizontalScrollbar = true };
@@ -209,7 +209,8 @@ internal sealed class FlowDialog : Form
         }
         stepButtons.Controls.AddRange(new Control[]
         {
-            B("新增…", () => EditStep(-1)),
+            B("新增指令…", () => EditStep(-1)),
+            B("新增 API…", () => EditStep(-1, http: true)),
             B("修改…", () => EditStep(_steps.SelectedIndex)),
             B("移除", RemoveStep),
             B("往上", () => MoveStep(-1)),
@@ -281,7 +282,7 @@ internal sealed class FlowDialog : Form
         + "結束代碼 0 = 這一步成功，其他 = 失敗（後面的步驟不跑）。\n"
         + "例子：\n"
         + "  robocopy \"{folder}\" \"\\\\server\\上傳\" /E /XO　（robocopy 的結束代碼 0～7 都算成功，請包在腳本裡判斷）\n"
-        + "  curl -fsS -X POST https://erp.example/api/result -d \"run={run}&status={status}\"\n"
+        + "  呼叫 API：按「新增 API…」填網址、驗證、Body 就好，不用自己寫 curl（也可以貼上 curl）\n"
         + "  powershell -File C:\\scripts\\notify.ps1 -Status {status} -Run {run}";
 
     private sealed record Choice(string? Id, string Name)
@@ -319,24 +320,43 @@ internal sealed class FlowDialog : Form
         for (int i = 0; i < _flow.Steps.Count; i++)
         {
             var s = _flow.Steps[i];
-            _steps.Items.Add($"{i + 1}. {s.DisplayName(i)}{(s.Always ? "（失敗了也執行）" : "")}　> {s.Command}");
+            _steps.Items.Add($"{i + 1}. {s.DisplayName(i)}{(s.Always ? "（失敗了也執行）" : "")}　{(s.Http != null ? "API" : ">")} {s.Describe()}");
         }
         _steps.EndUpdate();
         if (select >= 0 && select < _steps.Items.Count) _steps.SelectedIndex = select;
         _problems.Text = "";
     }
 
-    private void EditStep(int index)
+    private void EditStep(int index, bool http = false)
     {
         bool add = index < 0 || index >= _flow.Steps.Count;
         var current = add ? null : _flow.Steps[index];
         int i = add ? _flow.Steps.Count : index;
-        using var dlg = new FlowStepDialog(current, i, FlowVars.BuiltIn);
-        if (dlg.ShowDialog(this) != DialogResult.OK) return;
-        if (add) _flow.Steps.Add(dlg.Result);
-        else _flow.Steps[index] = dlg.Result;
+        FlowStep? result;
+        if (current?.Http != null || add && http)
+        {
+            using var dlg = new HttpStepDialog(current, i, KnownBefore(i), () =>
+            {
+                Collect();
+                return FlowVars.Start(_flow, new FlowState(), "manual", DateTime.Now);
+            });
+            result = dlg.ShowDialog(this) == DialogResult.OK ? dlg.Result : null;
+        }
+        else
+        {
+            using var dlg = new FlowStepDialog(current, i, KnownBefore(i));
+            result = dlg.ShowDialog(this) == DialogResult.OK ? dlg.Result : null;
+        }
+        if (result == null) return;
+        if (add) _flow.Steps.Add(result);
+        else _flow.Steps[index] = result;
         RefreshSteps(i);
     }
+
+    /// <summary>第 i 步拿得到的參數：內建的＋前面的 API 步驟取出的（::pet set 的要執行時才知道）。</summary>
+    private List<string> KnownBefore(int i)
+        => FlowVars.BuiltIn.Concat(_flow.Steps.Take(i).Where(s => s.Http != null).SelectMany(s => s.Http!.Extract.Select(e => e.Name.Trim())))
+            .Where(n => n.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
     private void RemoveStep()
     {

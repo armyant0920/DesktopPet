@@ -88,12 +88,14 @@ public sealed class FlowTrigger
     public string When { get; set; } = "ok";
 }
 
-/// <summary>流程的一個步驟：一個指令（程式、腳本、curl…）。</summary>
+/// <summary>流程的一個步驟：一個指令（程式、腳本…），或一個 HTTP 請求（<see cref="Http"/>）。</summary>
 public sealed class FlowStep
 {
     public string Name { get; set; } = "";
     /// <summary>要執行的指令，可以用 {folder}、{run} 這樣的參數（<see cref="FlowVars"/>）。</summary>
     public string Command { get; set; } = "";
+    /// <summary>不是 null = 這一步是呼叫 API（不用 <see cref="Command"/>、<see cref="Folder"/>）。</summary>
+    public HttpStep? Http { get; set; }
     /// <summary>在哪個資料夾執行（空的 = 盯著的資料夾，沒有的話是使用者資料夾）。</summary>
     public string? Folder { get; set; }
     /// <summary>最多跑幾分鐘（0 = 不限）。</summary>
@@ -102,6 +104,9 @@ public sealed class FlowStep
     public bool Always { get; set; }
 
     public string DisplayName(int index) => string.IsNullOrWhiteSpace(Name) ? $"步驟 {index + 1}" : Name.Trim();
+
+    /// <summary>給人看的一行：指令，或「POST 網址」。</summary>
+    public string Describe() => Http is { } h ? $"{h.Method} {h.Url}" : Command;
 }
 
 /// <summary>流程執行的紀錄（存在本機，不跟著流程匯出）。</summary>
@@ -111,7 +116,7 @@ public sealed class FlowState
     public int Runs { get; set; }
     public DateTime? LastOk { get; set; }
     public DateTime? LastRun { get; set; }
-    /// <summary>上次的結果：ok、failed、skipped、cancelled、needsconfirm。</summary>
+    /// <summary>上次的結果：ok、failed、skipped、cancelled。</summary>
     public string? LastResult { get; set; }
     /// <summary>上次成功或失敗（略過、停止的不算）：「結果和上次不一樣時叫我」用。</summary>
     public string? LastVerdict { get; set; }
@@ -242,7 +247,11 @@ public static class FlowStore
         if (string.IsNullOrWhiteSpace(f.Name)) list.Add("請幫流程取個名字");
         if (f.Steps.Count == 0) list.Add("至少要有一個步驟");
         for (int i = 0; i < f.Steps.Count; i++)
-            if (string.IsNullOrWhiteSpace(f.Steps[i].Command)) list.Add($"{f.Steps[i].DisplayName(i)}沒有指令");
+        {
+            var s = f.Steps[i];
+            if (s.Http is { } h) list.AddRange(HttpTemplate.Check(h).Select(p => $"{s.DisplayName(i)}：{p}"));
+            else if (string.IsNullOrWhiteSpace(s.Command)) list.Add($"{s.DisplayName(i)}沒有指令");
+        }
         var t = f.Trigger;
         switch (t.Kind)
         {
@@ -296,6 +305,7 @@ public static class FlowStore
             s.Command ??= "";
             s.Name ??= "";
             s.TimeoutMinutes = Math.Clamp(s.TimeoutMinutes, 0, 24 * 60);
+            s.Http?.Normalize();
         }
     }
 

@@ -173,7 +173,7 @@ print("::pet needs-you 請確認報表")   # 寵物跑的 Python 會自動設成
 
 #### 盯 server、API：定時檢查
 
-最簡單的是一個定時的流程：每 1 分鐘、步驟 `curl -fsS --max-time 10 https://example.com/health`（失敗時結束代碼不是 0），叫我選「**結果變了才叫我**」、勾「**背景執行**」：正常時寵物照常玩，壞掉時冒汗叫你一次（一直壞著不會每分鐘叫），恢復時開心地說「恢復正常」。
+最簡單的是一個定時的流程：每 1 分鐘、一個 API 步驟 `GET https://example.com/health`（「新增 API…」；或指令 `curl -fsS --max-time 10 https://example.com/health`），叫我選「**結果變了才叫我**」、勾「**背景執行**」：正常時寵物照常玩，壞掉時冒汗叫你一次（一直壞著不會每分鐘叫），恢復時開心地說「恢復正常」。
 
 要一直跑、自己決定什麼時候叫你的腳本也可以：開始選「DesktopPet 開啟時」、步驟的「最多」設 0（不限），例如（PowerShell）：
 

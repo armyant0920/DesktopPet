@@ -119,6 +119,7 @@ tests/                   xUnit 測試
   - `FlowRunner.RunAsync`：失敗就停（`Always` 的步驟照跑）、`::pet set` 傳值（內建的名稱不能蓋掉）、`::pet skip` 安靜結束；參數放進指令一律用 `FlowVars.ExpandCommand`（不是 `Expand`）：值是資料，引號外有 cmd 特殊符號時自動加引號，有雙引號、換行、會被 cmd 換掉的 `%名稱%` 時不執行那一步（算失敗、說明原因）。檔名、資料夾名稱、`::pet set` 的值都可能來自外面，**不能讓它們變成指令**；新的參數來源也走這裡，並在 `FlowTests` 加例子。新的內建參數加在 `FlowVars.BuiltIn` 與 `Start`，並在 `FlowTests` 加例子。
   - 匯入的流程一律先停用。
   - 流程集中在 flows.json，不屬於哪一隻寵物（`Pet` 只是偏好）；寵物選單「交給我做」用 `StartFlow(…, by: 這隻)` 指定。腳本資料夾（`ScriptLibrary`，設定 `jobs.scriptsFolder`）的腳本是不存檔的一步流程（`_scriptFlows`）。
+  - API 步驟：`FlowStep.Http`（`HttpStep`；null = 指令步驟，給人看的一行用 `FlowStep.Describe()`）。`HttpTemplate.Build` 依位置把參數放進去（網址主機不能用參數、路徑查詢做網址編碼、標頭不能換行、JSON 依在不在引號裡跳脫或檢查是完整的值、沒有值的參數 = 不送出），`HttpRunner.RunAsync` 送出、判斷成功（2xx＋`Expect`）、再試、`JsonPick` 取值（取出的值進參數，和 `::pet set` 一樣）；`Curl.Parse`／`Format` 是貼上與複製。金鑰寫 `{secret:名稱}`，由 `FlowRunOptions.Secret` 提供（App 的 `Platform/SecretStore.cs`：DPAPI、`%LOCALAPPDATA%`，**不寫進 flows.json、不跟著匯出**）；用到的金鑰與 Token 在 `HttpCall.Secrets`，小卡、紀錄一律遮掉，名稱像金鑰的參數（`FlowVars.LooksSecret`）不顯示值。測試換掉 `FlowRunOptions.Send`；例子在 `HttpStepTests`。視窗是 `UI/HttpStepDialog.cs`、`UI/SecretsDialog.cs`。
   - 把檔案拖給寵物：`FlowTriggerKind.Files` 的流程（`Pattern` 篩選、`EachFile` 每個檔案各跑一次 = `FlowRunner.RunEachAsync`），參數 `{file}` `{files}` `{files_list}` `{count}`。
   - 什麼時候叫你在 `FlowNotify.End`（always／failed／changed：結果變了才叫，一直失敗時狀態不變）；`Background` 的流程跑的時候不送 Working。
   - 舊版 `pets[].command`（「幫我跑指令」）開啟時由 `MigrateCommands` 轉成流程。
