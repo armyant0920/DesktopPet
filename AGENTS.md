@@ -84,7 +84,8 @@ tests/                   xUnit 測試
   - 寵物有四種狀態：站著／在空中／抓著牆（`Clinging`）／由步驟直接控制位置（`Scripted`，不跑物理）。在步驟裡要放手時用 `LetGo`、`TumbleOff`，**不要**在步驟裡呼叫 `Brain.Interrupt`。
   - 住在資料夾裡：`Pet.HomeKey`（資料夾路徑的 key）、`HomeWindow`、`AtHome()`、`MoveInto()`、`ArriveHome()`。
   - 測試在 `tests/.../WindowTests.cs`；`TestDesktop.WindowMover` 會模擬使用者拖動、縮放、最小化視窗。
-- 打字時讓路與活動範圍（`Simulation/KeepClear.cs`、`Pet.Limits.cs`、`LimitBehaviors.cs`）：
+- 寵物在哪一層（`PetApp.Windows.cs` 的 `KeepZOrder`／`LayerOf`）：平常緊貼在桌面（`ZOrder.DesktopHost`）上面，所有視窗都在牠前面；被拖著、剛丟出去、在叫你（`WantsYou`）、「叫過來」之後（`PetHost.FrontUntil`）在最上層；住在資料夾裡的緊貼在家上面、站在工作的視窗上的緊貼在那個視窗上面。頭上的對話框用 `JobBubble.FollowLayer` 跟著寵物。設定 `alwaysOnTop` 是舊的做法（永遠在最上層）。**要讓寵物不擋到使用者，先想「放在哪一層」，不要再加偵測。**
+- 打字時讓路與活動範圍（`Simulation/KeepClear.cs`、`Pet.Limits.cs`、`LimitBehaviors.cs`）。打字讓路只在 `alwaysOnTop` 時動作（`PetApp.MakesWay`；平常寵物在視窗後面，`TypingWatcher` 和滾輪的背景執行緒都不跑）：
   - App 只負責找出打字的位置（`Platform/TypingWatcher.cs`：「有輸入但滑鼠沒動」+ 系統的文字插入點；**不讀按鍵、不裝鍵盤掛鉤**。點擊、移動滑鼠後 0.3 秒內的輸入不算；滾輪由 `WheelWatcher` 用滑鼠的原始輸入分辨；沒有插入點時只用「點在前景視窗上的最後位置」猜，點在 DesktopPet 自己視窗上的不算，也不用滑鼠位置猜），交給 `TypingTracker`（停手後維持幾秒、連續打字時合併範圍）→ `World.KeepClear`。範圍怎麼算在 `TypingZone`（純函式，有測試）。
   - 擋到的寵物：`Pet.InTheWay`、`Pet.Fade`（App 拿來調透明度與滑鼠穿透），由 `Pet` 直接打斷目前的行為改做 `MakeWayBehavior`。
   - `Pet.Area`（螢幕 x 範圍）；`ActiveArea` 是實際生效的範圍（住在資料夾裡、家開著時是 null）。在外面時 `Brain` 會先排 `ReturnToAreaBehavior`。

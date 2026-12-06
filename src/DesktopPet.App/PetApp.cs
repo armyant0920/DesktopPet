@@ -258,7 +258,9 @@ internal sealed partial class PetApp : ApplicationContext
     public void Summon()
     {
         var c = CursorPos();
+        double now = _clock.Elapsed.TotalSeconds;
         var here = _pets.Where(h => !h.Away).ToList(); // 資料夾沒開著的寵物叫不過來
+        foreach (var h in here) h.FrontUntil = now + 15; // 叫過來的寵物在最上層待一下，讓你看得到
         for (int i = 0; i < here.Count; i++)
         {
             var h = here[i];

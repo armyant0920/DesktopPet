@@ -2,7 +2,9 @@ using static DesktopPet.App.Platform.Native;
 
 namespace DesktopPet.App.Platform;
 
-/// <summary>視窗前後順序：住在資料夾裡的寵物放在那個資料夾視窗的正上方（不是置頂）。</summary>
+/// <summary>
+/// 視窗前後順序：寵物平常緊貼在桌面上面（所有視窗都在牠前面），住在資料夾裡的寵物緊貼在那個資料夾視窗上面。
+/// </summary>
 internal static class ZOrder
 {
     private const uint Flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
@@ -42,6 +44,27 @@ internal static class ZOrder
             h = GetWindow(h, GW_HWNDPREV);
         }
         return false;
+    }
+
+    /// <summary>
+    /// 桌面：放桌面圖示（SHELLDLL_DefView）的頂層視窗。通常是 Progman；換過桌布、按過 Win+Tab 之後
+    /// 有些 Windows 版本會搬到某個 WorkerW 裡。找不到 = IntPtr.Zero。
+    /// </summary>
+    public static IntPtr DesktopHost()
+    {
+        var progman = FindWindow("Progman", null);
+        if (progman != IntPtr.Zero && FindWindowEx(progman, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero) return progman;
+        IntPtr found = IntPtr.Zero;
+        EnumWindows((h, _) =>
+        {
+            if (ClassNameOf(h) == "WorkerW" && FindWindowEx(h, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero)
+            {
+                found = h;
+                return false;
+            }
+            return true;
+        }, IntPtr.Zero);
+        return found != IntPtr.Zero ? found : progman;
     }
 
     /// <summary>

@@ -127,12 +127,15 @@ internal sealed partial class PetApp
         return true;
     }
 
-    /// <summary>一般寵物置頂；住在資料夾裡的寵物緊貼在家的上面（被拖著的時候暫時置頂）。</summary>
+    /// <summary>
+    /// 寵物在哪一層（每一格）：緊貼在 <see cref="LayerOf"/> 那個視窗的上面，或是最上層。
+    /// 平常待在桌面這一層，你在用的視窗都在牠前面，所以不會擋到你；有狀況時才到最上層。
+    /// </summary>
     private void KeepZOrder(PetHost h, double now)
     {
         if (!h.Window.IsHandleCreated) return;
-        var home = h.Pet.IsResident && !h.IsDragging ? h.Pet.HomeWindow : null;
-        if (home == null)
+        var below = LayerOf(h, now);
+        if (below == IntPtr.Zero)
         {
             if (!h.Topmost)
             {
@@ -144,14 +147,64 @@ internal sealed partial class PetApp
         h.Topmost = false;
         if (now - h.ZFixedAt < 0.05) return; // 最多每秒調整 20 次
         h.ZFixedAt = now;
-        ZOrder.KeepAbove(h.Window.Handle, (IntPtr)home.Handle, _petHandles);
+        ZOrder.KeepAbove(h.Window.Handle, below, _petHandles);
     }
 
+    /// <summary>
+    /// 寵物要緊貼在哪個視窗上面（IntPtr.Zero = 最上層）：
+    /// <list type="bullet">
+    /// <item>被拖著、剛丟出去（還在飛）：最上層。</item>
+    /// <item>在叫你（需要你、完成、失敗，你還沒看）、「叫過來」之後一陣子：最上層。</item>
+    /// <item>住在資料夾裡：家（資料夾視窗）。</item>
+    /// <item>站在工作的視窗上：那個視窗（被別的視窗蓋住時一起被蓋住）。</item>
+    /// <item>其他：桌面。</item>
+    /// </list>
+    /// 設定「寵物永遠在最上層」時照舊：住在資料夾裡的緊貼在家上面，其他都在最上層。
+    /// </summary>
+    private IntPtr LayerOf(PetHost h, double now)
+    {
+        var pet = h.Pet;
+        if (h.IsDragging)
+        {
+            h.FrontUntil = now + 2;
+            return IntPtr.Zero;
+        }
+        bool onTop = _settings.AlwaysOnTop;
+        if (!onTop && (now < h.FrontUntil || WantsYou(h))) return IntPtr.Zero;
+        if (pet.IsResident) return pet.HomeWindow is { } home ? (IntPtr)home.Handle : IntPtr.Zero;
+        if (onTop) return IntPtr.Zero;
+        if (pet.WorkPlace is { } work && pet.AtStation()) return (IntPtr)work.Handle;
+        return DesktopHost(now);
+    }
+
+    /// <summary>寵物在叫你：牠的工作需要你、完成或失敗了，你還沒看。</summary>
+    private bool WantsYou(PetHost h) => h.Pet.Calling || _jobs.JobOf(h.WorkerKey) is { Pending: true };
+
+    private IntPtr _desktopHost;
+    private double _desktopHostAt = double.NegativeInfinity;
+
+    /// <summary>桌面的視窗（每 5 秒確認一次；Explorer 重新啟動時會換）。找不到時寵物留在最上層。</summary>
+    private IntPtr DesktopHost(double now)
+    {
+        if (now - _desktopHostAt > 5 || _desktopHost != IntPtr.Zero && !Native.IsWindow(_desktopHost))
+        {
+            _desktopHostAt = now;
+            var found = ZOrder.DesktopHost();
+            if (found != _desktopHost)
+                Log.Info(found == IntPtr.Zero ? "找不到桌面的視窗：寵物留在最上層" : $"桌面的視窗：{Native.ClassNameOf(found)}");
+            _desktopHost = found;
+        }
+        return _desktopHost;
+    }
+
+    /// <summary>寵物自己這一層的視窗（寵物、頭上的對話框）：調整前後順序時彼此不用讓來讓去。</summary>
     private void RefreshPetHandles()
     {
         _petHandles.Clear();
         foreach (var h in _pets)
             if (h.Window.IsHandleCreated) _petHandles.Add(h.Window.Handle);
+        foreach (var b in _bubbles.Values)
+            if (b.IsHandleCreated) _petHandles.Add(b.Handle);
     }
 
     /// <summary>住進某個資料夾視窗顯示的資料夾。</summary>

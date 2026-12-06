@@ -6,7 +6,7 @@ using DesktopPet.Core.Simulation;
 namespace DesktopPet.App;
 
 /// <summary>
-/// 寵物的規矩：打字時讓路、活動範圍。
+/// 寵物的規矩：打字時讓路（只在「寵物永遠在最上層」時需要）、活動範圍。
 /// 判斷與行為都在 Core（<see cref="TypingTracker"/>、<see cref="TypingZone"/>、Pet.Area、MakeWayBehavior），
 /// 這裡只負責找出打字的位置（<see cref="TypingWatcher"/>）、套用透明度與滑鼠穿透、選單與設定。
 /// </summary>
@@ -15,15 +15,19 @@ internal sealed partial class PetApp
     private readonly TypingWatcher _typingWatcher = new();
     private readonly TypingTracker _typing = new();
     private double _dpi = PrimaryDpiScale();
-    private ToolStripMenuItem _miMakeWay = null!;
+    private ToolStripMenuItem _miMakeWay = null!, _miOnTop = null!;
 
-    /// <summary>每一格：有沒有在打字、在哪裡 → World.KeepClear。</summary>
+    /// <summary>
+    /// 每一格：有沒有在打字、在哪裡 → World.KeepClear。
+    /// 寵物平常在視窗後面（預設）時不會擋到你打字：整個不跑（連分辨滾輪的背景執行緒都停掉）。
+    /// </summary>
     private void UpdateTyping(double now, double dt, Vec2 cursor)
     {
-        if (!_settings.MakeWayWhileTyping || !IsVisible || _pets.Count == 0)
+        if (!MakesWay || !IsVisible || _pets.Count == 0)
         {
             if (_typing.Active) _typing.Clear();
             _world.KeepClear = null;
+            if (!MakesWay) _typingWatcher.Pause();
             return;
         }
         _typing.Linger = Math.Clamp(_settings.TypingLinger, 1, 30);
@@ -37,11 +41,29 @@ internal sealed partial class PetApp
     private void ApplyPassThrough(PetHost h)
         => h.Window.ClickThrough = _settings.FocusMode || h.Pet.InTheWay || h.Pet.Fade < 0.95;
 
+    /// <summary>打字時讓路有沒有在動作：寵物在最上層、而且設定開著。</summary>
+    private bool MakesWay => _settings.AlwaysOnTop && _settings.MakeWayWhileTyping;
+
     private string TypingDebugLine()
-        => $"打字讓路 {(_settings.MakeWayWhileTyping ? "開" : "關")}"
+        => !_settings.AlwaysOnTop ? $"寵物平常在桌面這一層（{(_desktopHost != IntPtr.Zero ? Native.ClassNameOf(_desktopHost) : "找不到桌面，留在最上層")}）；打字讓路不需要"
+        : $"寵物永遠在最上層　打字讓路 {(_settings.MakeWayWhileTyping ? "開" : "關")}"
            + (_typingWatcher.KnowsWheel ? "" : "（分不出捲動）")
            + (_typing.Active ? $"　讓開中（再 {_typing.Remaining:0.0} 秒）" : "")
            + $"　{_typingWatcher.LastInfo}";
+
+    /// <summary>寵物永遠在最上層（舊的做法）或平常待在桌面這一層。</summary>
+    private void SetAlwaysOnTop(bool on)
+    {
+        _settings.AlwaysOnTop = on;
+        _settings.Save();
+        foreach (var h in _pets)
+        {
+            h.Topmost = !on; // 下一格一定重新調整
+            h.ZFixedAt = -1;
+        }
+        ApplyFeatureWindowLayer();
+        UpdateTrayChecks();
+    }
 
     private void SetMakeWayWhileTyping(bool on)
     {

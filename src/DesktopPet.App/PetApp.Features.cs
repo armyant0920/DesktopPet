@@ -137,16 +137,24 @@ internal sealed partial class PetApp
     }
 
     /// <summary>
-    /// 功能視窗開著時，維持在寵物上面（寵物每幾秒會重新置頂）。
+    /// 功能視窗開著時，維持在置頂的寵物上面（寵物每幾秒會重新置頂）。
+    /// 寵物平常在桌面這一層時，只有小卡（在叫你的寵物旁邊）與搜尋（點別的地方就關掉）需要；管理流程是一般的視窗。
     /// 開著對話框（修改流程、確認、選檔案…）時不動：不然功能視窗會一直跑到對話框上面，對話框就沒辦法操作。
     /// </summary>
     private void KeepFeatureWindowsOnTop()
     {
         if (DialogInFront()) return;
-        foreach (var f in new Form?[] { _search, _card, _flowManager })
+        var windows = _settings.AlwaysOnTop ? new Form?[] { _search, _card, _flowManager } : new Form?[] { _search, _card };
+        foreach (var f in windows)
             if (f is { IsDisposed: false, Visible: true } && Native.IsWindowEnabled(f.Handle))
                 Native.SetWindowPos(f.Handle, Native.HWND_TOPMOST, 0, 0, 0, 0,
                     Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | Native.SWP_NOOWNERZORDER);
+    }
+
+    /// <summary>管理流程：寵物永遠在最上層時才需要置頂（不然會被寵物擋住），平常是一般的視窗。</summary>
+    private void ApplyFeatureWindowLayer()
+    {
+        if (_flowManager is { IsDisposed: false } m && m.TopMost != _settings.AlwaysOnTop) m.TopMost = _settings.AlwaysOnTop;
     }
 
     /// <summary>

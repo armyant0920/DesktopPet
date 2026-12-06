@@ -36,8 +36,11 @@ internal sealed partial class PetApp
         _miIcons = Item("可以站在桌面圖示上", () => SetIconsArePlatforms(!_settings.IconsArePlatforms));
         _miWindows = Item("和資料夾視窗互動（爬上去、住進資料夾）", () => SetWindowsArePlatforms(!_settings.WindowsArePlatforms));
         _miFullscreen = Item("全螢幕程式執行時自動隱藏", () => SetHideWhenFullscreen(!_settings.HideWhenFullscreen));
-        _miMakeWay = Item("打字時讓路（擋到的寵物變淡、走開）", () => SetMakeWayWhileTyping(!_settings.MakeWayWhileTyping));
-        _miMakeWay.ToolTipText = "只看「有沒有在打字」和文字游標的位置，不會讀取或記錄按了哪些鍵。";
+        _miOnTop = Item("寵物永遠在最上層（會擋到視窗）", () => SetAlwaysOnTop(!_settings.AlwaysOnTop));
+        _miOnTop.ToolTipText = "關著（建議）：寵物平常待在桌面這一層，你在用的視窗都在牠前面；"
+            + "叫你、被你拖著、「叫過來」時才到最上層。";
+        _miMakeWay = Item("打字時讓路（寵物在最上層時）", () => SetMakeWayWhileTyping(!_settings.MakeWayWhileTyping));
+        _miMakeWay.ToolTipText = "擋到正在打字的地方的寵物變淡、走開。只看「有沒有在打字」和文字游標的位置，不會讀取或記錄按了哪些鍵。";
         _miAutostart = Item("開機時自動啟動", () =>
         {
             try { Autostart.Set(!Autostart.IsEnabled); } catch (Exception ex) { Log.Error("Autostart", ex); }
@@ -45,7 +48,7 @@ internal sealed partial class PetApp
         });
         settings.DropDownItems.AddRange(new ToolStripItem[]
         {
-            _miMakeWay, _miIcons, _miWindows, _miFullscreen, _miAutostart, new ToolStripSeparator(),
+            _miOnTop, _miMakeWay, _miIcons, _miWindows, _miFullscreen, _miAutostart, new ToolStripSeparator(),
             Item("開啟設定檔 settings.json", () => { _settings.Save(); OpenPath(AppPaths.SettingsFile); }),
         });
 
@@ -270,7 +273,9 @@ internal sealed partial class PetApp
         _miIcons.Checked = _settings.IconsArePlatforms;
         _miWindows.Checked = _settings.WindowsArePlatforms;
         _miFullscreen.Checked = _settings.HideWhenFullscreen;
+        _miOnTop.Checked = _settings.AlwaysOnTop;
         _miMakeWay.Checked = _settings.MakeWayWhileTyping;
+        _miMakeWay.Enabled = _settings.AlwaysOnTop;
         _miDebug.Checked = _settings.DebugOverlay;
         try { _miAutostart.Checked = Autostart.IsEnabled; } catch { _miAutostart.Enabled = false; }
         for (int i = 0; i < _miSize.DropDownItems.Count; i++)

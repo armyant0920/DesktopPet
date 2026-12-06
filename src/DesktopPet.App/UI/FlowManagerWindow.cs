@@ -37,7 +37,6 @@ internal sealed class FlowManagerWindow : Form
         ClientSize = new Size(860, 460);
         MinimumSize = new Size(640, 320);
         ShowInTaskbar = true;
-        TopMost = true;
         Padding = new Padding(10);
 
         var intro = new Label

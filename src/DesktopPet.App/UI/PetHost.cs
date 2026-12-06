@@ -38,8 +38,10 @@ internal sealed class PetHost : IDisposable
     public bool Away { get; set; }
     /// <summary>手上的工作所在的視窗（寵物會站上去；0 = 沒有）。</summary>
     public long WorkHandle { get; set; }
-    /// <summary>視窗目前是置頂（一般寵物、被拖著時）還是放在家（資料夾視窗）的正上方。</summary>
+    /// <summary>視窗目前是置頂（叫你、被拖著時…），還是緊貼在某個視窗（桌面、家、工作的視窗）的上面。</summary>
     public bool Topmost { get; set; } = true;
+    /// <summary>在這個時間之前留在最上層（剛被拖著丟出去、「叫過來」之後）。</summary>
+    public double FrontUntil { get; set; } = double.NegativeInfinity;
     /// <summary>上次調整視窗前後順序的時間（避免和其他程式搶來搶去時每一格都調整）。</summary>
     public double ZFixedAt { get; set; } = -1;
 

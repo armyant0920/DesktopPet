@@ -23,7 +23,12 @@ internal sealed class AppSettings
     public bool FocusMode { get; set; }
     /// <summary>專注模式下寵物的不透明度。</summary>
     public double FocusOpacity { get; set; } = 0.45;
-    /// <summary>打字時讓路：擋到正在打字的地方的寵物變淡、讓滑鼠穿透，然後走開。</summary>
+    /// <summary>
+    /// 寵物永遠在最上層（舊的做法）。關著（預設）時寵物平常待在桌面這一層，所有視窗都在牠前面，
+    /// 不會擋到你在用的視窗；叫你、被拖著、「叫過來」之後一陣子才到最上層。
+    /// </summary>
+    public bool AlwaysOnTop { get; set; }
+    /// <summary>打字時讓路：擋到正在打字的地方的寵物變淡、讓滑鼠穿透，然後走開（只在 <see cref="AlwaysOnTop"/> 時需要）。</summary>
     public bool MakeWayWhileTyping { get; set; } = true;
     /// <summary>讓路時的不透明度（0.05～1）。</summary>
     public double TypingOpacity { get; set; } = 0.3;

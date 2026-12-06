@@ -26,6 +26,7 @@ internal sealed class TypingWatcher : IDisposable
     private const double Settle = 0.05;
 
     private readonly WheelWatcher _wheel = new();
+    private bool _wheelStarted;
     private uint _lastInput;
     private Vec2 _lastCursor;
     private bool _started;
@@ -43,13 +44,26 @@ internal sealed class TypingWatcher : IDisposable
     /// <summary>分得出捲動滾輪和打字。</summary>
     public bool KnowsWheel => _wheel.Running;
 
-    public TypingWatcher() => _wheel.Start();
+    /// <summary>不需要偵測打字時：停掉分辨滾輪的背景執行緒（下次 <see cref="Poll"/> 時再開）。</summary>
+    public void Pause()
+    {
+        if (!_wheelStarted) return;
+        _wheelStarted = false;
+        _wheel.Dispose();
+        _started = false;
+        _pendingSince = null;
+    }
 
     public void Dispose() => _wheel.Dispose();
 
     /// <summary>每一格呼叫；這一格有打字的話回傳要讓開的範圍。</summary>
     public (RectD Zone, string Source)? Poll(double now, Vec2 cursor, double dpi)
     {
+        if (!_wheelStarted)
+        {
+            _wheelStarted = true;
+            _wheel.Start();
+        }
         bool down = GetAsyncKeyState(VK_LBUTTON) < 0 || GetAsyncKeyState(VK_RBUTTON) < 0 || GetAsyncKeyState(VK_MBUTTON) < 0;
         if (down && !_wasDown) RememberClick(cursor);
         _wasDown = down;

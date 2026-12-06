@@ -1,4 +1,5 @@
 using DesktopPet.Core.Features.Jobs;
+using DesktopPet.App.Platform;
 using static DesktopPet.App.Platform.Native;
 
 namespace DesktopPet.App.UI;
@@ -180,11 +181,25 @@ internal sealed class JobBubble : Form
         int y = Math.Max(work.Top + 2, bottom - Height);
         var loc = new Point(x, y);
         if (Location != loc) Location = loc;
-        if (!Visible)
+        if (!Visible) Show(); // 前後順序由 FollowLayer 決定
+    }
+
+    private double _layerAt = double.NegativeInfinity;
+
+    /// <summary>
+    /// 跟著寵物在同一層：pet = 寵物的視窗（緊貼在牠上面）；IntPtr.Zero = 寵物在最上層，對話框也是。
+    /// </summary>
+    public void FollowLayer(IntPtr pet, IReadOnlySet<IntPtr> ours, double now)
+    {
+        if (!IsHandleCreated || !Visible) return;
+        if (pet == IntPtr.Zero)
         {
-            Show();
-            BringToTop();
+            if ((GetWindowLong(Handle, GWL_EXSTYLE) & WS_EX_TOPMOST) == 0) BringToTop();
+            return;
         }
+        if (now - _layerAt < 0.05) return;
+        _layerAt = now;
+        ZOrder.KeepAbove(Handle, pet, ours);
     }
 
     public void BringToTop()

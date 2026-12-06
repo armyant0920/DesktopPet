@@ -1051,6 +1051,7 @@ internal sealed partial class PetApp
         });
         w.FormClosed += (_, _) => { if (_flowManager == w) _flowManager = null; };
         _flowManager = w;
+        w.TopMost = _settings.AlwaysOnTop;
         w.Show();
         Native.SetForegroundWindow(w.Handle);
     }

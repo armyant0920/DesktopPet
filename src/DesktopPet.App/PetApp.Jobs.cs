@@ -296,6 +296,8 @@ internal sealed partial class PetApp
         // 放在「站著不動時」的頭頂上方（不跟著跳上跳下），並讓開頭上的特效（「…」；叫你時跳起來 +「！」）
         double clear = (pet.Calling ? 26 : 14) * pet.Scale;
         bubble.PlaceAbove((int)pet.Pos.X, (int)(pet.Pos.Y - pet.BodyHeight - clear));
+        // 和寵物同一層：寵物在視窗後面時，對話框也不會浮在你的工作上面
+        bubble.FollowLayer(h.Topmost ? IntPtr.Zero : h.Window.Handle, _petHandles, now);
     }
 
     private void HideBubble(PetHost h)
@@ -309,9 +311,11 @@ internal sealed partial class PetApp
         if (_card is { Visible: true }) _card.Hide();
     }
 
+    /// <summary>在最上層的寵物，頭上的對話框也重新置頂（和寵物一起每幾秒一次）。</summary>
     private void KeepBubblesOnTop()
     {
-        foreach (var b in _bubbles.Values) b.BringToTop();
+        foreach (var h in _pets)
+            if (h.Topmost && !h.Away && _bubbles.TryGetValue(h.WorkerKey, out var b)) b.BringToTop();
     }
 
     // ───────── 小卡 ─────────
