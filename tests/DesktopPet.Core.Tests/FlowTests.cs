@@ -554,4 +554,39 @@ public class FlowTests
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
     }
+
+    [Fact]
+    public void FlowsAboutAFolderBelongToThePetLivingThere()
+    {
+        var home = Path.Combine(Path.GetTempPath(), "ERP 上傳");
+        var watching = Flow("upload.exe");
+        watching.Trigger = new FlowTrigger { Kind = FlowTriggerKind.Folder, Folder = home + Path.DirectorySeparatorChar };
+        var working = Flow("report.exe");
+        working.Steps[0].Folder = home.ToUpperInvariant();
+        var elsewhere = Flow("backup.exe");
+        elsewhere.Trigger = new FlowTrigger { Kind = FlowTriggerKind.Folder, Folder = Path.Combine(home, "子資料夾") };
+
+        Assert.True(FlowFolders.IsAbout(watching, home));
+        Assert.True(FlowFolders.IsAbout(working, home));
+        Assert.False(FlowFolders.IsAbout(elsewhere, home));
+        Assert.False(FlowFolders.IsAbout(Flow("x.exe"), home));
+        Assert.False(FlowFolders.IsAbout(watching, ""));
+        Assert.False(FlowFolders.Same("", ""));
+    }
+
+    [Fact]
+    public void ThePetsFolderIsTheFolderParameter()
+    {
+        var home = Path.Combine(Path.GetTempPath(), "ERP 上傳");
+        var files = new[] { Path.Combine(Path.GetTempPath(), "下載", "a.xlsx") };
+        var f = Flow("x.exe");
+        f.Trigger = new FlowTrigger { Kind = FlowTriggerKind.Files };
+        // 交給住在資料夾裡的寵物：{folder} 是牠的資料夾，不是檔案原本的資料夾
+        Assert.Equal(home, FlowVars.Start(f, new FlowState(), "files", DateTime.Now, files: files, home: home)["folder"]);
+        Assert.Equal(Path.GetDirectoryName(files[0]), FlowVars.Start(f, new FlowState(), "files", DateTime.Now, files: files)["folder"]);
+        // 盯資料夾的流程：還是盯著的那個資料夾
+        var watch = Flow("x.exe");
+        watch.Trigger = new FlowTrigger { Kind = FlowTriggerKind.Folder, Folder = Path.GetTempPath() };
+        Assert.Equal(Path.GetTempPath(), FlowVars.Start(watch, new FlowState(), "folder", DateTime.Now, home: home)["folder"]);
+    }
 }

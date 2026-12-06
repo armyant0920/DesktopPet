@@ -332,6 +332,8 @@ internal sealed partial class PetApp
         var extra = start.Extra;
         var files = start.Files;
         if (f.Steps.Count == 0) return;
+        // 和某個資料夾有關的流程：交給住在那個資料夾裡的寵物（牠是那個資料夾的管家）
+        by ??= KeeperOf(f);
         if (!_flowRuns.TryGetValue(f.Id, out var run)) _flowRuns[f.Id] = run = new FlowRun();
         if (run.Running)
         {
@@ -379,7 +381,9 @@ internal sealed partial class PetApp
         SaveFlowState();
 
         var filesList = files is { Count: > 0 } ? WriteFilesList(f, files, now) : null;
-        var vars = FlowVars.Start(f, state, reason, now, extra, files, filesList);
+        // 住在資料夾裡的寵物做的：{folder} 是牠的資料夾，步驟沒指定資料夾時也在那裡執行
+        var home = run.By is { Pet.IsResident: true } keeper ? keeper.Entry.Home : null;
+        var vars = FlowVars.Start(f, state, reason, now, extra, files, filesList, home);
         int runNumber = state.Runs + 1;
         // 背景執行：跑的時候不讓寵物擺出在忙的樣子（之前還沒收掉的結果照樣更新文字）
         _jobs.Apply(new JobSignal(key, JobKind.Flow, f.Background ? null : JobState.Working)
@@ -390,7 +394,7 @@ internal sealed partial class PetApp
         }, f.Background ? null : run.By?.WorkerKey);
         Log.Info($"流程「{f.Name}」開始（{FlowVars.ReasonName(reason)}，第 {runNumber} 次）" + (files is { Count: > 0 } ? $"，{files.Count} 個檔案" : ""));
 
-        var folder = (f.Trigger.Kind == FlowTriggerKind.Folder || files is { Count: > 0 }) && vars.GetValueOrDefault("folder") is { Length: > 0 } wf && Directory.Exists(wf)
+        var folder = (f.Trigger.Kind == FlowTriggerKind.Folder || files is { Count: > 0 } || home != null) && vars.GetValueOrDefault("folder") is { Length: > 0 } wf && Directory.Exists(wf)
             ? wf : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var options = new FlowRunOptions
         {
@@ -867,23 +871,52 @@ internal sealed partial class PetApp
         menu.DropDownOpening += (_, _) =>
         {
             menu.DropDownItems.Clear();
-            foreach (var flow in _flows)
+            void Add(FlowDefinition f, string? status = null)
             {
-                var f = flow;
                 var run = _flowRuns.GetValueOrDefault(f.Id);
                 if (run is { Running: true })
                     menu.DropDownItems.Add(new ToolStripMenuItem($"▶ {f.Name}（{run.By?.Pet.Def.Name ?? "別隻"}正在做）") { Enabled = false });
                 else
-                    menu.DropDownItems.Add(Item(f.Name + (f.Trigger.Kind == FlowTriggerKind.Files ? "（選檔案）…" : FlowRunner.RiskySteps(f).Count > 0 ? "（會先確認）" : ""), () => RunNow(f, h)));
+                {
+                    var mi = Item(f.Name + (f.Trigger.Kind == FlowTriggerKind.Files ? "（選檔案）…" : FlowRunner.RiskySteps(f).Count > 0 ? "（會先確認）" : ""), () => RunNow(f, h));
+                    mi.ToolTipText = status;
+                    menu.DropDownItems.Add(mi);
+                }
             }
-            if (_flows.Count > 0) menu.DropDownItems.Add(new ToolStripSeparator());
+            // 住在資料夾裡：這個資料夾的流程排在最前面（狀態寫在提示裡）
+            var home = h.Pet.IsResident ? h.Entry.Home : null;
+            var mine = home != null ? _flows.Where(f => FlowFolders.IsAbout(f, home)).ToList() : new List<FlowDefinition>();
+            if (home != null)
+            {
+                menu.DropDownItems.Add(new ToolStripMenuItem($"「{FolderName(home)}」的流程") { Enabled = false });
+                foreach (var f in mine) Add(f, FlowStatusLine(f, _flowRuns.GetValueOrDefault(f.Id)));
+                if (mine.Count == 0)
+                    menu.DropDownItems.Add(new ToolStripMenuItem("（還沒有：盯著這個資料夾、或在這裡執行的流程）") { Enabled = false });
+                menu.DropDownItems.Add(Item($"新增「{FolderName(home)}」的流程…", () => EditFlow(null, new FlowDefinition
+                {
+                    Name = $"「{FolderName(home)}」有變化時",
+                    Pet = h.Pet.Def.Id,
+                    Trigger = new FlowTrigger { Kind = FlowTriggerKind.Folder, Folder = home },
+                })));
+                menu.DropDownItems.Add(new ToolStripSeparator());
+            }
+            var others = _flows.Except(mine).ToList();
+            foreach (var f in others) Add(f);
+            if (others.Count > 0) menu.DropDownItems.Add(new ToolStripSeparator());
             AddScriptItems(menu.DropDownItems, e => RunScript(e, h, null));
             menu.DropDownItems.Add(new ToolStripSeparator());
-            menu.DropDownItems.Add(Item("新增流程…", () => EditFlow(null, new FlowDefinition { Pet = h.Pet.Def.Id })));
+            if (home == null) menu.DropDownItems.Add(Item("新增流程…", () => EditFlow(null, new FlowDefinition { Pet = h.Pet.Def.Id })));
             menu.DropDownItems.Add(Item("管理流程…", ShowFlowManager));
         };
         return menu;
     }
+
+    /// <summary>
+    /// 這個流程的管家：住在它的資料夾裡的寵物（盯著那個資料夾、或步驟在那裡執行）。
+    /// 資料夾沒開著時牠在裡面睡覺，要叫你時才出來（<see cref="UpdatePresence"/>）。
+    /// </summary>
+    private PetHost? KeeperOf(FlowDefinition f)
+        => _pets.FirstOrDefault(h => h.Pet.IsResident && !h.Temporary && !_leaving.ContainsKey(h) && FlowFolders.IsAbout(f, h.Entry.Home));
 
     // ───────── 腳本資料夾 ─────────
 

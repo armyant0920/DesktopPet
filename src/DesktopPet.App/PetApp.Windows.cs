@@ -109,12 +109,13 @@ internal sealed partial class PetApp
 
     /// <summary>
     /// 住在資料夾裡的寵物：家開著才出現（家剛打開時直接出現在家裡）。
+    /// 家沒開著、但牠在叫你（牠負責的流程完成、失敗、要你確認）：出來桌面上叫你，你看過之後再回去。
     /// 回傳 false = 這一格不用更新、不用畫。
     /// </summary>
     private bool UpdatePresence(PetHost h)
     {
         var pet = h.Pet;
-        bool away = pet.IsResident && pet.HomeWindow == null && !h.IsDragging;
+        bool away = pet.IsResident && pet.HomeWindow == null && !h.IsDragging && !WantsYou(h);
         if (away == h.Away) return !away;
         h.Away = away;
         if (away)
@@ -122,7 +123,8 @@ internal sealed partial class PetApp
             h.Window.Hide();
             return false;
         }
-        if (pet.IsResident) pet.ArriveHome();
+        // 家開著：出現在家裡；家沒開著（出來叫你）：從原本的位置掉到桌面上
+        if (pet.IsResident && !pet.ArriveHome()) DropAt(h, pet.Pos);
         if (_shown) h.Window.Show();
         return true;
     }

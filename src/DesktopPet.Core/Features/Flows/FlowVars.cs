@@ -40,7 +40,7 @@ public static class FlowVars
     /// <summary>一次執行開始時的參數。</summary>
     /// <param name="files">交給寵物的檔案（拖檔案給寵物）；<paramref name="filesList"/> 是寫好的清單檔。</param>
     public static Dictionary<string, string> Start(FlowDefinition f, FlowState s, string reason, DateTime now, IReadOnlyDictionary<string, string>? extra = null,
-        IReadOnlyList<string>? files = null, string? filesList = null)
+        IReadOnlyList<string>? files = null, string? filesList = null, string? home = null)
     {
         var v = New();
         // 接在別的流程後面：那個流程 ::pet set 的值也帶過來（內建的名稱不會被蓋掉）
@@ -49,7 +49,9 @@ public static class FlowVars
                 if (PetMarkers.IsName(k)) v[k] = val;
         v["flow"] = f.Name;
         files ??= Array.Empty<string>();
+        // 盯資料夾的流程 = 盯著的資料夾；住在資料夾裡的寵物做的 = 牠的資料夾；交給寵物的檔案 = 第一個檔案所在的資料夾
         v["folder"] = f.Trigger.Kind == FlowTriggerKind.Folder ? System.Environment.ExpandEnvironmentVariables(f.Trigger.Folder ?? "")
+            : !string.IsNullOrEmpty(home) ? home
             : files.Count > 0 ? Path.GetDirectoryName(files[0]) ?? "" : "";
         v["reason"] = reason;
         v["run"] = (s.Runs + 1).ToString(CultureInfo.InvariantCulture);
