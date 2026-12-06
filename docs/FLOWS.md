@@ -159,7 +159,14 @@ Invoke-RestMethod -Method Post -Uri "https://erp.example/api/notify" -Body @{ su
 | 叫我 | 結果變了才叫我 |
 | 背景執行 | ✔ |
 
-正常時寵物照常玩；壞掉時冒汗叫你一次；修好之後開心地說「恢復正常」。要看回應的內容（例如佇列長度超過 100 才算壞）：把判斷寫在你的腳本裡，用結束代碼告訴寵物好壞。
+正常時寵物照常玩；壞掉時冒汗叫你一次；修好之後開心地說「恢復正常」。
+
+本機的網站用 ngrok 給別人連的話，可以用 [`examples/scripts/check-site.ps1`](../examples/scripts/check-site.ps1) 分成兩個流程：
+
+- **每 1 分鐘**：`check-site.ps1 -Local http://localhost:5173/ -Public https://你的網址.ngrok-free.app/`——只問自己的電腦（本機的網站、ngrok 自己的 `127.0.0.1:4040`），不算 ngrok 的流量。
+- **每 15 分鐘**：`check-site.ps1 -Mode public -Public https://你的網址.ngrok-free.app/`——從外面連一次。ngrok 免費方案每月的請求數有上限，每分鐘從外面打一次很快就會用完。
+
+有問題時寵物頭上寫原因（「本機的網站沒有回應」「ngrok 沒有在跑」「外面連不到…：HTTP 502」），一看就知道是哪一層壞了。要看回應的內容（例如佇列長度超過 100 才算壞）：把判斷寫在你的腳本裡，用結束代碼告訴寵物好壞。
 
 ## 腳本資料夾
 
