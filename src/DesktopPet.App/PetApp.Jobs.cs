@@ -57,6 +57,7 @@ internal sealed partial class PetApp
             catch (Exception ex) { Log.Error("工作計時", ex); }
             try { FlowTick(); }
             catch (Exception ex) { Log.Error("流程", ex); }
+            UpdateKeepAwake();
         };
         _jobTimer.Start();
         StartFlows();

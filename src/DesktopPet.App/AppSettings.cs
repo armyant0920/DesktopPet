@@ -44,6 +44,9 @@ internal sealed class AppSettings
     /// <summary>寵物替你做的工作（看著 Claude、流程、計時）。</summary>
     public JobSettings Jobs { get; set; } = new();
 
+    /// <summary>保持電腦醒著（不讓 Windows 閒置一段時間就自己睡著，定時的流程才跑得到）。</summary>
+    public PowerSettings Power { get; set; } = new();
+
     /// <summary>額外的寵物資料夾（例如和 AI 協作的工作資料夾）。</summary>
     public List<string> ExtraPetFolders { get; set; } = new();
 
@@ -101,6 +104,18 @@ internal sealed class AppSettings
         public string? ScriptsFolder { get; set; }
         /// <summary>工作中的寵物站到工作所在的視窗上（終端機、VS Code、瀏覽器）；需要開著「和資料夾視窗互動」。</summary>
         public bool StandOnWindows { get; set; } = true;
+    }
+
+    public sealed class PowerSettings
+    {
+        /// <summary>off 照 Windows 的設定、flows 有定時或盯資料夾的流程（或流程正在跑）時、always DesktopPet 開著就一直保持。</summary>
+        public string KeepAwake { get; set; } = "flows";
+        /// <summary>暫時保持到這個時間（不管上面的設定、用不用電池）；null = 沒有。</summary>
+        public DateTime? Until { get; set; }
+        /// <summary>螢幕也不要關（有些筆電螢幕一關就進入待命，程式跟著停）。</summary>
+        public bool KeepDisplayOn { get; set; }
+        /// <summary>用電池時也保持（關著 = 拔掉電源就照 Windows 的設定）。</summary>
+        public bool OnBattery { get; set; }
     }
 
     public sealed class HotkeySettings

@@ -660,6 +660,7 @@ internal sealed partial class PetApp : ApplicationContext
         _settings.Save();
         ShutdownFeatures();
         ShutdownJobs();
+        ShutdownKeepAwake();
         _studio?.Close();
         _pacer.Dispose();
         _scanner.Dispose();

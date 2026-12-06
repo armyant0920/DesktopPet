@@ -124,6 +124,7 @@ tests/                   xUnit 測試
   - 什麼時候叫你在 `FlowNotify.End`（always／failed／changed：結果變了才叫，一直失敗時狀態不變）；`Background` 的流程跑的時候不送 Working。
   - 舊版 `pets[].command`（「幫我跑指令」）開啟時由 `MigrateCommands` 轉成流程。
   - 住在資料夾裡的寵物是那個資料夾的管家：`FlowFolders.IsAbout`（盯著它、或步驟在它裡面）的流程由 `KeeperOf` 交給牠；牠做的流程 `{folder}` = 牠的資料夾（`FlowVars.Start` 的 `home`）。家沒開著但在叫你（`WantsYou`）時 `UpdatePresence` 讓牠出來桌面上，看過之後 `Pet.LeaveForHome`（`LeaveForHomeBehavior`：開心一下、teleport_out）播完 `LeftForHome` 才藏起來。
+- 保持電腦醒著：判斷是 Core 的 `Features/KeepAwake.cs`（`NeedsMachine`：哪些流程需要電腦醒著等它；`Decide`：模式、暫時保持、電池，純函式，測試在 `KeepAwakeTests`）；App 的 `PetApp.KeepAwake.cs` 每秒（工作計時器）算一次，有變才由 `Platform/PowerRequest.cs` 跟 Windows 要求（`PowerCreateRequest`，原因在 `powercfg /requests` 看得到；不能用時改用 UI 執行緒上的 `SetThreadExecutionState`），`Shutdown` 時收回。只擋閒置睡眠，不擋使用者或別的程式叫電腦睡；`PowerRequest.IgnoredBecause` 讀群組原則與電源計畫，Windows 會忽略要求時在選單上提醒。
 - 新的實用功能（搜尋…）：邏輯放 `DesktopPet.Core/Features/`（純 C#、寫單元測試），視窗與選單放 `DesktopPet.App`（`PetApp.Features.cs`、`UI/`）。寵物要對功能做反應時用 `Pet.React(...)`。
 - 會動到使用者檔案的功能：**絕不刪除**，先給預覽，執行後寫紀錄讓使用者可以復原。寵物本身不搬檔案：把檔案拖給寵物只是把路徑交給流程或腳本（`GiveFiles`）。
 - 建置與測試：
