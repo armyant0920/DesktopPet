@@ -34,8 +34,6 @@ internal sealed partial class PetApp
     {
         public CancellationTokenSource? Cts;
         public bool Running;
-        /// <summary>有風險的步驟在等你確認：自動觸發先不跑，直到你手動執行一次。</summary>
-        public bool WaitingConfirm;
         /// <summary>執行中又被觸發（接在後面的流程）：結束之後再跑一次。</summary>
         public (string Reason, Dictionary<string, string>? Extra)? Again;
         public int Step, Steps;
@@ -163,7 +161,7 @@ internal sealed partial class PetApp
                 ShowFlowProgress(f, run, now);
                 continue;
             }
-            if (!f.Enabled || StateOf(f).Finished || run is { WaitingConfirm: true }) continue;
+            if (!f.Enabled || StateOf(f).Finished) continue;
 
             if (_flowDue.TryGetValue(f.Id, out var due) && now >= due.At)
             {
@@ -320,8 +318,7 @@ internal sealed partial class PetApp
     // ───────── 執行 ─────────
 
     /// <summary>
-    /// 開始一個流程。<paramref name="manual"/> = 你叫的：有風險的步驟會先問你；
-    /// 自動開始的（定時、資料夾、接在後面、開啟時）不能問，有風險的步驟就停下來等你。
+    /// 開始一個流程。<paramref name="manual"/> = 你叫的（不是定時、資料夾、接在後面、開啟時自動開始的）。
     /// </summary>
     private void RunFlow(FlowDefinition f, string reason, Dictionary<string, string>? extra = null, bool manual = false, PetHost? by = null)
         => StartFlow(f, new FlowStart(reason, extra), manual, by);
@@ -344,25 +341,7 @@ internal sealed partial class PetApp
         var state = StateOf(f);
         var now = DateTime.Now;
 
-        // 自動開始、設定裡就看得出有風險：不跑，叫你來確認（每次都要你同意）
-        if (!manual && FlowRunner.RiskySteps(f) is { Count: > 0 } risky)
-        {
-            run.WaitingConfirm = true;
-            state.LastRun = now;
-            SaveFlowState();
-            _jobs.Apply(new JobSignal(key, JobKind.Flow, JobState.NeedsYou)
-            {
-                Title = f.Name, Pet = f.Pet ?? "", Group = key,
-                Text = $"「{risky[0].Name}」要你確認才能執行",
-                Detail = $"{FlowVars.ReasonName(reason)}該開始了，但這些步驟可能有風險，自動開始時不會執行：\n\n"
-                    + string.Join("\n", risky.Select(x => $"{x.Index + 1}. {x.Name}：可能{string.Join("、", x.Risks.Select(Trim會))}"))
-                    + "\n\n按「執行（會先確認）」，每個有風險的步驟都會先問你。也可以把指令寫進腳本檔，流程裡只寫「執行這個腳本」。",
-            });
-            return;
-        }
-
         run.Running = true;
-        run.WaitingConfirm = false;
         run.Again = null;
         run.Cts = new CancellationTokenSource();
         run.Started = now;
@@ -422,14 +401,6 @@ internal sealed partial class PetApp
                 if (m.Text != null) run.Talks = true;
                 if (m.State != null) _ui.Post(_ => { if (!_disposed && run.Running) ShowFlowProgress(f, run, DateTime.Now); }, null);
             },
-            Confirm = !manual ? null : (i, step, command, risks) =>
-            {
-                bool? answer = null;
-                _ui.Send(_ => answer = AskTopmost(
-                    $"流程「{f.Name}」的{step.DisplayName(i)}要執行：\n\n{command}\n\n這個指令可能：\n・{string.Join("\n・", risks)}\n\n確定要執行嗎？（按「否」流程會停下來）",
-                    "確認執行流程的步驟", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes, null);
-                return answer;
-            },
         };
 
         FlowResult r;
@@ -481,8 +452,6 @@ internal sealed partial class PetApp
         }
     }
 
-    private static string Trim會(string r) => r.StartsWith("會", StringComparison.Ordinal) ? r[1..] : r;
-
     private void FinishFlow(FlowDefinition f, FlowRun run, FlowResult r, string reason, int runNumber, DateTime started)
     {
         var state = StateOf(f);
@@ -496,7 +465,6 @@ internal sealed partial class PetApp
             state.LastOk = started;
             if (f.Once) state.Finished = true;
         }
-        if (r.Status == FlowStatus.NeedsConfirm) run.WaitingConfirm = true;
         SaveFlowState();
         Log.Info($"流程「{f.Name}」：{r.Summary}");
         try
@@ -586,7 +554,7 @@ internal sealed partial class PetApp
         if (run is { Running: true }) list.Add(("停止", () => StopFlow(f)));
         else
         {
-            var label = FlowRunner.RiskySteps(f).Count > 0 || run is { WaitingConfirm: true } ? "執行（會先確認）" : "再跑一次";
+            const string label = "再跑一次";
             // 同樣的檔案、同一隻寵物再跑一次
             if (run?.Last is { Files.Count: > 0 } last) list.Add((label, () => StartFlow(f, last with { Extra = null }, manual: true, run.By)));
             else list.Add((label, () => RunNow(f, run?.By)));
@@ -647,7 +615,7 @@ internal sealed partial class PetApp
 
     private string FlowMenuLine(FlowDefinition f, FlowRun? run)
     {
-        var mark = run is { Running: true } ? "▶ " : run is { WaitingConfirm: true } ? "⚠ " : !f.Enabled ? "⏸ " : StateOf(f).Finished ? "✓ " : "";
+        var mark = run is { Running: true } ? "▶ " : !f.Enabled ? "⏸ " : StateOf(f).Finished ? "✓ " : "";
         return $"{mark}{f.Name}　— {FlowSchedule.Describe(f.Trigger, FlowName)}";
     }
 
@@ -660,7 +628,6 @@ internal sealed partial class PetApp
         var parts = new List<string>();
         if (!f.Enabled) parts.Add("已停用");
         else if (s.Finished) parts.Add("已經成功過，不再自動開始（重設可以再來一次）");
-        else if (run is { WaitingConfirm: true }) parts.Add("等你確認有風險的步驟");
         else if (FlowSchedule.Next(f.Trigger, s, DateTime.Now, _flowsStarted) is { } next)
             parts.Add($"下次 {(next.Date == DateTime.Today ? next.ToString("HH:mm") : next.ToString("M/d HH:mm"))}");
         else if (f.Trigger.Kind == FlowTriggerKind.Folder && _folderWatches.TryGetValue(f.Id, out var w) && w.Error != null)
@@ -693,7 +660,6 @@ internal sealed partial class PetApp
             if (FolderConfig(current.Trigger) != FolderConfig(f.Trigger) || current.Trigger.Kind != f.Trigger.Kind)
                 StateOf(f).Signature = null;
             _flows[i] = f;
-            if (_flowRuns.GetValueOrDefault(f.Id) is { } run) run.WaitingConfirm = false;
         }
         _flowDue.Remove(f.Id);
         SaveFlows();
@@ -709,7 +675,6 @@ internal sealed partial class PetApp
         if (f.Trigger.Kind == FlowTriggerKind.Folder) text += "，資料夾裡現有的檔案也會當作新的（下次掃描時就會開始）";
         if (AskTopmost(text + "。\n\n確定要重設嗎？", "重設流程", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
         StateOf(f).Reset();
-        if (_flowRuns.GetValueOrDefault(f.Id) is { } run) run.WaitingConfirm = false;
         if (_folderWatches.Remove(f.Id, out var w)) w.Dispose();
         SaveFlowState();
     }
@@ -827,9 +792,9 @@ internal sealed partial class PetApp
 
     private static string RunLabel(FlowDefinition f)
         => f.Trigger.Kind == FlowTriggerKind.Files ? "選檔案執行…"
-            : "現在執行" + (FlowRunner.RiskySteps(f).Count > 0 ? "（會先確認）" : "");
+            : "現在執行";
 
-    /// <summary>你叫的：處理檔案的流程先選檔案；有風險的步驟會先問你。<paramref name="by"/> = 交給這隻寵物。</summary>
+    /// <summary>你叫的：處理檔案的流程先選檔案。<paramref name="by"/> = 交給這隻寵物。</summary>
     private void RunNow(FlowDefinition f, PetHost? by)
     {
         if (f.Trigger.Kind == FlowTriggerKind.Files)
@@ -878,7 +843,7 @@ internal sealed partial class PetApp
                     menu.DropDownItems.Add(new ToolStripMenuItem($"▶ {f.Name}（{run.By?.Pet.Def.Name ?? "別隻"}正在做）") { Enabled = false });
                 else
                 {
-                    var mi = Item(f.Name + (f.Trigger.Kind == FlowTriggerKind.Files ? "（選檔案）…" : FlowRunner.RiskySteps(f).Count > 0 ? "（會先確認）" : ""), () => RunNow(f, h));
+                    var mi = Item(f.Name + (f.Trigger.Kind == FlowTriggerKind.Files ? "（選檔案）…" : ""), () => RunNow(f, h));
                     mi.ToolTipText = status;
                     menu.DropDownItems.Add(mi);
                 }

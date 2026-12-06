@@ -157,12 +157,11 @@ internal sealed class FlowStepDialog : Form
             catch { }
         }
         _hint.Text = string.Join("\n", notes);
-        var risks = CommandSafety.Risks(command);
-        _risk.Text = risks.Count == 0
-            ? ""
-            : "⚠ 這個指令可能" + string.Join("、", risks.Select(r => r.StartsWith("會", StringComparison.Ordinal) ? r[1..] : r))
-              + "。\n流程自動開始時不會執行它（會叫你來確認）；你手動執行時每次都會先問。\n"
-              + "要讓流程自動跑，請把這些動作寫進腳本檔（.bat、.ps1…），這裡只寫「執行這個腳本」。";
+        // 參數放的位置會讓檔名、腳本給的值變成指令的一部分（例如 "{files}"）：執行時不會跑，先提醒
+        var sample = FlowVars.New();
+        foreach (var name in _known) sample[name] = "x";
+        sample["files"] = "\"x\"";
+        _risk.Text = FlowVars.ExpandCommand(command, sample, out var problem, _ => false) == null ? "⚠ " + problem : "";
     }
 
     private void Finish()

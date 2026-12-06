@@ -138,36 +138,34 @@ public class FlowTests
     }
 
     [Fact]
-    public async Task RiskyStepsNeedYourOk()
+    public async Task YourOwnCommandsRunAsWritten()
     {
-        var f = Flow("echo hi", "del /q old.txt");
+        // 指令是你寫的：刪除、鏡像、覆寫…自動開始時也照跑，不另外確認
+        var f = Flow("echo hi", "del /q old.txt", @"robocopy ""{folder}"" D:\out /MIR", @"echo {run} > D:\last.txt");
         var fake = new Fake();
-        // 自動開始時不能問：停下來等你確認
-        var r = await FlowRunner.RunAsync(f, Vars(f), new FlowRunOptions { Run = fake.Run });
-        Assert.Equal(FlowStatus.NeedsConfirm, r.Status);
-        Assert.Equal("第2步", r.FailedStep);
-        Assert.Contains("會刪除檔案或資料夾", r.Risks);
-        Assert.Single(fake.Calls);
-        Assert.Single(FlowRunner.RiskySteps(f));
-
-        // 你不同意：停止
-        fake.Calls.Clear();
-        r = await FlowRunner.RunAsync(f, Vars(f), new FlowRunOptions { Run = fake.Run, Confirm = (_, _, _, _) => false });
-        Assert.Equal(FlowStatus.Cancelled, r.Status);
-        Assert.Single(fake.Calls);
-
-        // 你同意了
-        fake.Calls.Clear();
-        r = await FlowRunner.RunAsync(f, Vars(f), new FlowRunOptions { Run = fake.Run, Confirm = (_, _, _, _) => true });
+        var r = await FlowRunner.RunAsync(f, Vars(f, reason: "schedule"), new FlowRunOptions { Run = fake.Run });
         Assert.Equal(FlowStatus.Ok, r.Status);
-        Assert.Equal(2, fake.Calls.Count);
+        Assert.Equal(4, fake.Calls.Count);
+        Assert.Equal("echo 1 > D:\\last.txt", fake.Calls[3].Command);
+    }
 
-        // 參數的值讓指令變得有風險（設定時看不出來）：執行前用展開後的指令再檢查一次
-        var g = Flow("::pet set cmd=del /q x", "{cmd}");
-        Assert.Empty(FlowRunner.RiskySteps(g));
-        fake.Calls.Clear();
-        r = await FlowRunner.RunAsync(g, Vars(g), new FlowRunOptions { Run = fake.Run });
-        Assert.Equal(FlowStatus.NeedsConfirm, r.Status);
+    [Fact]
+    public async Task ValuesFromScriptsCannotBreakOutOfQuotes()
+    {
+        // 前一步的輸出（可能來自網頁、檔案內容）想跳出引號、接上別的指令：這一步不執行
+        var f = Flow("::pet set msg=x\" & calc & \"", "echo \"{msg}\"", "echo after");
+        f.Steps[2].Always = true;
+        var fake = new Fake();
+        var r = await FlowRunner.RunAsync(f, Vars(f), new FlowRunOptions { Run = fake.Run });
+        Assert.Equal(FlowStatus.Failed, r.Status);
+        Assert.Equal("第2步", r.FailedStep);
+        Assert.Contains("雙引號", r.Steps[1].NotRun);
+        Assert.Contains("%PET_MSG%", r.Steps[1].NotRun);
+        Assert.DoesNotContain(fake.Calls.Skip(1), c => c.Command.Contains("calc")); // 第一步是「腳本印出來的」那一行
+        Assert.Equal(2, fake.Calls.Count); // 失敗了也執行的步驟照跑
+        Assert.Contains("雙引號", r.Summary);
+        // 環境變數還是拿得到原本的值（腳本自己小心處理）
+        Assert.Equal("x\" & calc & \"", fake.Calls[1].Env["PET_MSG"]);
     }
 
     [Fact]
@@ -417,23 +415,62 @@ public class FlowTests
     }
 
     [Fact]
-    public void TheDocsExampleRunsWithoutAsking()
+    public void TheDocsExampleExpandsAsWritten()
     {
-        // docs/FLOWS.md 的例子：自動開始時不能被當成有風險（展開參數之後也一樣）
+        // docs/FLOWS.md 的例子：參數放在引號裡，照原樣換掉
         var vars = FlowVars.New();
         vars["folder"] = @"\\fileserver\上傳\A001";
         vars["run"] = "2";
         vars["status"] = "ok";
-        foreach (var command in new[]
+        Assert.Equal(@"""C:\scripts\sync.bat"" ""\\fileserver\上傳\A001"" ""\\erp\inbox\A001""",
+            FlowVars.ExpandCommand(@"""C:\scripts\sync.bat"" ""{folder}"" ""\\erp\inbox\A001""", vars, out var p1));
+        Assert.Null(p1);
+        Assert.Equal(@"curl -fsS -d ""folder=\\fileserver\上傳\A001&run=2&status=ok""",
+            FlowVars.ExpandCommand(@"curl -fsS -d ""folder={folder}&run={run}&status={status}""", vars, out _));
+        Assert.Equal(@"notify.ps1 -Run 2 -Status ok", FlowVars.ExpandCommand("notify.ps1 -Run {run} -Status {status}", vars, out _));
+    }
+
+    [Fact]
+    public void FileNamesAreDataNotCommands()
+    {
+        var vars = FlowVars.New();
+        bool Defined(string name) => name.ToUpperInvariant() is "PATH" or "PET_MSG"; // Windows 的環境變數不分大小寫
+        string? X(string cmd, out string? problem) => FlowVars.ExpandCommand(cmd, vars, out problem, Defined);
+
+        // 檔名裡有 & ( ) %：寫在引號裡照原樣（cmd 不會分開）；沒寫在引號裡自動加上引號
+        vars["file"] = @"C:\下載\報告 (1) & calc.txt";
+        Assert.Equal(@"type ""C:\下載\報告 (1) & calc.txt""", X(@"type ""{file}""", out _));
+        Assert.Equal(@"run.bat ""C:\下載\報告 (1) & calc.txt"" end", X("run.bat {file} end", out _));
+        vars["file"] = @"C:\下載\plain.txt";
+        Assert.Equal(@"run.bat C:\下載\plain.txt", X("run.bat {file}", out _));
+        // 磁碟根目錄：\ 後面緊接著引號時補一個 \，程式才不會把 \" 當成引號
+        vars["folder"] = @"D:\";
+        Assert.Equal(@"robocopy ""D:\\"" ""E:\b""", X(@"robocopy ""{folder}"" ""E:\b""", out _));
+        Assert.Equal(@"cd ""D:\\"" & dir", X(@"cd ""{folder}"" & dir", out _));
+        Assert.Equal(@"echo ""D:\x""", X(@"echo ""{folder}x""", out _)); // 後面不是引號：不用補
+
+        // 雙引號、換行、會被 cmd 換掉的 %名稱%：不放進指令
+        foreach (var bad in new[] { "a\" & calc", "a\r\ncalc", "a\ncalc", "%PATH%", "x%PET_MSG%y", "%path:~0,3%" })
         {
-            @"""C:\scripts\sync.bat"" ""{folder}"" ""\\erp\inbox\A001""",
-            @"curl -fsS -X POST ""https://erp.example/api/upload-result"" -d ""folder={folder}&run={run}&status={status}""",
-            @"powershell -NoProfile -ExecutionPolicy Bypass -File ""C:\scripts\notify.ps1"" -Run {run} -Status {status}",
-        })
-            Assert.Empty(CommandSafety.Risks(FlowVars.Expand(command, vars)));
-        // 直接寫在步驟裡的搬移、鏡像要你確認
-        Assert.NotEmpty(CommandSafety.Risks(@"robocopy ""{folder}"" D:\out /MIR"));
-        Assert.NotEmpty(CommandSafety.Risks(@"echo {run} > D:\last.txt"));
+            vars["v"] = bad;
+            Assert.Null(X(@"echo ""{v}""", out var problem));
+            Assert.Contains("{v}", problem);
+            Assert.Null(X("echo {v}", out _));
+        }
+        // 不存在的環境變數、單獨的 %：沒關係（cmd 不會換掉）
+        foreach (var ok in new[] { "100% 完成", "50%off%", "%NOT_THERE%" })
+        {
+            vars["v"] = ok;
+            Assert.NotNull(X(@"echo ""{v}""", out _));
+        }
+
+        // {files} 已經加了引號：寫在外面可以，包在引號裡不行（第二個檔案會跑到引號外面）
+        vars["files"] = @"""C:\a.txt"" ""C:\b & c.txt""";
+        Assert.Equal(@"zip.bat ""C:\a.txt"" ""C:\b & c.txt""", X("zip.bat {files}", out _));
+        Assert.Null(X(@"zip.bat ""{files}""", out var fp));
+        Assert.Contains("{files}", fp);
+        // 不認得的名稱原樣留著（PowerShell 的 { }）
+        Assert.Equal("powershell -c \"gci | % { $_.Name }\"", X("powershell -c \"gci | % { $_.Name }\"", out _));
     }
 
     // ───────── 交給寵物的檔案 ─────────
@@ -498,7 +535,6 @@ public class FlowTests
         Assert.Equal(JobState.Done, FlowNotify.End("always", "ok", FlowStatus.Ok).State);
         Assert.Equal(JobState.Idle, FlowNotify.End("failed", "failed", FlowStatus.Ok).State);
         Assert.Equal(JobState.Failed, FlowNotify.End("failed", "failed", FlowStatus.Failed).State);
-        Assert.Equal(JobState.NeedsYou, FlowNotify.End("changed", "ok", FlowStatus.NeedsConfirm).State);
         Assert.Equal(JobState.Idle, FlowNotify.End("always", "ok", FlowStatus.Skipped).State);
         // 讀得回來
         var json = FlowStore.Serialize(new[] { new FlowDefinition { Name = "x", Notify = "changed", Background = true, Steps = { new FlowStep { Command = "a" } } } });

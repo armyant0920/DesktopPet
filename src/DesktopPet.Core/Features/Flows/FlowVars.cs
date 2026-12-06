@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 using DesktopPet.Core.Features.Jobs;
 
@@ -70,13 +71,98 @@ public static class FlowVars
     }
 
     /// <summary>
-    /// 把 <c>{名稱}</c> 換成值。不認得的名稱原封不動（例如 PowerShell 的 <c>{ $_.Name }</c>）。
-    /// 值是原樣放進去的：路徑可能有空白，指令裡請自己加引號，例如 <c>"{folder}"</c>；
-    /// 值裡可能有 &amp;、| 之類的符號時，改用環境變數（<c>%PET_FOLDER%</c>）比較保險。
+    /// 把 <c>{名稱}</c> 換成值（原樣）。不認得的名稱原封不動（例如 PowerShell 的 <c>{ $_.Name }</c>）。
+    /// 用在資料夾、顯示的文字；要執行的指令請用 <see cref="ExpandCommand"/>。
     /// </summary>
     public static string Expand(string text, IReadOnlyDictionary<string, string> vars)
         => string.IsNullOrEmpty(text) ? text ?? ""
             : Placeholder.Replace(text, m => vars.TryGetValue(m.Groups[1].Value, out var v) ? v : m.Value);
+
+    /// <summary>cmd 會特別處理的符號：值裡有這些、又不在引號裡時自動加上引號。</summary>
+    private const string CmdSpecial = "&|<>^()%!";
+
+    private static readonly Regex PercentVar = new(@"%([^%\r\n]+)%", RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// 把參數放進要執行的指令（cmd 的一行）。<b>參數的值是資料，不能變成指令</b>：檔名、資料夾名稱、
+    /// 腳本 <c>::pet set</c> 的值都可能來自外面（下載的檔案、網頁的內容），不能讓它們跳出原本的位置。
+    /// <list type="bullet">
+    /// <item>寫在雙引號裡（<c>"{file}"</c>）：原樣放進去。值以 \ 結尾、後面緊接著引號時補成 \\（不然程式會把 \" 當成引號）。</item>
+    /// <item>沒有寫在引號裡（<c>run.bat {file}</c>）：值有 cmd 的特殊符號（&amp; | &lt; &gt; ^ ( ) % !）時自動加上雙引號，變成一個參數。</item>
+    /// <item><c>{files}</c> 已經幫每個檔案加了引號：只能寫在引號外面。</item>
+    /// <item>值裡有雙引號、換行，或 <c>%名稱%</c> 而那個環境變數存在（cmd 會換掉、可能帶進別的符號）：不執行，
+    /// 回傳 null，<paramref name="problem"/> 說明原因。腳本裡請改用環境變數 <c>PET_名稱</c>。</item>
+    /// </list>
+    /// </summary>
+    /// <param name="envDefined">某個環境變數存不存在（預設看這個行程的；PET_ 開頭的一律算存在）。</param>
+    public static string? ExpandCommand(string text, IReadOnlyDictionary<string, string> vars, out string? problem, Func<string, bool>? envDefined = null)
+    {
+        problem = null;
+        if (string.IsNullOrEmpty(text)) return text ?? "";
+        envDefined ??= name => System.Environment.GetEnvironmentVariable(name) != null;
+        var sb = new StringBuilder(text.Length + 64);
+        bool inQuote = false;
+        int pos = 0;
+        foreach (Match m in Placeholder.Matches(text))
+        {
+            for (int i = pos; i < m.Index; i++)
+            {
+                if (text[i] == '"') inQuote = !inQuote;
+                sb.Append(text[i]);
+            }
+            pos = m.Index + m.Length;
+            var name = m.Groups[1].Value;
+            if (!vars.TryGetValue(name, out var value))
+            {
+                sb.Append(m.Value);
+                continue;
+            }
+            if (name.Equals("files", StringComparison.OrdinalIgnoreCase))
+            {
+                if (inQuote)
+                {
+                    problem = "{files} 已經幫每個檔案加了引號，請不要再寫在引號裡";
+                    return null;
+                }
+                // 每個檔案都已經加了引號（檔名不會有引號）：只檢查換行和 %名稱%
+                if (Unsafe(name, value.Replace("\"", ""), envDefined) is { } bad)
+                {
+                    problem = bad;
+                    return null;
+                }
+                sb.Append(value);
+                continue;
+            }
+            if (Unsafe(name, value, envDefined) is { } why)
+            {
+                problem = why;
+                return null;
+            }
+            bool closesQuote = pos < text.Length && text[pos] == '"';
+            if (inQuote) sb.Append(value.EndsWith('\\') && closesQuote ? value + "\\" : value);
+            else if (value.IndexOfAny(CmdSpecial.ToCharArray()) >= 0) sb.Append('"').Append(value.EndsWith('\\') ? value + "\\" : value).Append('"');
+            else sb.Append(value);
+        }
+        sb.Append(text, pos, text.Length - pos);
+        return sb.ToString();
+    }
+
+    /// <summary>值能不能安全地放進 cmd 的一行（null = 可以）。</summary>
+    private static string? Unsafe(string name, string value, Func<string, bool> envDefined)
+    {
+        string env = "%PET_" + name.ToUpperInvariant() + "%";
+        if (value.Contains('"'))
+            return $"參數 {{{name}}} 的值有雙引號，為了安全不放進指令（腳本裡請用環境變數 {env}）";
+        if (value.IndexOfAny(new[] { '\r', '\n', '\0' }) >= 0)
+            return $"參數 {{{name}}} 的值有換行，為了安全不放進指令（腳本裡請用環境變數 {env}）";
+        foreach (Match m in PercentVar.Matches(value))
+        {
+            var v = m.Groups[1].Value.Split(':')[0];
+            if (v.StartsWith("PET_", StringComparison.OrdinalIgnoreCase) || envDefined(v))
+                return $"參數 {{{name}}} 的值有 %{v}%，cmd 會把它換成環境變數，為了安全不放進指令（腳本裡請用環境變數 {env}）";
+        }
+        return null;
+    }
 
     /// <summary>指令裡用到、但目前沒有的名稱（設定時提醒打錯字；::pet set 的名稱執行時才知道，所以只是提醒）。</summary>
     public static List<string> Unknown(string text, IEnumerable<string> known)

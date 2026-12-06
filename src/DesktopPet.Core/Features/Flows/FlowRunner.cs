@@ -11,10 +11,8 @@ public enum FlowStatus
     Failed,
     /// <summary>腳本說這次不用做（<c>::pet skip</c>）。</summary>
     Skipped,
-    /// <summary>你停止了，或不同意執行有風險的步驟。</summary>
+    /// <summary>你停止了。</summary>
     Cancelled,
-    /// <summary>有風險的步驟要你確認（自動開始的時候不能問）。</summary>
-    NeedsConfirm,
 }
 
 /// <summary>一個步驟的結果；沒有執行的話 <see cref="Result"/> 是 null、<see cref="NotRun"/> 說明原因。</summary>
@@ -27,10 +25,8 @@ public sealed record FlowResult
     /// <summary>執行完的參數（包含 <c>::pet set</c> 的值）。</summary>
     public Dictionary<string, string> Vars { get; init; } = FlowVars.New();
     public string? SkipReason { get; init; }
-    /// <summary>第一個失敗（或要確認）的步驟名稱。</summary>
+    /// <summary>第一個失敗的步驟名稱。</summary>
     public string? FailedStep { get; init; }
-    /// <summary>要確認的步驟可能有的風險。</summary>
-    public IReadOnlyList<string> Risks { get; init; } = Array.Empty<string>();
     public TimeSpan Duration { get; init; }
     /// <summary>每個檔案各跑一次：幾個檔案、幾個失敗、幾個略過（0 = 不是這種執行）。</summary>
     public int Files { get; init; }
@@ -49,10 +45,10 @@ public sealed record FlowResult
     {
         FlowStatus.Ok => Steps.LastOrDefault(s => s.Result != null)?.Result is { } r && r.LastLine.Length > 0
             ? "完成：" + Short(r.LastLine) : $"完成（{CommandRunner.Format(Duration)}）",
-        FlowStatus.Failed => $"{FailedStep}失敗" + (Steps.FirstOrDefault(s => s.Name == FailedStep)?.Result is { } fr ? "：" + Short(CommandRunner.Summary(fr)) : ""),
+        FlowStatus.Failed => $"{FailedStep}失敗" + (Steps.FirstOrDefault(s => s.Name == FailedStep) is { } fs
+            ? "：" + Short(fs.Result is { } fr ? CommandRunner.Summary(fr) : fs.NotRun ?? "") : ""),
         FlowStatus.Skipped => "這次略過" + (string.IsNullOrEmpty(SkipReason) ? "" : "：" + SkipReason),
         FlowStatus.Cancelled => "已停止",
-        FlowStatus.NeedsConfirm => $"「{FailedStep}」要你確認才能執行",
         _ => "",
     };
 
@@ -64,11 +60,6 @@ public sealed record FlowRunOptions
 {
     /// <summary>怎麼執行一個指令（預設 <see cref="CommandRunner.RunAsync"/>；測試可以換掉）。</summary>
     public Func<string, string?, CommandOptions, CancellationToken, Task<CommandResult>>? Run { get; init; }
-    /// <summary>
-    /// 有風險的步驟要不要執行：true 執行、false 你不同意（流程停止）、null 現在不能問（流程停下來等你確認）。
-    /// 沒有設定 = null。
-    /// </summary>
-    public Func<int, FlowStep, string, IReadOnlyList<string>, bool?>? Confirm { get; init; }
     /// <summary>開始某個步驟（index、步驟、展開後的指令）。</summary>
     public Action<int, FlowStep, string>? OnStep { get; init; }
     /// <summary>腳本對寵物說的話（進度、一句話、狀態；set／skip 由流程自己處理，不會送來）。背景執行緒。</summary>
@@ -79,6 +70,8 @@ public sealed record FlowRunOptions
     public IReadOnlyDictionary<string, string?>? Environment { get; init; }
     /// <summary>步驟沒有設定資料夾時在哪裡執行。</summary>
     public string? DefaultFolder { get; init; }
+    /// <summary>某個環境變數存不存在（<see cref="FlowVars.ExpandCommand"/> 用；預設看這個行程的）。</summary>
+    public Func<string, bool>? EnvDefined { get; init; }
     public Encoding? Fallback { get; init; }
     public Func<Process, string?>? Stop { get; init; }
 }
@@ -86,7 +79,8 @@ public sealed record FlowRunOptions
 /// <summary>
 /// 照順序執行流程的步驟：前一步失敗就停（勾了「失敗了也執行」的步驟還是會跑），
 /// 腳本印 <c>::pet skip</c> 就安靜結束，<c>::pet set 名稱=值</c> 給後面的步驟用。
-/// 每個步驟執行前都用展開後的指令檢查風險（<see cref="CommandSafety"/>）。
+/// 指令是你自己寫的，做什麼由你負責；參數的值（檔名、腳本給的值）用 <see cref="FlowVars.ExpandCommand"/> 放進去，
+/// 不能跳出原本的位置變成指令——放不進去的步驟不執行（算失敗）。
 /// </summary>
 public static class FlowRunner
 {
@@ -98,17 +92,15 @@ public static class FlowRunner
         var steps = new List<FlowStepResult>();
         var gate = new object();
         string? failed = null, skip = null;
-        bool cancelled = false, needsConfirm = false;
-        IReadOnlyList<string> risks = Array.Empty<string>();
+        bool cancelled = false;
 
         for (int i = 0; i < flow.Steps.Count; i++)
         {
             var step = flow.Steps[i];
             var name = step.DisplayName(i);
-            string StepCommand() { lock (gate) return FlowVars.Expand(step.Command, vars).Trim(); }
-            if (cancelled || needsConfirm || skip != null)
+            if (cancelled || skip != null)
             {
-                steps.Add(new FlowStepResult(i, name, step.Command, null, cancelled ? "已停止" : skip != null ? "這次略過" : "等你確認"));
+                steps.Add(new FlowStepResult(i, name, step.Command, null, cancelled ? "已停止" : "這次略過"));
                 continue;
             }
             if (failed != null && !step.Always)
@@ -128,23 +120,14 @@ public static class FlowRunner
                 vars["status"] = failed == null ? "ok" : "failed";
                 vars["failed_step"] = failed ?? "";
             }
-            var command = StepCommand();
-            var stepRisks = CommandSafety.Risks(command);
-            if (stepRisks.Count > 0)
+            string? command, problem;
+            lock (gate) command = FlowVars.ExpandCommand(step.Command, vars, out problem, options.EnvDefined)?.Trim();
+            if (command == null)
             {
-                var answer = options.Confirm?.Invoke(i, step, command, stepRisks);
-                if (answer != true)
-                {
-                    if (answer == false) cancelled = true;
-                    else
-                    {
-                        needsConfirm = true;
-                        risks = stepRisks;
-                        failed ??= name;
-                    }
-                    steps.Add(new FlowStepResult(i, name, command, null, answer == false ? "你沒有同意執行" : "要你確認才能執行"));
-                    continue;
-                }
+                // 參數的值放進去會變成指令的一部分：不執行
+                steps.Add(new FlowStepResult(i, name, step.Command, null, problem));
+                failed ??= name;
+                continue;
             }
 
             options.OnStep?.Invoke(i, step, command);
@@ -200,7 +183,6 @@ public static class FlowRunner
         }
 
         var status = cancelled ? FlowStatus.Cancelled
-            : needsConfirm ? FlowStatus.NeedsConfirm
             : skip != null && failed == null ? FlowStatus.Skipped
             : failed != null ? FlowStatus.Failed
             : FlowStatus.Ok;
@@ -213,7 +195,6 @@ public static class FlowRunner
                 Vars = new Dictionary<string, string>(vars, StringComparer.OrdinalIgnoreCase),
                 SkipReason = skip,
                 FailedStep = failed,
-                Risks = risks,
                 Duration = sw.Elapsed,
             };
         }
@@ -221,7 +202,7 @@ public static class FlowRunner
 
     /// <summary>
     /// 每個檔案各跑一次（拖檔案給寵物、<see cref="FlowTrigger.EachFile"/>）：一個檔案失敗不影響下一個；
-    /// 停止或要你確認時就不再繼續。步驟的名稱前面加上檔名。
+    /// 停止時就不再繼續。步驟的名稱前面加上檔名。
     /// </summary>
     public static async Task<FlowResult> RunEachAsync(FlowDefinition flow, IReadOnlyList<string> files, Func<string, int, Dictionary<string, string>> varsFor,
         FlowRunOptions? options = null, Action<int, string>? onFile = null, CancellationToken cancel = default)
@@ -231,7 +212,6 @@ public static class FlowRunner
         int failed = 0, skipped = 0, done = 0;
         string? failedStep = null;
         FlowStatus? stop = null;
-        IReadOnlyList<string> risks = Array.Empty<string>();
         var vars = FlowVars.New();
         for (int i = 0; i < files.Count; i++)
         {
@@ -259,11 +239,6 @@ public static class FlowRunner
                 case FlowStatus.Cancelled:
                     stop = FlowStatus.Cancelled;
                     break;
-                case FlowStatus.NeedsConfirm:
-                    stop = FlowStatus.NeedsConfirm;
-                    failedStep = $"{name}／{r.FailedStep}";
-                    risks = r.Risks;
-                    break;
             }
         }
         var status = stop ?? (failed > 0 ? FlowStatus.Failed : skipped == done && done > 0 ? FlowStatus.Skipped : FlowStatus.Ok);
@@ -273,21 +248,11 @@ public static class FlowRunner
             Steps = steps,
             Vars = vars,
             FailedStep = failedStep,
-            Risks = risks,
             Duration = sw.Elapsed,
             Files = files.Count,
             FilesFailed = failed,
             FilesSkipped = skipped,
         };
-    }
-
-    /// <summary>還沒開始就看得出來的風險（設定裡寫死的指令；參數的值要執行時才知道）。</summary>
-    public static List<(int Index, string Name, IReadOnlyList<string> Risks)> RiskySteps(FlowDefinition flow)
-    {
-        var list = new List<(int, string, IReadOnlyList<string>)>();
-        for (int i = 0; i < flow.Steps.Count; i++)
-            if (CommandSafety.Risks(flow.Steps[i].Command) is { Count: > 0 } r) list.Add((i, flow.Steps[i].DisplayName(i), r));
-        return list;
     }
 
     /// <summary>小卡的詳細內容：每個步驟的指令與最後幾行輸出。</summary>
@@ -302,8 +267,6 @@ public static class FlowRunner
             if (s.Result == null)
             {
                 sb.Append("沒有執行（").Append(s.NotRun).Append("）\n");
-                if (r.Status == FlowStatus.NeedsConfirm && s.Name == r.FailedStep)
-                    sb.Append("   可能").Append(string.Join("、", r.Risks.Select(x => x.StartsWith("會", StringComparison.Ordinal) ? x[1..] : x))).Append('\n');
                 continue;
             }
             sb.Append(CommandRunner.Summary(s.Result)).Append('\n');
@@ -356,7 +319,6 @@ public static class FlowNotify
             _ => (JobState.Done, null),
         },
         FlowStatus.Failed => notify == "changed" && lastVerdict == "failed" ? (null, "還是失敗：") : (JobState.Failed, null),
-        FlowStatus.NeedsConfirm => (JobState.NeedsYou, null),
         _ => (JobState.Idle, null),
     };
 }

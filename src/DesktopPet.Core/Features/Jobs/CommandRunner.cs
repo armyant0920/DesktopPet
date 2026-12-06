@@ -50,7 +50,7 @@ public sealed record CommandOptions
 
 /// <summary>
 /// 執行使用者設定的指令（Windows：cmd.exe /c；其他：/bin/sh -c），不開視窗、收集輸出。
-/// 只執行使用者自己輸入、確認過的指令；有風險的指令要先經過 <see cref="CommandSafety"/> 的確認（由 App 負責問）。
+/// 只執行使用者自己設定的指令（流程的步驟、腳本資料夾的腳本）；收到的請求、網頁、腳本的輸出都不會變成指令。
 /// </summary>
 public static class CommandRunner
 {
@@ -257,37 +257,3 @@ public static class CommandRunner
         => t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes}:{t.Seconds:00}";
 }
 
-/// <summary>
-/// 找出可能有風險的指令（刪除、覆寫、格式化、關機、改系統設定、下載後直接執行…）。
-/// 不是安全防護（有心的指令一定繞得過），而是提醒：這類指令每次執行前都要先問使用者。
-/// </summary>
-public static class CommandSafety
-{
-    private static readonly (Regex Pattern, string Reason)[] Rules =
-    {
-        (R(@"(^|[\s;&|(])(del|erase|rd|rmdir|rm|ri|unlink|shred)(\.exe)?(\s|$)|Remove-Item|Clear-RecycleBin"), "會刪除檔案或資料夾"),
-        (R(@"robocopy\b.*\s/(mir|purge|move)\b"), "會刪除或搬走檔案（robocopy /MIR /PURGE /MOVE）"),
-        (R(@"(^|[\s;&|(])(move|mv|ren|rename|Move-Item|Rename-Item)(\.exe)?\s"), "會搬動或改名檔案"),
-        (R(@"(?<![>&\d])>(?!>|&)|Set-Content|Out-File|Clear-Content"), "會覆寫檔案的內容"),
-        (R(@"(^|[\s;&|(])format(\.com)?\s+[a-z]:|Format-Volume|diskpart|mkfs|fdisk"), "會格式化磁碟"),
-        (R(@"\b(shutdown|reboot|logoff|Restart-Computer|Stop-Computer)\b"), "會關機、重新開機或登出"),
-        (R(@"\breg(\.exe)?\s+(delete|add|import|load)\b|Remove-ItemProperty|Set-ItemProperty|New-ItemProperty"), "會修改登錄檔"),
-        (R(@"\b(bcdedit|icacls|takeown|cacls|netsh|schtasks|setx)\b|cipher(\.exe)?\s+/w|\bsc(\.exe)?\s+(delete|stop|config|create)\b"), "會修改系統設定或權限"),
-        (R(@"\b(taskkill|Stop-Process|kill|pkill|killall)\b"), "會結束其他程式"),
-        (R(@"\bgit\s+(push\b.*(--force|\s-f\b)|reset\s+--hard|clean\s+-\w*f|checkout\s+--\s|branch\s+-D|stash\s+(drop|clear))"), "會改寫或丟掉 git 的內容"),
-        (R(@"(curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b.*\|\s*(sh|bash|iex|Invoke-Expression|powershell|pwsh|cmd)\b|\biex\b|Invoke-Expression"), "會下載程式碼並直接執行"),
-        (R(@"\b(runas|sudo)\b|-Verb\s+RunAs"), "會用系統管理員權限執行"),
-    };
-
-    private static Regex R(string p) => new(p, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
-    /// <summary>可能的風險（中文說明）；空的 = 看起來只是讀取或建置之類的一般指令。</summary>
-    public static IReadOnlyList<string> Risks(string command)
-    {
-        var list = new List<string>();
-        if (string.IsNullOrWhiteSpace(command)) return list;
-        foreach (var (p, reason) in Rules)
-            if (p.IsMatch(command) && !list.Contains(reason)) list.Add(reason);
-        return list;
-    }
-}

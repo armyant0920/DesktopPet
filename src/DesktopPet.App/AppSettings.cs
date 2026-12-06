@@ -72,11 +72,11 @@ internal sealed class AppSettings
         public string Command { get; set; } = "";
         /// <summary>在哪個資料夾執行（空的 = 使用者資料夾）。</summary>
         public string? Folder { get; set; }
-        /// <summary>每幾分鐘跑一次（0 = 只在你叫牠的時候跑）。有風險的指令不能自動重複。</summary>
+        /// <summary>每幾分鐘跑一次（0 = 只在你叫牠的時候跑）。</summary>
         public int RepeatMinutes { get; set; }
         /// <summary>最多跑幾分鐘（超過就停止；0 = 不限，給一直盯著的腳本）。有視窗的程式不會被關掉。</summary>
         public int TimeoutMinutes { get; set; } = 30;
-        /// <summary>DesktopPet 開啟時自動開始（給一直盯著的腳本）。有風險的指令不能自動開始。</summary>
+        /// <summary>DesktopPet 開啟時自動開始（給一直盯著的腳本）。</summary>
         public bool AutoStart { get; set; }
         /// <summary>什麼時候叫你：always 每次跑完、failed 失敗時、changed 輸出和上次不一樣時。</summary>
         public string Notify { get; set; } = "always";

@@ -12,8 +12,8 @@ rem     "%APPDATA%\DesktopPet\scripts\mirror-backup.bat" "{folder}" "D:\Backup\�
 rem   放在腳本資料夾、不給參數時：來源 = 寵物給的 {folder}（住在資料夾裡的寵物 = 牠的資料夾），
 rem   備份 = 下面的 DEFAULT_DST（請改成你的備份資料夾）。
 rem
-rem DesktopPet 會把「robocopy /MIR」當成有風險的指令（流程自動開始時不執行）；
-rem 寫在腳本裡就能定時自動跑，所以這個腳本自己多做了幾個保護（來源是空的、備份在來源裡面…就不做）。
+rem 「robocopy /MIR」直接寫在流程的步驟裡也能跑；用這個腳本是為了多幾個保護
+rem （來源是空的、備份在來源裡面…就不做並叫你），定時自動跑比較安心。
 rem ───────────────────────────────────────────────────────────────
 set "DEFAULT_DST="
 

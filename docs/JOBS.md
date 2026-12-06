@@ -132,7 +132,7 @@ curl -X POST http://127.0.0.1:47213/v1/signal -H "Content-Type: application/json
 - 執行時不開視窗，頭上顯示最新一行輸出；小卡裡看每一步的最後幾行。輸出一行一行判斷編碼：UTF-8，或系統的主控台字碼頁（繁體中文是 Big5）。
 - 寵物跑的指令、腳本多了幾個環境變數：DesktopPet 的資料夾加在 `PATH` 最後面（可以直接寫 `DesktopPet signal …`），`DESKTOPPET` = DesktopPet.exe 的完整路徑；Python 用的 `PYTHONUNBUFFERED=1`、`PYTHONIOENCODING=utf-8`（你自己設過的不動）；流程的參數 `PET_*`。
 - **時間到或按「停止」**：結束指令和它底下的主控台程式，但**有視窗的程式不會被關掉**（從腳本裡開的 Excel、記事本…）。
-- **有風險的指令**（刪除、搬移、覆寫檔案、格式化、關機、改登錄檔或系統設定、結束其他程式、`git push --force`／`reset --hard`、下載後直接執行、用系統管理員權限）：你叫牠跑時每次都先問你；自動開始時不會執行，會叫你來確認。這只是提醒，不是防護。
+- 指令照你寫的跑，DesktopPet 不判斷「有沒有風險」：腳本做什麼由你決定。檔名、資料夾名稱這些參數放進指令時只當成資料，不會變成指令（見 [FLOWS.md 的「安全：參數只是資料」](FLOWS.md#安全參數只是資料)）。
 - 舊版「幫我跑指令」的設定，開啟新版時會自動變成一步的流程（交給原本那一種寵物）。
 
 #### 腳本跟寵物說話：`::pet`
@@ -214,7 +214,8 @@ while ($true) {
 
 - 回報伺服器**只在 127.0.0.1 上聽**，其他電腦連不到；`Host` 標頭必須是 127.0.0.1／localhost（擋 DNS rebinding）。
 - 瀏覽器裡的一般網頁**不能**假冒回報：帶 `Origin` 的請求只接受瀏覽器擴充功能。
-- 伺服器**只收狀態回報，不會因為收到任何請求而執行指令**。指令只有你自己在對話框裡輸入、按下「執行」才會跑。
+- 伺服器**只收狀態回報，不會因為收到任何請求而執行指令**。會執行的指令只有你自己設定的流程與腳本資料夾裡的腳本；匯入的流程先停用。
+- 檔名、資料夾名稱、腳本傳的值放進指令時只是資料：自動加引號，放不進去的（有雙引號、換行、`%名稱%`）就不執行那一步。
 - 送給 DesktopPet 的只有狀態與簡短的文字；什麼都不會送到網路上。
 - 擴充功能沒有「所有網站」的權限：盯某個網站時才請你允許那一個網站；只讀你點選的那個東西的文字。
 - 修改 Claude Code 的設定檔前會先給你看要加什麼、先備份，也可以一鍵移除。
@@ -238,7 +239,7 @@ while ($true) {
 - 邏輯在 `src/DesktopPet.Core/Features/Jobs/`（純 C#、有單元測試 `tests/.../JobTests.cs`）：
   - `Job.cs`（狀態、回報 `JobSignal`）、`JobBoard.cs`（誰負責哪份工作）、`ClaudeHooks.cs`（hook 事件 → 狀態、安裝／移除設定）
   - `SignalServer.cs`（只在本機聽的小 HTTP 伺服器）、`JobRouter.cs`（路徑 → 回報）、`SignalPayloads.cs`（各種回報格式）
-  - `CommandRunner.cs`（執行指令、`CommandOptions`、`CommandSafety` 風險判斷）、`PetMarkers.cs`（`::pet` 那幾行）、`Executables.cs`（找程式、看是不是有視窗的程式）、`OutputLines.cs`（輸出的編碼）、`Countdown.cs`（計時、番茄鐘）
+  - `CommandRunner.cs`（執行指令、`CommandOptions`）、`PetMarkers.cs`（`::pet` 那幾行）、`Executables.cs`（找程式、看是不是有視窗的程式）、`OutputLines.cs`（輸出的編碼）、`Countdown.cs`（計時、番茄鐘）
 - 寵物的表現在 `Simulation/Pet.Work.cs`（`SetWork`）與 `WorkBehaviors.cs`（`WorkBehavior`、`CallBehavior`）；測試在 `PetWorkTests.cs`。範本 `_slime` 有 `work`、`call` 動畫與 `busy` 特效，品種可以覆寫。
 - App 的部分在 `PetApp.Jobs.cs`、`UI/JobBubble.cs`、`UI/JobCard.cs`、`UI/ClaudeHooksDialog.cs`、`Platform/SignalClient.cs`（`DesktopPet.exe signal …`）、`Platform/ProcessTree.cs`（停止指令時留下有視窗的程式）；流程在 `PetApp.Flows.cs`、`UI/FlowManagerWindow.cs`、`UI/FlowDialog.cs`。
 - 擴充功能在 `extensions/claude-web`：`background.js`（claude.ai、盯網頁：即時盯哨的觀察者 `liveWatch`、定時的排程、比較規則 `triggered`）、`picker.js`（在網頁上點選要盯的東西、改設定；按了按鈕才放進那個分頁）、`popup.html`／`popup.js`。

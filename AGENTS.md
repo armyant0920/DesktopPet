@@ -110,13 +110,13 @@ tests/                   xUnit 測試
   - `SignalServer` 只在 127.0.0.1 聽、檢查 Host 與 Origin；`JobRouter` 只把請求轉成回報，**絕不因為收到請求而執行任何指令**。
   - 寵物的表現：`Pet.SetWork(state, seen)`（`Pet.Work.cs`）→ `WorkBehavior`／`CallBehavior`（`WorkBehaviors.cs`），工作中不睡覺。新的工作狀態表現也放這裡，並在 `PetWorkTests` 加測試；`petkit sim --job 0:working,8:needs-you,20:seen` 可以看。
   - 站到工作的視窗上：`Pet.SetWorkWindow(handle)` → `Pet.WorkPlace`；`Pet.Station`（住在資料夾裡 = 家，不然 = 工作的視窗）是寵物該待的視窗，`HomeBehavior`（名稱 `toWork`）爬過去、`AtStation()`；有 `Station` 時不自己跳下來、不爬別的視窗、不管活動範圍。工作結束（`Job.AtWork` 變 false）時 `Brain` 排 `hopDown`。新的「待在某個視窗」的邏輯用 `Station`，不要只看 `IsResident`。App 在 `PetApp.WorkWindows.cs`：工作的視窗（`Job.Window` 的根視窗；瀏覽器用擴充功能的 `place` → `WindowHint` 對出視窗）加進 `World.Windows`，掃描執行緒（`DesktopScanner.WorkWindows`）取樣被擋住的邊。`petkit sim --windows 2 --job … --job-window` 可以看，測試在 `WindowTests`。
-  - 替你跑的指令：`CommandRunner.RunAsync(command, workDir, CommandOptions)`；`CommandSafety.Risks` 有風險的指令每次執行前都要問，而且不能自動重複、自動開始（`autoStart`）。輸出由 `OutputLines` 一行一行解碼（UTF-8，不是的話用系統主控台字碼頁）；`CommandRunner.ForFile` 把選的程式／腳本變成指令；`Executables.Hint` 在對話框提醒找不到的程式、商店捷徑、有視窗的程式。
+  - 替你跑的指令：`CommandRunner.RunAsync(command, workDir, CommandOptions)`；指令照使用者寫的跑，DesktopPet 不判斷「有沒有風險」（腳本做什麼由使用者負責）；DesktopPet 只負責**自己不是注入的入口**：指令只來自使用者自己的設定與腳本資料夾，回報伺服器、擴充功能、匯入都不會讓指令被執行。輸出由 `OutputLines` 一行一行解碼（UTF-8，不是的話用系統主控台字碼頁）；`CommandRunner.ForFile` 把選的程式／腳本變成指令；`Executables.Hint` 在對話框提醒找不到的程式、商店捷徑、有視窗的程式。
   - 腳本跟寵物說話：輸出裡 `::pet` 開頭的行由 `PetMarkers.Parse` 解析、交給 `CommandOptions.OnMarker`，不算在輸出（小卡、雜湊、最後一行）裡；結束時仍照結束代碼決定完成或失敗。新的動詞加在 `PetMarkers`，並在 `JobTests` 加例子。
   - 停止指令（時間到、按停止）：`CommandOptions.Stop` 決定怎麼停；App 用 `ProcessTree.StopSparingWindows`，**不關有視窗的程式**和它們底下的行程（不能讓使用者沒存檔的東西不見）。`TimeoutMinutes` 0 = 不限（長期盯哨的腳本）。
 - 流程（`Features/Flows/`，說明在 `docs/FLOWS.md`）：寵物只負責**觸發**與**照順序執行步驟、回報**，不內建寄信、資料庫、比對差異之類的業務邏輯（那是使用者自己的腳本與 API 的事；方便靠文件裡的例子，不靠模板）。
   - `FlowDefinition`（觸發 `FlowTrigger`、步驟 `FlowStep`）存在 `%APPDATA%\DesktopPet\flows.json`，`FlowState`（成功次數、上次時間、資料夾的基準）在 `%LOCALAPPDATA%`；`FlowStore` 讀寫、匯入（換掉重複的 id）、`Problems` 檢查設定。
   - 觸發的判斷都是純函式：`FlowSchedule.IsDue`、`FolderSignature.Compute`（檔名＋大小＋修改時間的雜湊）、`FolderChange.Decide`（通知安靜之後就算數、定時掃描要再確認一次、沒有基準而且有檔案 = 第一次整批）。App 的 `PetApp.Flows.cs` 只負責 `FileSystemWatcher`、計時、把結果交給 `JobBoard`（`JobKind.Flow`）。
-  - `FlowRunner.RunAsync`：失敗就停（`Always` 的步驟照跑）、`::pet set` 傳值（內建的名稱不能蓋掉）、`::pet skip` 安靜結束；**展開參數之後**才用 `CommandSafety` 檢查，有風險的步驟交給 `Confirm`（自動開始時是 null → `NeedsConfirm`，不執行）。新的內建參數加在 `FlowVars.BuiltIn` 與 `Start`，並在 `FlowTests` 加例子。
+  - `FlowRunner.RunAsync`：失敗就停（`Always` 的步驟照跑）、`::pet set` 傳值（內建的名稱不能蓋掉）、`::pet skip` 安靜結束；參數放進指令一律用 `FlowVars.ExpandCommand`（不是 `Expand`）：值是資料，引號外有 cmd 特殊符號時自動加引號，有雙引號、換行、會被 cmd 換掉的 `%名稱%` 時不執行那一步（算失敗、說明原因）。檔名、資料夾名稱、`::pet set` 的值都可能來自外面，**不能讓它們變成指令**；新的參數來源也走這裡，並在 `FlowTests` 加例子。新的內建參數加在 `FlowVars.BuiltIn` 與 `Start`，並在 `FlowTests` 加例子。
   - 匯入的流程一律先停用。
   - 流程集中在 flows.json，不屬於哪一隻寵物（`Pet` 只是偏好）；寵物選單「交給我做」用 `StartFlow(…, by: 這隻)` 指定。腳本資料夾（`ScriptLibrary`，設定 `jobs.scriptsFolder`）的腳本是不存檔的一步流程（`_scriptFlows`）。
   - 把檔案拖給寵物：`FlowTriggerKind.Files` 的流程（`Pattern` 篩選、`EachFile` 每個檔案各跑一次 = `FlowRunner.RunEachAsync`），參數 `{file}` `{files}` `{files_list}` `{count}`。
