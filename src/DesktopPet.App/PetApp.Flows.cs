@@ -674,7 +674,7 @@ internal sealed partial class PetApp
     {
         var draft = current?.Clone() ?? template ?? new FlowDefinition();
         using var dlg = new FlowDialog(draft, _flows, FlowPetChoices(), current == null);
-        if (dlg.ShowDialog() != DialogResult.OK) return;
+        if (dlg.ShowDialog(DialogOwner) != DialogResult.OK) return;
         var f = dlg.Result;
         if (current == null)
         {
@@ -733,7 +733,7 @@ internal sealed partial class PetApp
             Filter = "流程（*.json）|*.json",
             FileName = list.Count == 1 ? SafeFileName(list[0].Name) + ".flow.json" : "flows.json",
         };
-        if (dlg.ShowDialog() != DialogResult.OK) return;
+        if (dlg.ShowDialog(DialogOwner) != DialogResult.OK) return;
         try { File.WriteAllText(dlg.FileName, FlowStore.Serialize(list), Encoding.UTF8); }
         catch (Exception ex) { AskTopmost("沒辦法匯出：" + ex.Message, "匯出流程", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
     }
@@ -749,7 +749,7 @@ internal sealed partial class PetApp
     private void ImportFlows()
     {
         using var dlg = new OpenFileDialog { Title = "匯入流程", Filter = "流程（*.json）|*.json|所有檔案|*.*", CheckFileExists = true };
-        if (dlg.ShowDialog() != DialogResult.OK) return;
+        if (dlg.ShowDialog(DialogOwner) != DialogResult.OK) return;
         List<FlowDefinition> imported;
         try { imported = FlowStore.Import(File.ReadAllText(dlg.FileName), _flows.Select(f => f.Id)); }
         catch (Exception ex)
@@ -831,7 +831,7 @@ internal sealed partial class PetApp
         if (f.Trigger.Kind == FlowTriggerKind.Files)
         {
             using var dlg = new OpenFileDialog { Title = $"選擇要交給「{f.Name}」的檔案", Multiselect = true, CheckFileExists = true };
-            if (dlg.ShowDialog() != DialogResult.OK || dlg.FileNames.Length == 0) return;
+            if (dlg.ShowDialog(DialogOwner) != DialogResult.OK || dlg.FileNames.Length == 0) return;
             StartFlow(f, new FlowStart("files", null, Matching(f, dlg.FileNames)), manual: true, by);
             return;
         }
@@ -954,7 +954,7 @@ internal sealed partial class PetApp
     {
         using var dlg = new FolderBrowserDialog { Description = "腳本資料夾（放 .bat、.ps1、.py… 的地方）", UseDescriptionForTitle = true };
         if (Directory.Exists(ScriptsFolder)) dlg.SelectedPath = ScriptsFolder;
-        if (dlg.ShowDialog() != DialogResult.OK) return;
+        if (dlg.ShowDialog(DialogOwner) != DialogResult.OK) return;
         _settings.Jobs.ScriptsFolder = dlg.SelectedPath;
         _settings.Save();
         _flowManager?.RefreshList();

@@ -201,6 +201,10 @@ internal static class Native
     [DllImport("user32.dll")]
     public static extern IntPtr GetForegroundWindow();
 
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool IsWindowEnabled(IntPtr hWnd);
+
     public const int SW_RESTORE = 9;
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

@@ -136,13 +136,41 @@ internal sealed partial class PetApp
         return MessageBox.Show(owner, text, caption, buttons, icon);
     }
 
-    /// <summary>功能視窗開著時，維持在寵物上面（寵物每幾秒會重新置頂）。</summary>
+    /// <summary>
+    /// 功能視窗開著時，維持在寵物上面（寵物每幾秒會重新置頂）。
+    /// 開著對話框（修改流程、確認、選檔案…）時不動：不然功能視窗會一直跑到對話框上面，對話框就沒辦法操作。
+    /// </summary>
     private void KeepFeatureWindowsOnTop()
     {
+        if (DialogInFront()) return;
         foreach (var f in new Form?[] { _search, _card, _flowManager })
-            if (f is { IsDisposed: false, Visible: true })
+            if (f is { IsDisposed: false, Visible: true } && Native.IsWindowEnabled(f.Handle))
                 Native.SetWindowPos(f.Handle, Native.HWND_TOPMOST, 0, 0, 0, 0,
                     Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | Native.SWP_NOOWNERZORDER);
+    }
+
+    /// <summary>
+    /// 自己開的對話框在最前面：ShowDialog 的視窗，或是 MessageBox、選檔案這種不是 Form 的視窗
+    /// （寵物、對話泡泡、功能視窗都是 Form）。
+    /// </summary>
+    private static bool DialogInFront()
+    {
+        foreach (Form f in Application.OpenForms)
+            if (f is { Modal: true, Visible: true }) return true;
+        var fg = Native.GetForegroundWindow();
+        if (fg == IntPtr.Zero) return false;
+        Native.GetWindowThreadProcessId(fg, out uint pid);
+        return pid == (uint)Environment.ProcessId && Control.FromHandle(fg) == null;
+    }
+
+    /// <summary>從功能視窗（例如管理流程）開的對話框，掛在它底下：永遠在它上面。</summary>
+    private Form? DialogOwner
+    {
+        get
+        {
+            var active = Form.ActiveForm;
+            return active != null && (active == _flowManager || active == _search || active == _card) ? active : null;
+        }
     }
 
     private void ShutdownFeatures()
