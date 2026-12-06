@@ -33,10 +33,10 @@ internal sealed class AppSettings
 
     public HotkeySettings Hotkeys { get; set; } = new();
 
-    /// <summary>寵物的實用功能（搜尋、整理）。</summary>
+    /// <summary>寵物的實用功能（搜尋）。</summary>
     public FeatureSettings Features { get; set; } = new();
 
-    /// <summary>寵物替你做的工作（看著 Claude、跑指令、計時）。</summary>
+    /// <summary>寵物替你做的工作（看著 Claude、流程、計時）。</summary>
     public JobSettings Jobs { get; set; } = new();
 
     /// <summary>額外的寵物資料夾（例如和 AI 協作的工作資料夾）。</summary>
@@ -57,11 +57,11 @@ internal sealed class AppSettings
         public double? AreaRight { get; set; }
         /// <summary>自動接 AI 的工作（Claude Code、claude.ai、其他程式的回報）；null = 是。</summary>
         public bool? AcceptsAgents { get; set; }
-        /// <summary>這隻寵物負責的指令（null = 沒有）。</summary>
+        /// <summary>舊版「幫我跑指令」的設定：開啟時轉成流程（flows.json）之後清掉。</summary>
         public CommandJob? Command { get; set; }
     }
 
-    /// <summary>寵物替你執行的指令。</summary>
+    /// <summary>舊版「幫我跑指令」（只用來讀舊的設定檔、轉成流程）。</summary>
     public sealed class CommandJob
     {
         public string Command { get; set; } = "";
@@ -89,6 +89,11 @@ internal sealed class AppSettings
         public int MaxHelpers { get; set; } = 2;
         /// <summary>工作進行中也在寵物頭上顯示一句話（關掉 = 只有需要你、完成、失敗時才顯示）。</summary>
         public bool ShowWorkingText { get; set; } = true;
+        /// <summary>
+        /// 腳本資料夾：放在這裡的 .bat、.ps1、.py… 不用設定就能叫寵物跑、拖檔案時交給它（空的 = %APPDATA%\DesktopPet\scripts）。
+        /// 可以指到你自己集中管理腳本的資料夾。
+        /// </summary>
+        public string? ScriptsFolder { get; set; }
         /// <summary>工作中的寵物站到工作所在的視窗上（終端機、VS Code、瀏覽器）；需要開著「和資料夾視窗互動」。</summary>
         public bool StandOnWindows { get; set; } = true;
     }
@@ -103,13 +108,6 @@ internal sealed class AppSettings
 
     public sealed class FeatureSettings
     {
-        /// <summary>整理後放檔案的資料夾：相對路徑 = 在桌面上；也可以寫完整路徑。</summary>
-        public string OrganizeFolder { get; set; } = "桌面收納";
-        /// <summary>把檔案拖到寵物身上時，讓牠收進整理資料夾。</summary>
-        public bool DropToOrganize { get; set; } = true;
-        /// <summary>整理桌面時也移動資料夾／捷徑（預設不動，記住上次的選擇）。</summary>
-        public bool IncludeFolders { get; set; }
-        public bool IncludeShortcuts { get; set; }
         /// <summary>搜尋時額外掃描的資料夾（預設已包含桌面、文件、下載、圖片、影片、音樂、OneDrive）。</summary>
         public List<string> SearchFolders { get; set; } = new();
     }

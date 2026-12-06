@@ -10,9 +10,10 @@ internal sealed class FlowDialog : Form
 {
     public const string VarsHelp =
         "指令裡可以用的參數（寫 {名稱}；環境變數是 PET_名稱，例如 %PET_FOLDER%）：\n"
-        + "{folder} 盯著的資料夾　{reason} 為什麼開始（manual／schedule／folder／after／startup）\n"
+        + "{folder} 盯著的資料夾（交給寵物的檔案：所在的資料夾）　{reason} 為什麼開始（manual／schedule／folder／after／startup／files）\n"
         + "{run} 第幾次成功執行（1 = 第一次）　{last_ok} 上次成功的時間　{time} {date} 這次開始的時間、日期\n"
         + "{status} 到目前為止 ok 或 failed　{failed_step} 失敗的步驟　{after} {after_status} 接在哪個流程後面、它的結果\n"
+        + "{file} 交給寵物的檔案　{files} 所有檔案（都加了引號）　{files_list} 檔案清單（一行一個）　{count} 幾個檔案\n"
         + "前面的步驟印出 ::pet set 名稱=值，後面的步驟就能用 {名稱}；印出 ::pet skip 原因 = 這次不用做，安靜結束。\n"
         + "路徑可能有空白，請加引號，例如 \"{folder}\"。";
 
@@ -20,13 +21,14 @@ internal sealed class FlowDialog : Form
     private readonly IReadOnlyList<FlowDefinition> _all;
     private readonly TextBox _name;
     private readonly ComboBox _kind, _pet, _notify, _after, _when;
-    private readonly Panel _schedulePanel, _folderPanel, _afterPanel, _plainPanel;
+    private readonly Panel _schedulePanel, _folderPanel, _afterPanel, _filesPanel, _plainPanel;
     private readonly Label _plainText;
     private readonly RadioButton _every, _daily;
     private readonly NumericUpDown _everyMinutes, _quiet, _rescan;
     private readonly TextBox _times, _folder, _pattern, _ignore;
     private readonly CheckBox[] _days = new CheckBox[7];
-    private readonly CheckBox _catchUp, _subfolders, _once;
+    private readonly CheckBox _catchUp, _subfolders, _once, _background, _eachFile;
+    private readonly TextBox _filesPattern;
     private readonly ListBox _steps;
     private readonly Label _problems;
     private readonly List<(string? Id, string Name)> _pets;
@@ -35,7 +37,7 @@ internal sealed class FlowDialog : Form
     public bool RunNow { get; private set; }
 
     private static readonly FlowTriggerKind[] Kinds =
-        { FlowTriggerKind.Manual, FlowTriggerKind.Schedule, FlowTriggerKind.Folder, FlowTriggerKind.AfterFlow, FlowTriggerKind.Startup };
+        { FlowTriggerKind.Manual, FlowTriggerKind.Schedule, FlowTriggerKind.Folder, FlowTriggerKind.AfterFlow, FlowTriggerKind.Startup, FlowTriggerKind.Files };
 
     public FlowDialog(FlowDefinition draft, IReadOnlyList<FlowDefinition> all, List<(string? Id, string Name)> pets, bool isNew)
     {
@@ -75,8 +77,8 @@ internal sealed class FlowDialog : Form
         grid.Controls.Add(L("名稱"), 0, 1);
         grid.Controls.Add(_name, 1, 1);
 
-        _kind = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 280 };
-        _kind.Items.AddRange(new object[] { "手動（你叫牠才開始）", "定時", "資料夾有變化", "接在別的流程後面", "DesktopPet 開啟時" });
+        _kind = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 280, MaxDropDownItems = 10 };
+        _kind.Items.AddRange(new object[] { "手動（你叫牠才開始）", "定時", "資料夾有變化", "接在別的流程後面", "DesktopPet 開啟時", "拖檔案給寵物" });
         _kind.SelectedIndex = Math.Max(0, Array.IndexOf(Kinds, t.Kind));
         grid.Controls.Add(L("開始"), 0, 2);
         grid.Controls.Add(_kind, 1, 2);
@@ -158,6 +160,25 @@ internal sealed class FlowDialog : Form
         _when.SelectedIndex = t.When switch { "failed" => 1, "any" => 2, _ => 0 };
         _afterPanel.Controls.AddRange(new Control[] { _after, _when });
 
+        // ── 拖檔案給寵物 ──
+        var files = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Dock = DockStyle.Fill, Margin = new Padding(0) };
+        files.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        files.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _filesPattern = new TextBox { Dock = DockStyle.Fill, Text = t.Kind == FlowTriggerKind.Files ? t.Pattern ?? "" : "", PlaceholderText = "*.pdf;*.xlsx（空白 = 什麼檔案都可以）" };
+        files.Controls.Add(L("檔案"), 0, 0);
+        files.Controls.Add(_filesPattern, 1, 0);
+        _eachFile = new CheckBox { Text = "每個檔案各跑一次（{file} = 這一個）；不勾 = 整批跑一次（{files}、{files_list}）", AutoSize = true, Checked = t.EachFile };
+        files.Controls.Add(_eachFile, 0, 1);
+        files.SetColumnSpan(_eachFile, 2);
+        var filesNote = new Label
+        {
+            Text = "把檔案拖到寵物身上時，選單會列出符合的流程。寵物不會搬動或修改檔案，只把路徑交給步驟。也可以從選單「選檔案執行…」。",
+            AutoSize = true, MaximumSize = new Size(560, 0), ForeColor = Color.FromArgb(110, 100, 80), Padding = new Padding(0, 4, 0, 0),
+        };
+        files.Controls.Add(filesNote, 0, 2);
+        files.SetColumnSpan(filesNote, 2);
+        _filesPanel = files;
+
         _plainPanel = Row();
         _plainText = new Label { AutoSize = true, MaximumSize = new Size(560, 0), ForeColor = Color.FromArgb(110, 100, 80), Padding = new Padding(0, 4, 0, 4) };
         _plainPanel.Controls.Add(_plainText);
@@ -165,7 +186,7 @@ internal sealed class FlowDialog : Form
         // 一次只顯示一種觸發的設定（看不見的那幾列高度是 0）
         var triggerHost = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Dock = DockStyle.Fill, Margin = new Padding(0, 4, 0, 4) };
         triggerHost.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        foreach (var p in new[] { _schedulePanel, _folderPanel, _afterPanel, _plainPanel })
+        foreach (var p in new[] { _schedulePanel, _folderPanel, _afterPanel, _filesPanel, _plainPanel })
         {
             p.Dock = DockStyle.Fill;
             triggerHost.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -206,9 +227,9 @@ internal sealed class FlowDialog : Form
         foreach (var (id, name) in pets) _pet.Items.Add(new Choice(id, name));
         if (draft.Pet != null && pets.All(p => p.Id != draft.Pet)) _pet.Items.Add(new Choice(draft.Pet, draft.Pet + "（不在桌面上）"));
         _pet.SelectedItem = _pet.Items.Cast<Choice>().FirstOrDefault(c => c.Id == draft.Pet) ?? _pet.Items[0];
-        _notify = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 170 };
-        _notify.Items.AddRange(new object[] { "每次跑完都叫我", "失敗的時候才叫我" });
-        _notify.SelectedIndex = draft.Notify == "failed" ? 1 : 0;
+        _notify = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 250 };
+        _notify.Items.AddRange(new object[] { "每次跑完都叫我", "失敗的時候才叫我", "結果變了才叫我（壞掉、恢復各一次）" });
+        _notify.SelectedIndex = draft.Notify switch { "failed" => 1, "changed" => 2, _ => 0 };
         optRow.Controls.AddRange(new Control[] { Note("交給"), _pet, Note("　"), _notify });
         grid.Controls.Add(L("寵物"), 0, 5);
         grid.Controls.Add(optRow, 1, 5);
@@ -218,7 +239,14 @@ internal sealed class FlowDialog : Form
             Text = "成功一次之後就不再自動開始（一次性的整批；之後可以從選單「重設」再來一次）",
             AutoSize = true, Checked = draft.Once, MaximumSize = new Size(600, 0),
         };
-        grid.Controls.Add(_once, 1, 6);
+        _background = new CheckBox
+        {
+            Text = "背景執行：跑的時候寵物照常活動，要叫你的時候才出現（適合每分鐘檢查 server、API）",
+            AutoSize = true, Checked = draft.Background, MaximumSize = new Size(600, 0),
+        };
+        var checks = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, Margin = new Padding(0) };
+        checks.Controls.AddRange(new Control[] { _once, _background });
+        grid.Controls.Add(checks, 1, 6);
 
         _problems = new Label { AutoSize = true, MaximumSize = new Size(600, 0), ForeColor = Color.FromArgb(190, 70, 20), Padding = new Padding(0, 6, 0, 0) };
         grid.Controls.Add(_problems, 0, 7);
@@ -269,10 +297,11 @@ internal sealed class FlowDialog : Form
         _schedulePanel.Visible = k == FlowTriggerKind.Schedule;
         _folderPanel.Visible = k == FlowTriggerKind.Folder;
         _afterPanel.Visible = k == FlowTriggerKind.AfterFlow;
+        _filesPanel.Visible = k == FlowTriggerKind.Files;
         _plainPanel.Visible = k is FlowTriggerKind.Manual or FlowTriggerKind.Startup || k == FlowTriggerKind.AfterFlow && _after.Items.Count == 0;
         _plainText.Text = k switch
         {
-            FlowTriggerKind.Manual => "從系統匣的「流程」選單，或小卡上的按鈕開始。",
+            FlowTriggerKind.Manual => "從「管理流程」、寵物的「交給我做」，或小卡上的按鈕開始。",
             FlowTriggerKind.Startup => "每次開啟 DesktopPet 的幾秒後開始（例如開機時同步一次）。",
             FlowTriggerKind.AfterFlow => "還沒有別的流程可以接。",
             _ => "",
@@ -280,7 +309,7 @@ internal sealed class FlowDialog : Form
         _everyMinutes.Enabled = _every.Checked;
         _times.Enabled = _daily.Checked;
         foreach (var d in _days) d.Enabled = _daily.Checked;
-        _once.Enabled = k != FlowTriggerKind.Manual;
+        _once.Enabled = k is not (FlowTriggerKind.Manual or FlowTriggerKind.Files);
     }
 
     private void RefreshSteps(int select = -1)
@@ -331,8 +360,9 @@ internal sealed class FlowDialog : Form
         var f = _flow;
         f.Name = _name.Text.Trim();
         f.Pet = (_pet.SelectedItem as Choice)?.Id;
-        f.Notify = _notify.SelectedIndex == 1 ? "failed" : "always";
+        f.Notify = _notify.SelectedIndex switch { 1 => "failed", 2 => "changed", _ => "always" };
         f.Once = _once.Enabled && _once.Checked;
+        f.Background = _background.Checked;
         var t = f.Trigger;
         t.Kind = Kind;
         t.EveryMinutes = _every.Checked ? (int)_everyMinutes.Value : 0;
@@ -341,7 +371,9 @@ internal sealed class FlowDialog : Form
         t.Days = days.Count == 7 ? new() : days;
         t.CatchUp = _catchUp.Checked;
         t.Folder = string.IsNullOrWhiteSpace(_folder.Text) ? null : _folder.Text.Trim();
-        t.Pattern = string.IsNullOrWhiteSpace(_pattern.Text) ? null : _pattern.Text.Trim();
+        var pattern = Kind == FlowTriggerKind.Files ? _filesPattern.Text : _pattern.Text;
+        t.Pattern = string.IsNullOrWhiteSpace(pattern) ? null : pattern.Trim();
+        t.EachFile = _eachFile.Checked;
         t.Ignore = string.IsNullOrWhiteSpace(_ignore.Text) ? null : _ignore.Text.Trim();
         t.Subfolders = _subfolders.Checked;
         t.QuietSeconds = (int)_quiet.Value;

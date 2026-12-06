@@ -22,7 +22,7 @@
 工作中的寵物會走過去、爬上牠負責的那個視窗，站在視窗頂邊（標題列上）工作、叫你；視窗被拖動時跟著移動。看一眼就知道哪隻寵物在顧哪個視窗，桌面上也不會擠成一團。
 
 - **Claude Code**：終端機或 VS Code 的視窗。
-- **claude.ai、盯網頁**：那個分頁所在的瀏覽器視窗（需要 0.3.2 以上的擴充功能；盯哨是在有新消息時才過去）。下載、替你跑的指令、計時沒有視窗，寵物照常在桌面上。
+- **claude.ai、盯網頁**：那個分頁所在的瀏覽器視窗（需要 0.3.2 以上的擴充功能；盯哨是在有新消息時才過去）。流程、計時沒有視窗，寵物照常在桌面上。
 - 工作做完而且你看過了（點過寵物或小卡），寵物就跳下來回到桌面；「需要你」看過了但還在等你回覆的，會繼續待著。
 - 視窗最小化、或頂邊整個被別的視窗蓋住時沒地方站，寵物先在桌面上活動，看得到了再回去。最大化的視窗頂邊不能站，寵物會待在那個視窗下方的工作列上。
 - 住在資料夾裡的寵物、設成安靜的盯哨不會過去。
@@ -54,9 +54,9 @@
 | `StopFailure`（出錯） | 失敗 |
 | `SessionEnd`（session 結束） | 工作收掉 |
 
-### 2. 瀏覽器擴充功能：claude.ai、盯網頁、下載（實驗中）
+### 2. 瀏覽器擴充功能：claude.ai、盯網頁（實驗中）
 
-系統匣 →「工作」→「**瀏覽器擴充功能（claude.ai、盯網頁、下載）…**」會告訴你資料夾在哪裡：
+系統匣 →「工作」→「**瀏覽器擴充功能（claude.ai、盯網頁）…**」會告訴你資料夾在哪裡：
 
 1. Edge 打開 `edge://extensions`（Chrome：`chrome://extensions`）
 2. 打開「開發人員模式」（Edge 在左邊，Chrome 在右上角）
@@ -105,11 +105,6 @@
 - 瀏覽器要開著才會盯。Edge 會讓放在背景太久的分頁「睡眠」，睡著的網頁不會更新：到 Edge 的「設定 → 系統與效能」把那個網站加進「永不讓這些網站進入睡眠狀態」。claude.ai 也一樣。
 - **聊天網頁的建議設定**：選聊天清單裡某個對象那一列（名字＋最後一句）→ 即時、內容變了、只有時間變了不算、交給某隻寵物。想抓任何人的新訊息，就選整個對話清單（對話框會顯示變了的那一段）。
 
-**下載**
-
-- 下載超過 3 秒的檔案時，寵物顯示進度；下載完開心地叫你，點寵物 → 在資料夾裡顯示那個檔案。失敗也會叫你，你自己取消的不會。
-- 不想要的話，在擴充功能圖示裡關掉「下載完成時叫我」。
-
 擴充功能只連到 `127.0.0.1`（這台電腦上的 DesktopPet），工具列上的圖示可以看有沒有連上、改連接埠。
 
 ### 3. 任何程式、腳本（建置、備份、CI…）
@@ -128,22 +123,17 @@ DesktopPet.exe signal --job build --state done --text "建置成功"
 curl -X POST http://127.0.0.1:47213/v1/signal -H "Content-Type: application/json" -d "{\"job\":\"build\",\"state\":\"done\",\"text\":\"建置成功\"}"
 ```
 
-### 4. 寵物替你跑指令
+### 4. 寵物替你跑的腳本：流程
 
-右鍵寵物 →「工作」→「**幫我跑指令…**」：
+替你跑指令、腳本都在「**流程**」裡（系統匣 →「流程」→「管理流程…」，或右鍵寵物 →「工作」→「交給我做」），說明與例子見 [FLOWS.md](FLOWS.md)：
 
-> 要「資料夾有變化就跑」「每天幾點跑」「跑完 A 再跑 B」「第一次整批、之後補傳」，用系統匣的「**流程**」：見 [FLOWS.md](FLOWS.md)。
-
-- 輸入指令（在 Windows 用 `cmd` 執行，例如 `dotnet test`、`npm run build`、`git pull`、`python backup.py`）、在哪個資料夾跑、最多跑幾分鐘。
-- 可以設定每幾分鐘跑一次；什麼時候叫你：每次跑完／失敗的時候才叫／輸出和上次不一樣時才叫（適合「有新的東西就告訴我」）。
-- 也可以按「**程式或腳本…**」選一個 `.bat`、`.cmd`、`.ps1`、`.py`、`.js`、`.vbs`、`.exe`：指令會自動填好（例如 `powershell -NoProfile -ExecutionPolicy Bypass -File "備份.ps1"`、`python "整理.py"`），資料夾設成腳本所在的資料夾。腳本裡面做什麼由腳本決定，DesktopPet 只檢查指令那一行。
-- 對話框會先檢查：找不到程式（例如沒裝 Python）、只有 Microsoft Store 的捷徑、或是**有視窗的程式**（例如 `excel.exe`）時會提醒你。
-- 執行時不開視窗，頭上顯示最新一行輸出；小卡裡看完整的最後 60 行。輸出一行一行判斷編碼：UTF-8，或系統的主控台字碼頁（繁體中文是 Big5），中文不會變亂碼。
-- 寵物跑的指令、腳本多了幾個環境變數：DesktopPet 的資料夾加在 `PATH` 最後面（可以直接寫 `DesktopPet signal …` 回報進度），`DESKTOPPET` = DesktopPet.exe 的完整路徑；Python 用的 `PYTHONUNBUFFERED=1`、`PYTHONIOENCODING=utf-8`（輸出馬上送到、中文和 emoji 不會出錯；你自己設過的不動）。
-- **時間到或按「停止」**：結束指令和它底下的主控台程式，但**有視窗的程式不會被關掉**（從腳本裡開的 Excel、記事本…），你沒存檔的東西不會不見；小卡會寫「有視窗的程式沒有關：EXCEL」。
-- 「最多跑幾分鐘」設 **0 = 不限**，給一直盯著的腳本用；勾「**DesktopPet 開啟時自動開始**」，開電腦、開 DesktopPet 後幾秒就開始跑。
-- **有風險的指令**（刪除、搬移、覆寫檔案、格式化、關機、改登錄檔或系統設定、結束其他程式、`git push --force`／`reset --hard`、下載後直接執行、用系統管理員權限）會標出來：**每次執行前都會再問你一次，而且不能設定自動重複、自動開始**。這只是提醒，不是防護；不確定的指令請不要執行。
-- 指令存在 `settings.json` 的寵物設定裡（`pets[].command`），重新開啟 DesktopPet 後，設定了重複的指令會在一個間隔之後繼續跑。
+- 一個步驟就是一個指令（在 Windows 用 `cmd` 執行）：`dotnet test`、`npm run build`、`git pull`，或按「程式或腳本…」選一個 `.bat`、`.ps1`、`.py`…。
+- **腳本資料夾**裡的腳本不用設定，右鍵寵物 →「交給我做」→「腳本」就能叫牠跑。
+- 執行時不開視窗，頭上顯示最新一行輸出；小卡裡看每一步的最後幾行。輸出一行一行判斷編碼：UTF-8，或系統的主控台字碼頁（繁體中文是 Big5）。
+- 寵物跑的指令、腳本多了幾個環境變數：DesktopPet 的資料夾加在 `PATH` 最後面（可以直接寫 `DesktopPet signal …`），`DESKTOPPET` = DesktopPet.exe 的完整路徑；Python 用的 `PYTHONUNBUFFERED=1`、`PYTHONIOENCODING=utf-8`（你自己設過的不動）；流程的參數 `PET_*`。
+- **時間到或按「停止」**：結束指令和它底下的主控台程式，但**有視窗的程式不會被關掉**（從腳本裡開的 Excel、記事本…）。
+- **有風險的指令**（刪除、搬移、覆寫檔案、格式化、關機、改登錄檔或系統設定、結束其他程式、`git push --force`／`reset --hard`、下載後直接執行、用系統管理員權限）：你叫牠跑時每次都先問你；自動開始時不會執行，會叫你來確認。這只是提醒，不是防護。
+- 舊版「幫我跑指令」的設定，開啟新版時會自動變成一步的流程（交給原本那一種寵物）。
 
 #### 腳本跟寵物說話：`::pet`
 
@@ -181,9 +171,11 @@ Write-Output "::pet progress 50 整理中"
 print("::pet needs-you 請確認報表")   # 寵物跑的 Python 會自動設成不緩衝，這一行馬上就會送到
 ```
 
-#### 長期盯哨：一直跑的腳本
+#### 盯 server、API：定時檢查
 
-「幫我跑指令」設定「最多跑幾分鐘 = 0（不限）」+「DesktopPet 開啟時自動開始」，腳本就可以一直跑、自己決定什麼時候叫你。例如每分鐘看一次網站有沒有活著（PowerShell）：
+最簡單的是一個定時的流程：每 1 分鐘、步驟 `curl -fsS --max-time 10 https://example.com/health`（失敗時結束代碼不是 0），叫我選「**結果變了才叫我**」、勾「**背景執行**」：正常時寵物照常玩，壞掉時冒汗叫你一次（一直壞著不會每分鐘叫），恢復時開心地說「恢復正常」。
+
+要一直跑、自己決定什麼時候叫你的腳本也可以：開始選「DesktopPet 開啟時」、步驟的「最多」設 0（不限），例如（PowerShell）：
 
 ```powershell
 while ($true) {
@@ -197,8 +189,7 @@ while ($true) {
 }
 ```
 
-- 同樣的方式可以盯 API 的數字、資料庫的筆數、資料夾裡的新檔案…：查詢的方法、帳號密碼都留在你的腳本裡，DesktopPet 只看 `::pet` 那幾行。
-- 只想「每隔一段時間跑一次、結果變了才叫我」的話，不用自己寫迴圈：設定「每幾分鐘跑一次」+「輸出和上次不一樣時才叫」就好。
+- 同樣的方式可以盯 API 的數字、資料庫的筆數…：查詢的方法、帳號密碼都留在你的腳本裡，DesktopPet 只看結束代碼和 `::pet` 那幾行。
 
 ### 5. 計時、番茄鐘
 
@@ -234,7 +225,7 @@ while ($true) {
   - 確認系統匣 →「工作」→「接收工作回報」有打勾（沒有的話可能是連接埠被佔用，見記錄檔）。
   - 在 Claude Code 裡輸入 `/hooks` 看看有沒有 `DesktopPet.exe` 的項目；開著的 session 如果沒讀到新設定，重新開一個。
   - hook 的 `args` 欄位（不經過殼層、直接執行 DesktopPet.exe）需要新版的 Claude Code，舊版請先更新。
-- **`DesktopPet.exe signal …` 沒反應**：這是給**你自己的** cmd、PowerShell、腳本用的（要在 DesktopPet.exe 所在的資料夾，或寫完整路徑）。放進「幫我跑指令」的話，預設在使用者資料夾執行，`.\DesktopPet.exe` 會找不到；改寫成 `DesktopPet signal …`（不加 `.\`）。要收掉一份工作也可以點對話框 →「收掉」。
+- **`DesktopPet.exe signal …` 沒反應**：這是給**你自己的** cmd、PowerShell、腳本用的（要在 DesktopPet.exe 所在的資料夾，或寫完整路徑）。放進流程的步驟的話，預設在使用者資料夾執行，`.\DesktopPet.exe` 會找不到；改寫成 `DesktopPet signal …`（不加 `.\`）。要收掉一份工作也可以點對話框 →「收掉」。
 - **盯網頁一直說「找不到要盯的東西」**：網頁改版、要重新登入，或是那個東西要捲到下面才會載入。在擴充功能圖示裡「不盯了」，再重新選一次（選大一點的範圍比較不容易因為改版找不到）。
 - **擴充功能圖示裡沒有「盯這個頁面上的東西」**：還在用舊版，請在擴充功能頁面按「重新載入」↻。
 - **腳本的 `::pet` 沒反應**：那一行要以 `::pet` 開頭、後面空一格。寵物跑的 Python 已經自動設成不緩衝；其他語言（例如 C 的 `printf`、Node 寫到檔案）如果會緩衝輸出，要在印完後 flush，否則會等到程式結束才一起出現。
@@ -249,12 +240,12 @@ while ($true) {
   - `SignalServer.cs`（只在本機聽的小 HTTP 伺服器）、`JobRouter.cs`（路徑 → 回報）、`SignalPayloads.cs`（各種回報格式）
   - `CommandRunner.cs`（執行指令、`CommandOptions`、`CommandSafety` 風險判斷）、`PetMarkers.cs`（`::pet` 那幾行）、`Executables.cs`（找程式、看是不是有視窗的程式）、`OutputLines.cs`（輸出的編碼）、`Countdown.cs`（計時、番茄鐘）
 - 寵物的表現在 `Simulation/Pet.Work.cs`（`SetWork`）與 `WorkBehaviors.cs`（`WorkBehavior`、`CallBehavior`）；測試在 `PetWorkTests.cs`。範本 `_slime` 有 `work`、`call` 動畫與 `busy` 特效，品種可以覆寫。
-- App 的部分在 `PetApp.Jobs.cs`、`UI/JobBubble.cs`、`UI/JobCard.cs`、`UI/CommandDialog.cs`、`UI/ClaudeHooksDialog.cs`、`Platform/SignalClient.cs`（`DesktopPet.exe signal …`）、`Platform/ProcessTree.cs`（停止指令時留下有視窗的程式）。
-- 擴充功能在 `extensions/claude-web`：`background.js`（claude.ai、下載、盯網頁：即時盯哨的觀察者 `liveWatch`、定時的排程、比較規則 `triggered`）、`picker.js`（在網頁上點選要盯的東西、改設定；按了按鈕才放進那個分頁）、`popup.html`／`popup.js`。
+- App 的部分在 `PetApp.Jobs.cs`、`UI/JobBubble.cs`、`UI/JobCard.cs`、`UI/ClaudeHooksDialog.cs`、`Platform/SignalClient.cs`（`DesktopPet.exe signal …`）、`Platform/ProcessTree.cs`（停止指令時留下有視窗的程式）；流程在 `PetApp.Flows.cs`、`UI/FlowManagerWindow.cs`、`UI/FlowDialog.cs`。
+- 擴充功能在 `extensions/claude-web`：`background.js`（claude.ai、盯網頁：即時盯哨的觀察者 `liveWatch`、定時的排程、比較規則 `triggered`）、`picker.js`（在網頁上點選要盯的東西、改設定；按了按鈕才放進那個分頁）、`popup.html`／`popup.js`。
 - 在模擬桌面上看寵物工作、叫你的樣子：
 
 ```bash
 ./petkit.sh sim --pets bobo,spark,wisp --seconds 40 --job 0:working,12:needs-you,30:seen,33:done,38:none --trace
 ```
 
-- HTTP API（`/v1/…`）：`GET ping`、`POST signal`（任何程式）、`POST relay`（`signal claude-code` 用，只接受本機程式）、`POST web`（擴充功能；回覆 `{"focus":true}` = 請切到這個分頁）、`web` 與 `watch` 都可以加 `"place":{"left","top","width","height","title"}`（分頁所在的瀏覽器視窗；App 用它找出視窗，讓寵物站上去）、`GET web/commands`（擴充功能來拿「切到這個分頁」的要求）、`POST watch`（擴充功能的盯網頁與下載：`{"watch":"el-…","title","state","text","detail","progress","ended","pet","quiet","place"}`；`pet` = 交給哪一種寵物，空字串 = 不指定；`quiet` = 只顯示對話框）、`GET pets`（畫面上的寵物，擴充功能讓你挑「交給」誰）。
+- HTTP API（`/v1/…`）：`GET ping`、`POST signal`（任何程式）、`POST relay`（`signal claude-code` 用，只接受本機程式）、`POST web`（擴充功能；回覆 `{"focus":true}` = 請切到這個分頁）、`web` 與 `watch` 都可以加 `"place":{"left","top","width","height","title"}`（分頁所在的瀏覽器視窗；App 用它找出視窗，讓寵物站上去）、`GET web/commands`（擴充功能來拿「切到這個分頁」的要求）、`POST watch`（擴充功能的盯網頁：`{"watch":"el-…","title","state","text","detail","progress","ended","pet","quiet","place"}`；`pet` = 交給哪一種寵物，空字串 = 不指定；`quiet` = 只顯示對話框）、`GET pets`（畫面上的寵物，擴充功能讓你挑「交給」誰）。

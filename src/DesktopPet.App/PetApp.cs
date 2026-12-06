@@ -92,7 +92,7 @@ internal sealed partial class PetApp : ApplicationContext
         if (_settings.IsFirstRun)
             ShowBalloon("桌面寵物來了！", "右鍵點寵物或系統匣圖示可以打開選單。\n"
                 + $"{_settings.Hotkeys.ToggleVisible}：隱藏/顯示　{_settings.Hotkeys.FocusMode}：專注模式\n"
-                + $"{_settings.Hotkeys.Search}：搜尋檔案　把檔案拖到寵物身上：自動分類收納");
+                + $"{_settings.Hotkeys.Search}：搜尋檔案　把檔案拖到寵物身上：交給流程處理");
         _settings.Save();
     }
 
@@ -175,7 +175,7 @@ internal sealed partial class PetApp : ApplicationContext
         host.MenuRequested += ShowPetMenu;
         host.FilesDragHover += OnFilesDragHover;
         host.FilesDropped += OnFilesDropped;
-        host.CanAcceptDrop = () => _settings.Features.DropToOrganize && !_settings.FocusMode;
+        host.CanAcceptDrop = () => !_settings.FocusMode;
         host.Released = OnPetReleased;
         host.Window.ClickThrough = _settings.FocusMode;
         if (_settings.FocusMode) host.Pet.ForcedSleep = true;

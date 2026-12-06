@@ -19,8 +19,13 @@ public sealed class FlowDefinition
     public FlowTrigger Trigger { get; set; } = new();
     /// <summary>第一次成功之後就不再自己開始（一次性的任務）；「重設」之後可以再來一次。</summary>
     public bool Once { get; set; }
-    /// <summary>什麼時候叫你：always 每次跑完、failed 只有失敗時。</summary>
+    /// <summary>什麼時候叫你：always 每次跑完、failed 只有失敗時、changed 結果和上次不一樣時（壞掉叫一次、恢復再說一次）。</summary>
     public string Notify { get; set; } = "always";
+    /// <summary>
+    /// 背景執行：跑的時候寵物照常活動（不擺出在忙的樣子），只有要叫你的時候才出現。
+    /// 適合每分鐘檢查一次 server、API 這種很快、很常跑的流程。
+    /// </summary>
+    public bool Background { get; set; }
     public List<FlowStep> Steps { get; set; } = new();
 
     public static string NewId() => Guid.NewGuid().ToString("N")[..10];
@@ -40,6 +45,8 @@ public enum FlowTriggerKind
     AfterFlow,
     /// <summary>DesktopPet 開啟時（給一直跑著的腳本）。</summary>
     Startup,
+    /// <summary>把檔案拖給寵物（或從搜尋結果交給寵物）：步驟用 {file}、{files}、{files_list} 拿到這些檔案。</summary>
+    Files,
 }
 
 /// <summary>流程什麼時候開始。不管哪一種，都可以隨時手動執行。</summary>
@@ -71,6 +78,10 @@ public sealed class FlowTrigger
     /// <summary>每幾分鐘重新掃一次（網路磁碟的變化通知不一定可靠）。</summary>
     public int RescanMinutes { get; set; } = 5;
 
+    // ───── 拖檔案給寵物 ─────
+    /// <summary>每個檔案各跑一次（{file} = 這個檔案）；false = 整批跑一次。<see cref="Pattern"/> 是能交給這個流程的檔案。</summary>
+    public bool EachFile { get; set; }
+
     // ───── 另一個流程之後 ─────
     public string? AfterFlow { get; set; }
     /// <summary>ok 成功之後、failed 失敗之後、any 不管成功失敗。</summary>
@@ -100,8 +111,10 @@ public sealed class FlowState
     public int Runs { get; set; }
     public DateTime? LastOk { get; set; }
     public DateTime? LastRun { get; set; }
-    /// <summary>上次的結果：ok、failed、skipped、cancelled、confirm。</summary>
+    /// <summary>上次的結果：ok、failed、skipped、cancelled、needsconfirm。</summary>
     public string? LastResult { get; set; }
+    /// <summary>上次成功或失敗（略過、停止的不算）：「結果和上次不一樣時叫我」用。</summary>
+    public string? LastVerdict { get; set; }
     public string? LastSummary { get; set; }
     /// <summary>一次性的流程已經成功過了。</summary>
     public bool Finished { get; set; }
@@ -118,6 +131,7 @@ public sealed class FlowState
         Finished = false;
         Signature = null;
         LastResult = null;
+        LastVerdict = null;
         LastSummary = null;
     }
 }
@@ -199,6 +213,28 @@ public static class FlowStore
         return flows;
     }
 
+    /// <summary>
+    /// 舊版「幫我跑指令」（存在某隻寵物身上的一個指令）換成一步的流程，交給同一種寵物。
+    /// 開啟時自動開始 → DesktopPet 開啟時；每 N 分鐘 → 定時；其他 → 手動。
+    /// 「輸出和上次不一樣時叫我」沒有對應的設定（比對輸出是腳本的事），改成每次都叫。
+    /// </summary>
+    public static FlowDefinition FromLegacyCommand(string command, string? folder, int repeatMinutes, int timeoutMinutes, bool autoStart, string? notify, string? pet)
+    {
+        var t = command.Trim().Replace("\r", " ").Replace("\n", " ");
+        var f = new FlowDefinition
+        {
+            Name = t.Length > 32 ? t[..32] + "…" : t,
+            Pet = pet,
+            Notify = notify == "failed" ? "failed" : "always",
+            Trigger = autoStart ? new FlowTrigger { Kind = FlowTriggerKind.Startup }
+                : repeatMinutes > 0 ? new FlowTrigger { Kind = FlowTriggerKind.Schedule, EveryMinutes = repeatMinutes }
+                : new FlowTrigger(),
+            Steps = { new FlowStep { Command = command.Trim(), Folder = folder, TimeoutMinutes = Math.Max(0, timeoutMinutes) } },
+        };
+        Normalize(f);
+        return f;
+    }
+
     /// <summary>設定有問題的地方（給設定對話框與匯入時顯示）；空的 = 沒問題。</summary>
     public static List<string> Problems(FlowDefinition f, IEnumerable<FlowDefinition>? all = null)
     {
@@ -250,7 +286,7 @@ public static class FlowStore
         f.Steps.RemoveAll(s => s == null);
         f.Trigger.At ??= new();
         f.Trigger.Days ??= new();
-        f.Notify = f.Notify == "failed" ? "failed" : "always";
+        f.Notify = f.Notify is "failed" or "changed" ? f.Notify : "always";
         f.Trigger.When = f.Trigger.When is "failed" or "any" ? f.Trigger.When : "ok";
         f.Trigger.QuietSeconds = Math.Clamp(f.Trigger.QuietSeconds, 0, 3600);
         f.Trigger.RescanMinutes = Math.Clamp(f.Trigger.RescanMinutes, 0, 1440);

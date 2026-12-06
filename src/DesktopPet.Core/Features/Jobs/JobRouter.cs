@@ -11,7 +11,7 @@ namespace DesktopPet.Core.Features.Jobs;
 /// <item><term>POST /v1/signal</term><description>任何程式的回報：<c>{"job":"build","state":"done","text":"成功"}</c>。</description></item>
 /// <item><term>POST /v1/web</term><description>瀏覽器擴充功能（claude.ai 對話）的回報。</description></item>
 /// <item><term>GET /v1/web/commands</term><description>擴充功能來拿「切到這個分頁」的要求（也包括盯哨的工作）。</description></item>
-/// <item><term>POST /v1/watch</term><description>擴充功能的盯哨：下載完成、網頁上盯著的東西變了。</description></item>
+/// <item><term>POST /v1/watch</term><description>擴充功能的盯哨：網頁上盯著的東西變了。</description></item>
 /// <item><term>GET /v1/pets</term><description>畫面上有哪幾種寵物（擴充功能讓你挑盯哨交給誰）：<c>{"pets":[{"id":"mochi","name":"麻糬"}]}</c>。</description></item>
 /// </list>
 /// 處理函式在伺服器的背景執行緒上呼叫；<c>apply</c> 要自己切回 UI 執行緒。

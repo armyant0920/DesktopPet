@@ -57,11 +57,11 @@ public static class SignalPayloads
     }
 
     /// <summary>
-    /// 瀏覽器擴充功能的盯哨（下載完成、網頁上盯著的東西變了）：
+    /// 瀏覽器擴充功能的盯哨（網頁上盯著的東西變了）：
     /// <c>{"watch":"el-3","title":"商品價格","state":"done","text":"1,280 → 1,180"}</c>。
     /// 可以加 <c>"pet":"mochi"</c>（交給哪一種寵物；空字串 = 不指定）、<c>"quiet":true</c>（只顯示對話框，不跳起來）、
     /// <c>"place":{…}</c>（網頁所在的瀏覽器視窗，見 <see cref="PlaceOf"/>）。
-    /// 點寵物時由擴充功能切到那個分頁（或打開下載的資料夾）。
+    /// 點寵物時由擴充功能切到那個分頁。
     /// </summary>
     public static JobSignal? Watch(JsonObject p)
     {

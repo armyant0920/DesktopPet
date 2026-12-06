@@ -130,8 +130,8 @@ internal sealed class PetWindow : LayeredWindow
     }
 
     // ───── 把檔案拖到寵物身上 ─────
-    // 檔案由我們自己搬（可復原），所以放下時回報「沒有動作」：
-    // 這樣檔案總管不會再做任何事（回報「移動」的話，來源端可能會自己刪除原檔）。
+    // 寵物只是拿到檔案的路徑（交給流程），不搬也不複製：拖的時候顯示「連結」的游標，
+    // 放下時回報「沒有動作」，檔案總管不會對原檔做任何事。
 
     private static string[]? DroppedFiles(DragEventArgs e)
         => e.Data?.GetDataPresent(DataFormats.FileDrop) == true ? e.Data.GetData(DataFormats.FileDrop) as string[] : null;
@@ -139,9 +139,10 @@ internal sealed class PetWindow : LayeredWindow
     protected override void OnDragEnter(DragEventArgs e)
     {
         base.OnDragEnter(e);
-        if (_host.CanAcceptDrop() && DroppedFiles(e) is { Length: > 0 } && (e.AllowedEffect & DragDropEffects.Move) != 0)
+        var allowed = e.AllowedEffect;
+        if (_host.CanAcceptDrop() && DroppedFiles(e) is { Length: > 0 } && (allowed & (DragDropEffects.Link | DragDropEffects.Copy)) != 0)
         {
-            e.Effect = DragDropEffects.Move;
+            e.Effect = (allowed & DragDropEffects.Link) != 0 ? DragDropEffects.Link : DragDropEffects.Copy;
             _host.RaiseDragHover(true);
         }
         else e.Effect = DragDropEffects.None;

@@ -64,13 +64,9 @@ async function activate(tabId, windowId) {
   await chrome.windows.update(windowId, { focused: true });
 }
 
-// 你點了寵物：切到那個分頁（盯哨：切到盯著的網頁、打開下載的資料夾）
+// 你點了寵物：切到那個分頁（盯哨：切到盯著的網頁）
 async function focus(key) {
   try {
-    if (key.startsWith("watch:dl-")) {
-      chrome.downloads.show(Number(key.slice("watch:dl-".length)));
-      return;
-    }
     if (key.startsWith("watch:")) {
       const w = (await getWatches()).find(x => "watch:" + x.id === key);
       if (!w) return;
@@ -101,85 +97,6 @@ async function poll() {
     polling = false;
   }
 }
-
-// ───────── 下載 ─────────
-
-const DL_MIN_MS = 3000; // 一下子就下載完的（圖片、小檔案）不吵你
-let dlLoop = false;
-
-async function downloadsOn() {
-  const { downloads } = await chrome.storage.local.get("downloads");
-  return downloads !== false;
-}
-
-function fileName(d) {
-  const f = d.filename || d.finalUrl || d.url || "";
-  return f.split(/[\\/]/).filter(Boolean).pop()?.split("?")[0] || "下載";
-}
-
-function sizeText(n) {
-  if (!(n > 0)) return "";
-  const u = ["B", "KB", "MB", "GB"];
-  let i = 0;
-  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
-  return (i ? n.toFixed(1) : n) + " " + u[i];
-}
-
-async function reported() {
-  const { dlReported = {} } = await chrome.storage.session.get("dlReported");
-  return dlReported;
-}
-
-// 下載中：每 2 秒回報一次進度（超過 3 秒的才回報）
-async function trackDownloads() {
-  if (dlLoop) return;
-  dlLoop = true;
-  try {
-    for (;;) {
-      const items = await chrome.downloads.search({ state: "in_progress" });
-      if (!items.length) break;
-      if (await downloadsOn()) {
-        const seen = await reported();
-        for (const d of items) {
-          if (Date.now() - Date.parse(d.startTime) < DL_MIN_MS || d.paused) continue;
-          seen[d.id] = true;
-          const progress = d.totalBytes > 0 ? d.bytesReceived / d.totalBytes : undefined;
-          await watchReport({
-            watch: "dl-" + d.id, title: fileName(d), state: "working", progress,
-            text: d.totalBytes > 0 ? `下載中 ${sizeText(d.bytesReceived)} / ${sizeText(d.totalBytes)}` : `下載中 ${sizeText(d.bytesReceived)}`,
-          });
-        }
-        await chrome.storage.session.set({ dlReported: seen });
-      }
-      await sleep(2000);
-    }
-  } finally {
-    dlLoop = false;
-  }
-}
-
-chrome.downloads.onCreated.addListener(() => trackDownloads());
-
-chrome.downloads.onChanged.addListener(async delta => {
-  if (!delta.state) return;
-  const [d] = await chrome.downloads.search({ id: delta.id });
-  if (!d) return;
-  const seen = await reported();
-  const was = !!seen[d.id];
-  delete seen[d.id];
-  await chrome.storage.session.set({ dlReported: seen });
-  if (!(await downloadsOn())) return;
-  const watch = "dl-" + d.id;
-  if (delta.state.current === "complete") {
-    if (was) await watchReport({ watch, title: fileName(d), state: "done", text: "下載完成：" + fileName(d), detail: d.filename });
-  } else if (delta.state.current === "interrupted") {
-    if (d.error === "USER_CANCELED") {
-      if (was) await watchReport({ watch, ended: true });
-    } else {
-      await watchReport({ watch, title: fileName(d), state: "failed", text: "下載失敗：" + fileName(d), detail: `${d.url}\n原因：${d.error}` });
-    }
-  }
-});
 
 // ───────── 盯網頁上的東西 ─────────
 // 兩種看法：

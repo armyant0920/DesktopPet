@@ -124,6 +124,8 @@ public static class FlowSchedule
                 return $"「{other}」" + (t.When switch { "failed" => "失敗之後", "any" => "結束之後", _ => "成功之後" });
             case FlowTriggerKind.Startup:
                 return "DesktopPet 開啟時";
+            case FlowTriggerKind.Files:
+                return "拖檔案給寵物" + (string.IsNullOrWhiteSpace(t.Pattern) ? "" : $"（{t.Pattern}）") + (t.EachFile ? "，每個檔案各跑一次" : "");
             default:
                 return "手動";
         }

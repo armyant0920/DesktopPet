@@ -124,9 +124,6 @@ $("pick").addEventListener("click", async () => {
   }
 });
 
-$("downloads").addEventListener("change", () => chrome.storage.local.set({ downloads: $("downloads").checked }));
-chrome.storage.local.get("downloads").then(({ downloads }) => { $("downloads").checked = downloads !== false; });
-
 $("save").addEventListener("click", async () => {
   const p = Number($("port").value);
   if (p > 0 && p < 65536) await chrome.storage.local.set({ port: p });

@@ -32,9 +32,20 @@ public sealed record FlowResult
     /// <summary>要確認的步驟可能有的風險。</summary>
     public IReadOnlyList<string> Risks { get; init; } = Array.Empty<string>();
     public TimeSpan Duration { get; init; }
+    /// <summary>每個檔案各跑一次：幾個檔案、幾個失敗、幾個略過（0 = 不是這種執行）。</summary>
+    public int Files { get; init; }
+    public int FilesFailed { get; init; }
+    public int FilesSkipped { get; init; }
 
     /// <summary>一句話的結果。</summary>
-    public string Summary => Status switch
+    public string Summary => Files > 0 && Status is FlowStatus.Ok or FlowStatus.Failed or FlowStatus.Skipped
+        ? $"{Files} 個檔案：" + string.Join("、", new[]
+            {
+                Files - FilesFailed - FilesSkipped > 0 ? $"{Files - FilesFailed - FilesSkipped} 個完成" : null,
+                FilesFailed > 0 ? $"{FilesFailed} 個失敗" : null,
+                FilesSkipped > 0 ? $"{FilesSkipped} 個略過" : null,
+            }.Where(x => x != null))
+        : Status switch
     {
         FlowStatus.Ok => Steps.LastOrDefault(s => s.Result != null)?.Result is { } r && r.LastLine.Length > 0
             ? "完成：" + Short(r.LastLine) : $"完成（{CommandRunner.Format(Duration)}）",
@@ -208,6 +219,68 @@ public static class FlowRunner
         }
     }
 
+    /// <summary>
+    /// 每個檔案各跑一次（拖檔案給寵物、<see cref="FlowTrigger.EachFile"/>）：一個檔案失敗不影響下一個；
+    /// 停止或要你確認時就不再繼續。步驟的名稱前面加上檔名。
+    /// </summary>
+    public static async Task<FlowResult> RunEachAsync(FlowDefinition flow, IReadOnlyList<string> files, Func<string, int, Dictionary<string, string>> varsFor,
+        FlowRunOptions? options = null, Action<int, string>? onFile = null, CancellationToken cancel = default)
+    {
+        var sw = Stopwatch.StartNew();
+        var steps = new List<FlowStepResult>();
+        int failed = 0, skipped = 0, done = 0;
+        string? failedStep = null;
+        FlowStatus? stop = null;
+        IReadOnlyList<string> risks = Array.Empty<string>();
+        var vars = FlowVars.New();
+        for (int i = 0; i < files.Count; i++)
+        {
+            var file = files[i];
+            var name = Path.GetFileName(file);
+            if (stop != null || cancel.IsCancellationRequested)
+            {
+                stop ??= FlowStatus.Cancelled;
+                continue;
+            }
+            onFile?.Invoke(i, file);
+            var r = await RunAsync(flow, varsFor(file, i), options, cancel);
+            done++;
+            vars = r.Vars;
+            foreach (var st in r.Steps) steps.Add(st with { Index = steps.Count, Name = $"{name}／{st.Name}" });
+            switch (r.Status)
+            {
+                case FlowStatus.Failed:
+                    failed++;
+                    failedStep ??= $"{name}／{r.FailedStep}";
+                    break;
+                case FlowStatus.Skipped:
+                    skipped++;
+                    break;
+                case FlowStatus.Cancelled:
+                    stop = FlowStatus.Cancelled;
+                    break;
+                case FlowStatus.NeedsConfirm:
+                    stop = FlowStatus.NeedsConfirm;
+                    failedStep = $"{name}／{r.FailedStep}";
+                    risks = r.Risks;
+                    break;
+            }
+        }
+        var status = stop ?? (failed > 0 ? FlowStatus.Failed : skipped == done && done > 0 ? FlowStatus.Skipped : FlowStatus.Ok);
+        return new FlowResult
+        {
+            Status = status,
+            Steps = steps,
+            Vars = vars,
+            FailedStep = failedStep,
+            Risks = risks,
+            Duration = sw.Elapsed,
+            Files = files.Count,
+            FilesFailed = failed,
+            FilesSkipped = skipped,
+        };
+    }
+
     /// <summary>還沒開始就看得出來的風險（設定裡寫死的指令；參數的值要執行時才知道）。</summary>
     public static List<(int Index, string Name, IReadOnlyList<string> Risks)> RiskySteps(FlowDefinition flow)
     {
@@ -265,4 +338,25 @@ public static class FlowRunner
         }
         return sb.ToString();
     }
+}
+
+/// <summary>流程結束時寵物要怎麼表現（什麼時候叫你）。</summary>
+public static class FlowNotify
+{
+    /// <summary>
+    /// 結束時的狀態；null = 不改（例如「結果和上次不一樣時叫我」又失敗了一次：還在冒汗的就繼續冒汗，你收掉了就不再吵你）。
+    /// <paramref name="lastVerdict"/> 是上一次的成功或失敗（<see cref="FlowState.LastVerdict"/>，這次之前的）。
+    /// </summary>
+    public static (JobState? State, string? Prefix) End(string notify, string? lastVerdict, FlowStatus status) => status switch
+    {
+        FlowStatus.Ok => notify switch
+        {
+            "failed" => (JobState.Idle, null),
+            "changed" => lastVerdict == "failed" ? (JobState.Done, "恢復正常：") : (JobState.Idle, null),
+            _ => (JobState.Done, null),
+        },
+        FlowStatus.Failed => notify == "changed" && lastVerdict == "failed" ? (null, "還是失敗：") : (JobState.Failed, null),
+        FlowStatus.NeedsConfirm => (JobState.NeedsYou, null),
+        _ => (JobState.Idle, null),
+    };
 }

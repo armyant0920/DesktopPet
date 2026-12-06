@@ -2,12 +2,11 @@
   "manifest_version": 3,
   "name": "DesktopPet 寵物小秘書",
   "short_name": "DesktopPet",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "讓桌面寵物替你看著瀏覽器：claude.ai 回覆完叫你、下載完成叫你、網頁上盯著的東西變了叫你；點寵物切回那個分頁。只連到這台電腦上的 DesktopPet。",
   "permissions": [
     "storage",
     "alarms",
-    "downloads",
     "scripting",
     "activeTab"
   ],

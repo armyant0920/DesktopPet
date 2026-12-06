@@ -171,7 +171,7 @@ internal sealed partial class PetApp
         Log.Info($"{host.Pet.Def.Name} 住進 {win.FolderPath}");
         if (!already)
             ShowBalloon($"{host.Pet.Def.Name}住進了「{win.Title}」",
-                "以後只有打開這個資料夾時才會出現。\n右鍵點牠：在這個資料夾裡找檔案、整理檔案，或搬回桌面。");
+                "以後只有打開這個資料夾時才會出現。\n右鍵點牠：在這個資料夾裡找檔案，或搬回桌面。");
     }
 
     /// <summary>搬回桌面（變回一般的桌面寵物）。</summary>

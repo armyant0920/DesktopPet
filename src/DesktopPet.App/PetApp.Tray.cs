@@ -13,7 +13,6 @@ internal sealed partial class PetApp
     private ContextMenuStrip _trayMenu = null!;
     private ToolStripMenuItem _miVisible = null!, _miFocus = null!, _miIcons = null!, _miWindows = null!, _miFullscreen = null!, _miAutostart = null!, _miDebug = null!;
     private ToolStripMenuItem _miAdd = null!, _miPets = null!, _miSize = null!;
-    private ToolStripMenuItem _miUndo = null!, _miDropOrganize = null!;
     private readonly Dictionary<string, Image> _thumbs = new();
     private ContextMenuStrip? _petMenu;
 
@@ -32,17 +31,8 @@ internal sealed partial class PetApp
             _miSize.DropDownItems.Add(Item(label, () => SetSize(null, level)));
 
         var miSearch = Item("搜尋檔案…", () => ShowSearch(), _settings.Hotkeys.Search);
-        var miOrganize = Item("整理桌面…", () => ShowOrganize());
-        _miUndo = Item("復原上次整理", UndoLastOrganize);
-        var miOpenBox = Item("開啟收納資料夾", OpenOrganizeFolder);
 
         var settings = new ToolStripMenuItem("設定");
-        _miDropOrganize = Item("把檔案拖到寵物身上時自動收納", () =>
-        {
-            _settings.Features.DropToOrganize = !_settings.Features.DropToOrganize;
-            _settings.Save();
-            UpdateTrayChecks();
-        });
         _miIcons = Item("可以站在桌面圖示上", () => SetIconsArePlatforms(!_settings.IconsArePlatforms));
         _miWindows = Item("和資料夾視窗互動（爬上去、住進資料夾）", () => SetWindowsArePlatforms(!_settings.WindowsArePlatforms));
         _miFullscreen = Item("全螢幕程式執行時自動隱藏", () => SetHideWhenFullscreen(!_settings.HideWhenFullscreen));
@@ -55,7 +45,7 @@ internal sealed partial class PetApp
         });
         settings.DropDownItems.AddRange(new ToolStripItem[]
         {
-            _miMakeWay, _miIcons, _miWindows, _miFullscreen, _miDropOrganize, _miAutostart, new ToolStripSeparator(),
+            _miMakeWay, _miIcons, _miWindows, _miFullscreen, _miAutostart, new ToolStripSeparator(),
             Item("開啟設定檔 settings.json", () => { _settings.Save(); OpenPath(AppPaths.SettingsFile); }),
         });
 
@@ -76,7 +66,7 @@ internal sealed partial class PetApp
         {
             header, new ToolStripSeparator(),
             _miVisible, _miFocus, miSummon, new ToolStripSeparator(),
-            JobsTrayMenu(), FlowsTrayMenu(), miSearch, miOrganize, _miUndo, miOpenBox, new ToolStripSeparator(),
+            JobsTrayMenu(), FlowsTrayMenu(), miSearch, new ToolStripSeparator(),
             _miAdd, _miPets, _miSize, AreaMenuAll(), miStudio, new ToolStripSeparator(),
             settings, dev, new ToolStripSeparator(),
             Item("結束", Quit),
@@ -245,18 +235,13 @@ internal sealed partial class PetApp
             // 住在資料夾裡：功能都只針對這個資料夾
             string name = FolderName(home);
             menu.Items.Add(Item($"在「{name}」裡找檔案…", () => ShowSearch(host, home)));
-            menu.Items.Add(Item($"整理「{name}」…", () => ShowOrganize(home, host)));
             menu.Items.Add(Item($"打開「{name}」", () => OpenPath(home)));
             menu.Items.Add(Item("搜尋所有檔案…", () => ShowSearch(host), _settings.Hotkeys.Search));
         }
         else
         {
             menu.Items.Add(Item("幫我找檔案…", () => ShowSearch(host), _settings.Hotkeys.Search));
-            menu.Items.Add(Item("整理桌面…", () => ShowOrganize(null, host)));
         }
-        var undo = Item("復原上次整理", UndoLastOrganize);
-        undo.Enabled = CanUndo();
-        menu.Items.Add(undo);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.AddRange(PetActions(host).ToArray());
         menu.Items.Add(new ToolStripSeparator());
@@ -287,8 +272,6 @@ internal sealed partial class PetApp
         _miFullscreen.Checked = _settings.HideWhenFullscreen;
         _miMakeWay.Checked = _settings.MakeWayWhileTyping;
         _miDebug.Checked = _settings.DebugOverlay;
-        _miDropOrganize.Checked = _settings.Features.DropToOrganize;
-        _miUndo.Enabled = CanUndo();
         try { _miAutostart.Checked = Autostart.IsEnabled; } catch { _miAutostart.Enabled = false; }
         for (int i = 0; i < _miSize.DropDownItems.Count; i++)
             ((ToolStripMenuItem)_miSize.DropDownItems[i]).Checked = AppSettings.SizeLevels[i].Level == _settings.Size;

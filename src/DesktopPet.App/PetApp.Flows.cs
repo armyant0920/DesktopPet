@@ -46,7 +46,19 @@ internal sealed partial class PetApp
         public volatile bool Talks;
         public DateTime Started;
         public DateTime Heartbeat;
+        /// <summary>每個檔案各跑一次：第幾個、共幾個（進度條用）。</summary>
+        public int FileIndex, FileCount;
+        /// <summary>你叫哪一隻做的（寵物選單的「交給我做」、把檔案拖給牠）；null = 交給有空的寵物。</summary>
+        public PetHost? By;
+        /// <summary>上次怎麼開始的（小卡的「再跑一次」用同樣的檔案、同一隻寵物）。</summary>
+        public FlowStart? Last;
     }
+
+    /// <summary>一次執行怎麼開始：為什麼、前一個流程帶過來的值、交給寵物的檔案。</summary>
+    private sealed record FlowStart(string Reason, Dictionary<string, string>? Extra = null, IReadOnlyList<string>? Files = null);
+
+    /// <summary>腳本資料夾裡的腳本臨時變成的一步流程（不存進 flows.json）。</summary>
+    private readonly Dictionary<string, FlowDefinition> _scriptFlows = new();
 
     /// <summary>盯著一個資料夾：檔案系統的通知（本機）＋定時重新掃描（網路磁碟不一定有通知）。</summary>
     private sealed class FolderWatch : IDisposable
@@ -77,6 +89,7 @@ internal sealed partial class PetApp
     {
         _flowsStarted = DateTime.Now;
         LoadFlows();
+        MigrateCommands();
         int i = 0;
         foreach (var f in _flows.Where(f => f.Enabled && f.Trigger.Kind == FlowTriggerKind.Startup && !StateOf(f).Finished))
             _flowDue[f.Id] = (DateTime.Now.AddSeconds(5 + 2 * i++), "startup", null);
@@ -115,6 +128,7 @@ internal sealed partial class PetApp
         try { FlowStore.SaveFlows(FlowsFile, _flows); _flowsError = null; }
         catch (Exception ex) { Log.Error("儲存流程", ex); }
         SaveFlowState();
+        _flowManager?.RefreshList();
     }
 
     private void SaveFlowState()
@@ -130,6 +144,7 @@ internal sealed partial class PetApp
     private void ShutdownFlows()
     {
         foreach (var r in _flowRuns.Values) r.Cts?.Cancel();
+        _flowManager?.Close();
         foreach (var w in _folderWatches.Values) w.Dispose();
         _folderWatches.Clear();
         SaveFlowState();
@@ -284,7 +299,7 @@ internal sealed partial class PetApp
         var key = FlowKey(f);
         if (m != null)
         {
-            double? progress = m.Progress is { } p && run.Steps > 0 ? (run.Step + Math.Clamp(p, 0, 1)) / run.Steps : null;
+            double? progress = m.Progress is { } p ? Overall(run, run.Step, p) : null;
             _jobs.Apply(new JobSignal(key, JobKind.Flow, m.State) { Text = m.Text, Progress = progress, Title = m.Title });
             run.Heartbeat = now;
         }
@@ -308,8 +323,14 @@ internal sealed partial class PetApp
     /// 開始一個流程。<paramref name="manual"/> = 你叫的：有風險的步驟會先問你；
     /// 自動開始的（定時、資料夾、接在後面、開啟時）不能問，有風險的步驟就停下來等你。
     /// </summary>
-    private async void RunFlow(FlowDefinition f, string reason, Dictionary<string, string>? extra = null, bool manual = false)
+    private void RunFlow(FlowDefinition f, string reason, Dictionary<string, string>? extra = null, bool manual = false, PetHost? by = null)
+        => StartFlow(f, new FlowStart(reason, extra), manual, by);
+
+    private async void StartFlow(FlowDefinition f, FlowStart start, bool manual, PetHost? by)
     {
+        var reason = start.Reason;
+        var extra = start.Extra;
+        var files = start.Files;
         if (f.Steps.Count == 0) return;
         if (!_flowRuns.TryGetValue(f.Id, out var run)) _flowRuns[f.Id] = run = new FlowRun();
         if (run.Running)
@@ -349,21 +370,27 @@ internal sealed partial class PetApp
         run.StepName = f.Steps[0].DisplayName(0);
         run.Latest = run.Shown = null;
         run.Talks = false;
+        run.By = by is { } b && _pets.Contains(b) ? b : null;
+        run.Last = start;
+        run.FileIndex = 0;
+        run.FileCount = files != null && f.Trigger.EachFile && files.Count > 1 ? files.Count : 0;
         lock (run) run.Marker = null;
         state.LastRun = now;
         SaveFlowState();
 
-        var vars = FlowVars.Start(f, state, reason, now, extra);
+        var filesList = files is { Count: > 0 } ? WriteFilesList(f, files, now) : null;
+        var vars = FlowVars.Start(f, state, reason, now, extra, files, filesList);
         int runNumber = state.Runs + 1;
-        _jobs.Apply(new JobSignal(key, JobKind.Flow, JobState.Working)
+        // 背景執行：跑的時候不讓寵物擺出在忙的樣子（之前還沒收掉的結果照樣更新文字）
+        _jobs.Apply(new JobSignal(key, JobKind.Flow, f.Background ? null : JobState.Working)
         {
-            Title = f.Name, Pet = f.Pet ?? "", Group = key, Progress = 0,
-            Text = $"開始（{FlowVars.ReasonName(reason)}）",
+            Title = f.Name, Pet = run.By?.Pet.Def.Id ?? f.Pet ?? "", Group = key, Progress = 0,
+            Text = $"開始（{FlowVars.ReasonName(reason)}）" + (files is { Count: > 0 } ? $"：{files.Count} 個檔案" : ""),
             Detail = $"{FlowVars.ReasonName(reason)}開始，{now:HH:mm}\n\n" + string.Join("\n", f.Steps.Select((s, i) => $"{i + 1}. {s.DisplayName(i)}\n> {s.Command}")),
-        });
-        Log.Info($"流程「{f.Name}」開始（{FlowVars.ReasonName(reason)}，第 {runNumber} 次）");
+        }, f.Background ? null : run.By?.WorkerKey);
+        Log.Info($"流程「{f.Name}」開始（{FlowVars.ReasonName(reason)}，第 {runNumber} 次）" + (files is { Count: > 0 } ? $"，{files.Count} 個檔案" : ""));
 
-        var folder = f.Trigger.Kind == FlowTriggerKind.Folder && vars.GetValueOrDefault("folder") is { Length: > 0 } wf && Directory.Exists(wf)
+        var folder = (f.Trigger.Kind == FlowTriggerKind.Folder || files is { Count: > 0 }) && vars.GetValueOrDefault("folder") is { Length: > 0 } wf && Directory.Exists(wf)
             ? wf : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var options = new FlowRunOptions
         {
@@ -378,9 +405,10 @@ internal sealed partial class PetApp
                 run.StepName = step.DisplayName(i);
                 run.Talks = false;
                 run.Latest = run.Shown = null;
-                _jobs.Apply(new JobSignal(key, JobKind.Flow, JobState.Working)
+                var where = run.FileCount > 0 ? $"第 {run.FileIndex + 1}/{run.FileCount} 個檔案，" : "";
+                _jobs.Apply(new JobSignal(key, JobKind.Flow, f.Background ? null : JobState.Working)
                 {
-                    Text = $"步驟 {i + 1}/{run.Steps}：{run.StepName}", Progress = (double)i / run.Steps,
+                    Text = $"{where}步驟 {i + 1}/{run.Steps}：{run.StepName}", Progress = Overall(run, i, 0),
                 });
             }, null),
             OnLine = line => { if (line.Trim().Length > 0) run.Latest = line.Trim(); },
@@ -403,7 +431,11 @@ internal sealed partial class PetApp
         FlowResult r;
         try
         {
-            r = await FlowRunner.RunAsync(f, vars, options, run.Cts.Token);
+            if (run.FileCount > 0)
+                r = await FlowRunner.RunEachAsync(f, files!, (file, _) => FlowVars.Start(f, state, reason, now, extra, new[] { file }, filesList),
+                    options, (i, _) => _ui.Post(_ => run.FileIndex = i, null), run.Cts.Token);
+            else
+                r = await FlowRunner.RunAsync(f, vars, options, run.Cts.Token);
         }
         catch (Exception ex)
         {
@@ -418,11 +450,40 @@ internal sealed partial class PetApp
         FinishFlow(f, run, r, reason, runNumber, now);
     }
 
+    /// <summary>整個流程的進度（每個檔案各跑一次時，算進第幾個檔案）。</summary>
+    private static double Overall(FlowRun run, int step, double within)
+    {
+        double p = run.Steps > 0 ? (step + Math.Clamp(within, 0, 1)) / run.Steps : 0;
+        return run.FileCount > 0 ? (run.FileIndex + p) / run.FileCount : p;
+    }
+
+    /// <summary>交給寵物的檔案寫成清單（一行一個，UTF-8），給 {files_list}；一週前的清單順便清掉。</summary>
+    private static string? WriteFilesList(FlowDefinition f, IReadOnlyList<string> files, DateTime now)
+    {
+        try
+        {
+            var dir = Path.Combine(AppPaths.LocalData, "flow-files");
+            Directory.CreateDirectory(dir);
+            foreach (var old in Directory.EnumerateFiles(dir, "*.txt"))
+                if (now - File.GetLastWriteTime(old) > TimeSpan.FromDays(7)) try { File.Delete(old); } catch { }
+            var path = Path.Combine(dir, $"{SafeFileName(f.Name)}-{now:yyyyMMdd-HHmmss-fff}.txt");
+            File.WriteAllLines(path, files, new UTF8Encoding(false));
+            return path;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("寫檔案清單", ex);
+            return null;
+        }
+    }
+
     private static string Trim會(string r) => r.StartsWith("會", StringComparison.Ordinal) ? r[1..] : r;
 
     private void FinishFlow(FlowDefinition f, FlowRun run, FlowResult r, string reason, int runNumber, DateTime started)
     {
         var state = StateOf(f);
+        var lastVerdict = state.LastVerdict;
+        if (r.Status is FlowStatus.Ok or FlowStatus.Failed) state.LastVerdict = r.Status == FlowStatus.Ok ? "ok" : "failed";
         state.LastResult = r.Status.ToString().ToLowerInvariant();
         state.LastSummary = r.Summary;
         if (r.Status == FlowStatus.Ok)
@@ -466,18 +527,15 @@ internal sealed partial class PetApp
             }, TaskScheduler.Default);
         }
 
-        var end = r.Status switch
-        {
-            FlowStatus.Ok => f.Notify == "failed" ? JobState.Idle : JobState.Done,
-            FlowStatus.Failed => JobState.Failed,
-            FlowStatus.NeedsConfirm => JobState.NeedsYou,
-            _ => JobState.Idle,
-        };
+        // 什麼時候叫你：每次、失敗時、結果和上次不一樣時（null = 狀態不變：還在叫的繼續，收掉了就不再吵你）
+        var (end, prefix) = FlowNotify.End(f.Notify, lastVerdict, r.Status);
+        bool calls = end is JobState.Done or JobState.Failed or JobState.NeedsYou;
+        var by = run.By is { } b && _pets.Contains(b) && calls ? b : null;
         _jobs.Apply(new JobSignal(FlowKey(f), JobKind.Flow, end)
         {
-            Title = f.Name, Pet = f.Pet ?? "", Text = r.Summary, Progress = null,
+            Title = f.Name, Pet = run.By?.Pet.Def.Id ?? f.Pet ?? "", Text = prefix + r.Summary, Progress = null,
             Detail = FlowRunner.Detail(f, r, reason, started),
-        });
+        }, by?.WorkerKey);
 
         // 接在後面的流程
         if (r.Status is FlowStatus.Ok or FlowStatus.Failed)
@@ -510,8 +568,11 @@ internal sealed partial class PetApp
     // ───────── 小卡、選單 ─────────
 
     private FlowDefinition? FlowOfJob(Job job)
-        => job.Kind == JobKind.Flow && job.Key.StartsWith("flow:", StringComparison.Ordinal)
-            ? _flows.FirstOrDefault(f => f.Id == job.Key[5..]) : null;
+    {
+        if (job.Kind != JobKind.Flow || !job.Key.StartsWith("flow:", StringComparison.Ordinal)) return null;
+        var id = job.Key[5..];
+        return _flows.FirstOrDefault(f => f.Id == id) ?? _scriptFlows.GetValueOrDefault(id);
+    }
 
     private void AddFlowCardActions(Job job, List<(string, Action)> list)
     {
@@ -519,8 +580,14 @@ internal sealed partial class PetApp
         void Hide() => _card?.Hide();
         var run = _flowRuns.GetValueOrDefault(f.Id);
         if (run is { Running: true }) list.Add(("停止", () => StopFlow(f)));
-        else list.Add((FlowRunner.RiskySteps(f).Count > 0 || run is { WaitingConfirm: true } ? "執行（會先確認）" : "再跑一次", () => RunFlow(f, "manual", manual: true)));
-        list.Add(("修改流程…", () => { Hide(); EditFlow(f); }));
+        else
+        {
+            var label = FlowRunner.RiskySteps(f).Count > 0 || run is { WaitingConfirm: true } ? "執行（會先確認）" : "再跑一次";
+            // 同樣的檔案、同一隻寵物再跑一次
+            if (run?.Last is { Files.Count: > 0 } last) list.Add((label, () => StartFlow(f, last with { Extra = null }, manual: true, run.By)));
+            else list.Add((label, () => RunNow(f, run?.By)));
+        }
+        if (_flows.Contains(f)) list.Add(("修改流程…", () => { Hide(); EditFlow(f); }));
         list.Add(("執行紀錄", () => OpenFlowLog()));
     }
 
@@ -536,6 +603,8 @@ internal sealed partial class PetApp
     private void FillFlowsTrayMenu(ToolStripMenuItem menu)
     {
         menu.DropDownItems.Clear();
+        menu.DropDownItems.Add(Item("管理流程…", ShowFlowManager));
+        menu.DropDownItems.Add(new ToolStripSeparator());
         if (_flowsError != null)
             menu.DropDownItems.Add(new ToolStripMenuItem("⚠ flows.json 讀不出來（已備份）") { Enabled = false });
         if (_flows.Count == 0)
@@ -548,14 +617,9 @@ internal sealed partial class PetApp
             mi.DropDownItems.Add(new ToolStripMenuItem(FlowStatusLine(f, run)) { Enabled = false });
             mi.DropDownItems.Add(new ToolStripSeparator());
             if (run is { Running: true }) mi.DropDownItems.Add(Item("停止", () => StopFlow(f)));
-            else mi.DropDownItems.Add(Item("現在執行" + (FlowRunner.RiskySteps(f).Count > 0 ? "（會先確認）" : ""), () => RunFlow(f, "manual", manual: true)));
+            else mi.DropDownItems.Add(Item(RunLabel(f), () => RunNow(f, null)));
             mi.DropDownItems.Add(Item("修改…", () => EditFlow(f)));
-            var enabled = Item("啟用（自動開始）", () =>
-            {
-                f.Enabled = !f.Enabled;
-                if (!f.Enabled) _flowDue.Remove(f.Id);
-                SaveFlows();
-            });
+            var enabled = Item("啟用（自動開始）", () => ToggleFlow(f));
             enabled.Checked = f.Enabled;
             mi.DropDownItems.Add(enabled);
             mi.DropDownItems.Add(Item("重設（下次當作第一次）…", () => ResetFlow(f)));
@@ -568,6 +632,7 @@ internal sealed partial class PetApp
         menu.DropDownItems.Add(Item("匯入流程…", ImportFlows));
         if (_flows.Count > 1) menu.DropDownItems.Add(Item("全部匯出…", () => ExportFlows(_flows)));
         menu.DropDownItems.Add(Item("打開執行紀錄", OpenFlowLog));
+        menu.DropDownItems.Add(Item("打開腳本資料夾", OpenScriptsFolder));
         menu.DropDownItems.Add(Item("開啟 flows.json", () =>
         {
             if (!File.Exists(FlowsFile)) SaveFlows();
@@ -605,9 +670,9 @@ internal sealed partial class PetApp
         => _pets.Where(h => !h.Temporary).Select(h => (h.Pet.Def.Id, h.Pet.Def.Name)).Distinct()
             .Select(x => ((string?)x.Id, x.Name)).ToList();
 
-    private void EditFlow(FlowDefinition? current)
+    private void EditFlow(FlowDefinition? current, FlowDefinition? template = null)
     {
-        var draft = current?.Clone() ?? new FlowDefinition();
+        var draft = current?.Clone() ?? template ?? new FlowDefinition();
         using var dlg = new FlowDialog(draft, _flows, FlowPetChoices(), current == null);
         if (dlg.ShowDialog() != DialogResult.OK) return;
         var f = dlg.Result;
@@ -628,7 +693,8 @@ internal sealed partial class PetApp
         }
         _flowDue.Remove(f.Id);
         SaveFlows();
-        if (dlg.RunNow) RunFlow(f, "manual", manual: true);
+        _flowManager?.RefreshList();
+        if (dlg.RunNow) RunNow(f, null);
         else if (f.Trigger.Kind == FlowTriggerKind.Startup && f.Enabled && current == null)
             ShowBalloon("流程", $"「{f.Name}」下次開啟 DesktopPet 時會開始。");
     }
@@ -725,6 +791,268 @@ internal sealed partial class PetApp
             Directory.CreateDirectory(AppPaths.LocalData);
             OpenPath(AppPaths.LocalData);
         }
+    }
+
+    // ───────── 舊的「幫我跑指令」 ─────────
+
+    /// <summary>舊版存在寵物身上的指令轉成一步的流程（交給同一種寵物），之後就從流程管理。</summary>
+    private void MigrateCommands()
+    {
+        if (_flowsError != null) return; // flows.json 讀不出來：先不要動
+        var moved = new List<string>();
+        foreach (var e in _settings.Pets)
+        {
+            if (e.Command is not { } c) continue;
+            if (!string.IsNullOrWhiteSpace(c.Command))
+            {
+                var f = FlowStore.FromLegacyCommand(c.Command, c.Folder, c.RepeatMinutes, c.TimeoutMinutes, c.AutoStart, c.Notify, e.Id);
+                _flows.Add(f);
+                StateOf(f);
+                moved.Add(f.Name);
+            }
+            e.Command = null;
+        }
+        if (moved.Count == 0) return;
+        SaveFlows();
+        _settings.Save();
+        Log.Info($"「幫我跑指令」轉成流程：{string.Join("、", moved)}");
+        ShowBalloon("指令搬到「流程」了", $"{string.Join("、", moved.Take(3))}{(moved.Count > 3 ? "…" : "")}\n系統匣 →「流程」→「管理流程…」可以修改、交給別隻寵物。");
+    }
+
+    // ───────── 執行：手動、交給某隻寵物 ─────────
+
+    private static string RunLabel(FlowDefinition f)
+        => f.Trigger.Kind == FlowTriggerKind.Files ? "選檔案執行…"
+            : "現在執行" + (FlowRunner.RiskySteps(f).Count > 0 ? "（會先確認）" : "");
+
+    /// <summary>你叫的：處理檔案的流程先選檔案；有風險的步驟會先問你。<paramref name="by"/> = 交給這隻寵物。</summary>
+    private void RunNow(FlowDefinition f, PetHost? by)
+    {
+        if (f.Trigger.Kind == FlowTriggerKind.Files)
+        {
+            using var dlg = new OpenFileDialog { Title = $"選擇要交給「{f.Name}」的檔案", Multiselect = true, CheckFileExists = true };
+            if (dlg.ShowDialog() != DialogResult.OK || dlg.FileNames.Length == 0) return;
+            StartFlow(f, new FlowStart("files", null, Matching(f, dlg.FileNames)), manual: true, by);
+            return;
+        }
+        RunFlow(f, "manual", manual: true, by: by);
+    }
+
+    private static List<string> Matching(FlowDefinition f, IEnumerable<string> files)
+        => files.Where(x => FolderSignature.Matches(Path.GetFileName(x.TrimEnd('\\', '/')), f.Trigger.Pattern)).ToList();
+
+    private void ToggleFlow(FlowDefinition f)
+    {
+        f.Enabled = !f.Enabled;
+        if (!f.Enabled) _flowDue.Remove(f.Id);
+        SaveFlows();
+    }
+
+    private void DuplicateFlow(FlowDefinition f)
+    {
+        var copy = f.Clone();
+        copy.Id = FlowDefinition.NewId();
+        copy.Name = f.Name + "（複本）";
+        copy.Enabled = false; // 複本先停用：改好再啟用，不會和原本的一起跑
+        _flows.Insert(_flows.IndexOf(f) + 1, copy);
+        StateOf(copy);
+        SaveFlows();
+    }
+
+    /// <summary>寵物右鍵「工作」→「交給我做」：任何流程、腳本資料夾裡的腳本，都可以叫這一隻現在做。</summary>
+    private ToolStripMenuItem GiveWorkMenu(PetHost h)
+    {
+        var menu = new ToolStripMenuItem("交給我做");
+        menu.DropDownItems.Add(new ToolStripMenuItem("…"));
+        menu.DropDownOpening += (_, _) =>
+        {
+            menu.DropDownItems.Clear();
+            foreach (var flow in _flows)
+            {
+                var f = flow;
+                var run = _flowRuns.GetValueOrDefault(f.Id);
+                if (run is { Running: true })
+                    menu.DropDownItems.Add(new ToolStripMenuItem($"▶ {f.Name}（{run.By?.Pet.Def.Name ?? "別隻"}正在做）") { Enabled = false });
+                else
+                    menu.DropDownItems.Add(Item(f.Name + (f.Trigger.Kind == FlowTriggerKind.Files ? "（選檔案）…" : FlowRunner.RiskySteps(f).Count > 0 ? "（會先確認）" : ""), () => RunNow(f, h)));
+            }
+            if (_flows.Count > 0) menu.DropDownItems.Add(new ToolStripSeparator());
+            AddScriptItems(menu.DropDownItems, e => RunScript(e, h, null));
+            menu.DropDownItems.Add(new ToolStripSeparator());
+            menu.DropDownItems.Add(Item("新增流程…", () => EditFlow(null, new FlowDefinition { Pet = h.Pet.Def.Id })));
+            menu.DropDownItems.Add(Item("管理流程…", ShowFlowManager));
+        };
+        return menu;
+    }
+
+    // ───────── 腳本資料夾 ─────────
+
+    private string ScriptsFolder => string.IsNullOrWhiteSpace(_settings.Jobs.ScriptsFolder)
+        ? Path.Combine(AppPaths.RoamingData, "scripts")
+        : Environment.ExpandEnvironmentVariables(_settings.Jobs.ScriptsFolder);
+
+    /// <summary>腳本資料夾的腳本加進選單（子資料夾變成子選單）。</summary>
+    private void AddScriptItems(ToolStripItemCollection items, Action<ScriptEntry> onPick)
+    {
+        var scripts = ScriptLibrary.List(ScriptsFolder);
+        if (scripts.Count == 0)
+            items.Add(new ToolStripMenuItem("（腳本資料夾是空的）") { Enabled = false });
+        var top = new ToolStripMenuItem("腳本");
+        foreach (var group in scripts.GroupBy(e => e.Group))
+        {
+            var target = group.Key.Length == 0 ? top.DropDownItems : ((ToolStripMenuItem)top.DropDownItems.Add(group.Key)).DropDownItems;
+            foreach (var entry in group)
+            {
+                var e = entry;
+                target.Add(Item(e.Name, () => onPick(e)));
+            }
+        }
+        if (top.DropDownItems.Count > 0) items.Add(top);
+        items.Add(Item("打開腳本資料夾", OpenScriptsFolder));
+    }
+
+    /// <summary>腳本資料夾裡的腳本：臨時的一步流程，交給這一隻（有檔案的話接在指令後面 = {files}）。</summary>
+    private void RunScript(ScriptEntry e, PetHost? by, IReadOnlyList<string>? files)
+    {
+        if (ScriptLibrary.FlowFor(e.Path, files is { Count: > 0 } ? "{files}" : null) is not { } f) return;
+        if (_scriptFlows.TryGetValue(f.Id, out var existing) && _flowRuns.GetValueOrDefault(f.Id) is { Running: true })
+        {
+            ShowBalloon(existing.Name, "這個腳本還在跑。");
+            return;
+        }
+        _scriptFlows[f.Id] = f;
+        StartFlow(f, new FlowStart(files is { Count: > 0 } ? "files" : "manual", null, files), manual: true, by);
+    }
+
+    private void OpenScriptsFolder()
+    {
+        var dir = ScriptsFolder;
+        try
+        {
+            if (!Directory.Exists(dir))
+            {
+                Directory.CreateDirectory(dir);
+                File.WriteAllText(Path.Combine(dir, "說明.txt"),
+                    "把你的腳本（.bat、.cmd、.ps1、.py、.js、.vbs、.exe）放在這裡：\r\n"
+                    + "・右鍵寵物 →「工作」→「交給我做」→「腳本」就能叫牠跑，結果寵物會告訴你。\r\n"
+                    + "・把檔案拖給寵物 →「交給腳本」：檔案的路徑會接在指令後面（每個都加了引號）。\r\n"
+                    + "・可以用子資料夾分類；底線（_）開頭的檔案和資料夾不會列出來（放共用的模組）。\r\n"
+                    + "・腳本印出 ::pet progress 40、::pet needs-you 請確認 之類的一行，就能跟寵物說話。\r\n"
+                    + "・要定時、資料夾有變化就跑、串接好幾個腳本：系統匣 →「流程」→「管理流程…」。\r\n"
+                    + "・想用別的資料夾（例如你原本集中管理腳本的地方）：「管理流程…」→「腳本資料夾…」。\r\n",
+                    new UTF8Encoding(true));
+            }
+            OpenPath(dir);
+        }
+        catch (Exception ex)
+        {
+            AskTopmost($"沒辦法打開腳本資料夾：{dir}\n{ex.Message}", "腳本資料夾", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
+    private void ChooseScriptsFolder()
+    {
+        using var dlg = new FolderBrowserDialog { Description = "腳本資料夾（放 .bat、.ps1、.py… 的地方）", UseDescriptionForTitle = true };
+        if (Directory.Exists(ScriptsFolder)) dlg.SelectedPath = ScriptsFolder;
+        if (dlg.ShowDialog() != DialogResult.OK) return;
+        _settings.Jobs.ScriptsFolder = dlg.SelectedPath;
+        _settings.Save();
+        _flowManager?.RefreshList();
+    }
+
+    // ───────── 把檔案拖給寵物 ─────────
+
+    /// <summary>
+    /// 檔案拖到寵物身上：寵物不搬、不改檔案，只問你要交給哪個流程或腳本（檔案的路徑變成 {file}、{files}、{files_list}）。
+    /// </summary>
+    private void GiveFiles(PetHost host, string[] files)
+    {
+        host.Pet.React("catch", null, "happy");
+        var menu = new ContextMenuStrip { ShowImageMargin = false };
+        var names = files.Length == 1 ? $"「{Path.GetFileName(files[0].TrimEnd('\\', '/'))}」" : $" {files.Length} 個檔案";
+        menu.Items.Add(new ToolStripMenuItem($"把{names}交給{host.Pet.Def.Name}…") { Enabled = false });
+        menu.Items.Add(new ToolStripSeparator());
+        int offered = 0;
+        foreach (var flow in _flows.Where(x => x.Trigger.Kind == FlowTriggerKind.Files))
+        {
+            var f = flow;
+            var match = Matching(f, files);
+            if (match.Count == 0) continue;
+            offered++;
+            var text = f.Name + (match.Count < files.Length ? $"（{match.Count} 個符合）" : "");
+            if (_flowRuns.GetValueOrDefault(f.Id) is { Running: true })
+                menu.Items.Add(new ToolStripMenuItem(text + "　— 還在跑") { Enabled = false });
+            else
+                menu.Items.Add(Item(text, () => StartFlow(f, new FlowStart("files", null, match), manual: true, host)));
+        }
+        if (offered == 0)
+            menu.Items.Add(new ToolStripMenuItem("（還沒有處理這種檔案的流程）") { Enabled = false });
+        var scripts = new ToolStripMenuItem("交給腳本");
+        AddScriptItems(scripts.DropDownItems, e => RunScript(e, host, files));
+        menu.Items.Add(scripts);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(Item("新增處理檔案的流程…", () => EditFlow(null, new FlowDefinition
+        {
+            Pet = host.Pet.Def.Id,
+            Trigger = new FlowTrigger { Kind = FlowTriggerKind.Files, Pattern = PatternOf(files) },
+        })));
+        menu.Items.Add(Item("複製路徑", () =>
+        {
+            try { Clipboard.SetText(string.Join(Environment.NewLine, files)); }
+            catch (Exception ex) { Log.Error("複製到剪貼簿", ex); }
+        }));
+        menu.Closed += (_, _) => _ui.Post(_ => menu.Dispose(), null);
+        Native.SetForegroundWindow(host.Window.Handle);
+        menu.Show(Control.MousePosition);
+    }
+
+    /// <summary>新增流程時預先填好的檔案條件：拖過來的檔案的副檔名（"*.pdf;*.xlsx"）。</summary>
+    private static string? PatternOf(IEnumerable<string> files)
+    {
+        var exts = files.Select(f => Path.GetExtension(f).ToLowerInvariant()).Where(e => e.Length > 1).Distinct().Take(5).ToList();
+        return exts.Count == 0 ? null : string.Join(";", exts.Select(e => "*" + e));
+    }
+
+    // ───────── 管理流程的視窗 ─────────
+
+    private FlowManagerWindow? _flowManager;
+
+    private void ShowFlowManager()
+    {
+        if (_flowManager is { IsDisposed: false })
+        {
+            _flowManager.Activate();
+            return;
+        }
+        var w = new FlowManagerWindow(new FlowManagerWindow.Actions
+        {
+            Flows = () => _flows,
+            Line = f => (FlowSchedule.Describe(f.Trigger, FlowName),
+                f.Pet is { } id ? _library.Get(id)?.Name ?? id : "有空的寵物",
+                FlowStatusLine(f, _flowRuns.GetValueOrDefault(f.Id)),
+                _flowRuns.GetValueOrDefault(f.Id) is { Running: true }),
+            Add = () => EditFlow(null),
+            Edit = f => EditFlow(f),
+            Duplicate = DuplicateFlow,
+            Delete = DeleteFlow,
+            Toggle = ToggleFlow,
+            Run = f =>
+            {
+                if (_flowRuns.GetValueOrDefault(f.Id) is { Running: true }) StopFlow(f);
+                else RunNow(f, null);
+            },
+            Reset = ResetFlow,
+            Export = list => ExportFlows(list),
+            Import = ImportFlows,
+            OpenLog = OpenFlowLog,
+            OpenScripts = OpenScriptsFolder,
+            ChooseScripts = ChooseScriptsFolder,
+            ScriptsFolder = () => ScriptsFolder,
+        });
+        w.FormClosed += (_, _) => { if (_flowManager == w) _flowManager = null; };
+        _flowManager = w;
+        w.Show();
+        Native.SetForegroundWindow(w.Handle);
     }
 
     private IEnumerable<string> FlowDebugLines()

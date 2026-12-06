@@ -435,4 +435,123 @@ public class FlowTests
         Assert.NotEmpty(CommandSafety.Risks(@"robocopy ""{folder}"" D:\out /MIR"));
         Assert.NotEmpty(CommandSafety.Risks(@"echo {run} > D:\last.txt"));
     }
+
+    // ───────── 交給寵物的檔案 ─────────
+
+    [Fact]
+    public async Task FilesGivenToThePetBecomeParameters()
+    {
+        var f = Flow("convert.exe {files} --list \"{files_list}\" --count {count} --in \"{folder}\"");
+        f.Trigger = new FlowTrigger { Kind = FlowTriggerKind.Files };
+        var dir = Path.Combine(Path.GetTempPath(), "報價");
+        var files = new[] { Path.Combine(dir, "a.xlsx"), Path.Combine(dir, "b 單.xlsx") };
+        var v = FlowVars.Start(f, new FlowState(), "files", DateTime.Now, files: files, filesList: "list.txt");
+        var fake = new Fake();
+        var r = await FlowRunner.RunAsync(f, v, new FlowRunOptions { Run = fake.Run });
+        Assert.Equal(FlowStatus.Ok, r.Status);
+        Assert.Equal($"convert.exe \"{files[0]}\" \"{files[1]}\" --list \"list.txt\" --count 2 --in \"{dir}\"", fake.Calls[0].Command);
+        Assert.Equal(files[0], fake.Calls[0].Env["PET_FILE"]);
+        Assert.Equal("交給寵物的檔案", FlowVars.ReasonName("files"));
+        Assert.Equal("拖檔案給寵物（*.xlsx），每個檔案各跑一次",
+            FlowSchedule.Describe(new FlowTrigger { Kind = FlowTriggerKind.Files, Pattern = "*.xlsx", EachFile = true }));
+    }
+
+    [Fact]
+    public async Task EachFileRunsSeparatelyAndOneFailureDoesNotStopTheRest()
+    {
+        var f = Flow("stamp.exe \"{file}\"");
+        var files = new[] { "a.pdf", "FAIL.pdf", "c.pdf" }.Select(n => Path.Combine(Path.GetTempPath(), n)).ToArray();
+        var fake = new Fake();
+        var seen = new List<int>();
+        var r = await FlowRunner.RunEachAsync(f, files,
+            (file, i) => FlowVars.Start(f, new FlowState(), "files", DateTime.Now, files: new[] { file }),
+            new FlowRunOptions { Run = fake.Run }, (i, _) => seen.Add(i));
+        Assert.Equal(new[] { 0, 1, 2 }, seen);
+        Assert.Equal(3, fake.Calls.Count);
+        Assert.Equal(FlowStatus.Failed, r.Status);
+        Assert.Equal("FAIL.pdf／第1步", r.FailedStep);
+        Assert.Equal("3 個檔案：2 個完成、1 個失敗", r.Summary);
+        Assert.Equal(new[] { 0, 1, 2 }, r.Steps.Select(x => x.Index));
+        Assert.StartsWith("a.pdf／", r.Steps[0].Name);
+
+        // 停止：後面的檔案不跑
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        var stopped = await FlowRunner.RunEachAsync(f, files, (file, i) => Vars(f), new FlowRunOptions { Run = fake.Run }, cancel: cts.Token);
+        Assert.Equal(FlowStatus.Cancelled, stopped.Status);
+        Assert.Equal(3, fake.Calls.Count);
+    }
+
+    // ───────── 什麼時候叫你 ─────────
+
+    [Fact]
+    public void ChangedOnlyCallsWhenTheResultFlips()
+    {
+        // 每分鐘檢查一次 server：正常時不吵你，壞掉叫一次，一直壞著不再叫，恢復時說一聲
+        Assert.Equal((JobState.Idle, (string?)null), FlowNotify.End("changed", null, FlowStatus.Ok));
+        Assert.Equal((JobState.Idle, (string?)null), FlowNotify.End("changed", "ok", FlowStatus.Ok));
+        Assert.Equal(JobState.Failed, FlowNotify.End("changed", "ok", FlowStatus.Failed).State);
+        Assert.Equal(JobState.Failed, FlowNotify.End("changed", null, FlowStatus.Failed).State);
+        Assert.Null(FlowNotify.End("changed", "failed", FlowStatus.Failed).State);
+        Assert.Equal((JobState.Done, "恢復正常："), FlowNotify.End("changed", "failed", FlowStatus.Ok));
+        // 其他設定
+        Assert.Equal(JobState.Done, FlowNotify.End("always", "ok", FlowStatus.Ok).State);
+        Assert.Equal(JobState.Idle, FlowNotify.End("failed", "failed", FlowStatus.Ok).State);
+        Assert.Equal(JobState.Failed, FlowNotify.End("failed", "failed", FlowStatus.Failed).State);
+        Assert.Equal(JobState.NeedsYou, FlowNotify.End("changed", "ok", FlowStatus.NeedsConfirm).State);
+        Assert.Equal(JobState.Idle, FlowNotify.End("always", "ok", FlowStatus.Skipped).State);
+        // 讀得回來
+        var json = FlowStore.Serialize(new[] { new FlowDefinition { Name = "x", Notify = "changed", Background = true, Steps = { new FlowStep { Command = "a" } } } });
+        var back = FlowStore.Parse(json)[0];
+        Assert.Equal("changed", back.Notify);
+        Assert.True(back.Background);
+    }
+
+    // ───────── 舊的「幫我跑指令」、腳本資料夾 ─────────
+
+    [Fact]
+    public void OldCommandsBecomeOneStepFlows()
+    {
+        var a = FlowStore.FromLegacyCommand("python watch.py", @"C:\s", 0, 0, autoStart: true, "changed", "bobo");
+        Assert.Equal(FlowTriggerKind.Startup, a.Trigger.Kind);
+        Assert.Equal("bobo", a.Pet);
+        Assert.Equal("always", a.Notify);
+        Assert.Equal(0, a.Steps[0].TimeoutMinutes);
+        Assert.Equal(@"C:\s", a.Steps[0].Folder);
+        var b = FlowStore.FromLegacyCommand("dotnet test", null, 15, 30, autoStart: false, "failed", "mochi");
+        Assert.Equal(FlowTriggerKind.Schedule, b.Trigger.Kind);
+        Assert.Equal(15, b.Trigger.EveryMinutes);
+        Assert.Equal("failed", b.Notify);
+        Assert.Equal("dotnet test", b.Name);
+        Assert.Empty(FlowStore.Problems(b));
+        var c = FlowStore.FromLegacyCommand("git pull", null, 0, 30, false, null, null);
+        Assert.Equal(FlowTriggerKind.Manual, c.Trigger.Kind);
+    }
+
+    [Fact]
+    public void ScriptsFolderIsListedAndScriptsBecomeFlows()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "desktoppet-scripts", Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(dir, "上傳"));
+            Directory.CreateDirectory(Path.Combine(dir, "_lib"));
+            File.WriteAllText(Path.Combine(dir, "備份.bat"), "@echo off");
+            File.WriteAllText(Path.Combine(dir, "說明.txt"), "不是腳本");
+            File.WriteAllText(Path.Combine(dir, "_共用.ps1"), "");
+            File.WriteAllText(Path.Combine(dir, "上傳", "A001.ps1"), "");
+            File.WriteAllText(Path.Combine(dir, "_lib", "x.py"), "");
+            var list = ScriptLibrary.List(dir);
+            Assert.Equal(new[] { ("備份", ""), ("A001", "上傳") }, list.Select(e => (e.Name, e.Group)));
+            Assert.Empty(ScriptLibrary.List(Path.Combine(dir, "沒有這個資料夾")));
+
+            var flow = ScriptLibrary.FlowFor(list[1].Path, "{files}")!;
+            Assert.StartsWith("script-", flow.Id);
+            Assert.Equal(flow.Id, ScriptLibrary.FlowFor(list[1].Path)!.Id);
+            Assert.EndsWith("A001.ps1\" {files}", flow.Steps[0].Command);
+            Assert.Equal(Path.Combine(dir, "上傳"), flow.Steps[0].Folder);
+            Assert.Null(ScriptLibrary.FlowFor(Path.Combine(dir, "說明.txt")));
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
 }

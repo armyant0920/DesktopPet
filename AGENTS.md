@@ -100,7 +100,7 @@ tests/                   xUnit 測試
 - 編輯寵物的邏輯在 `DesktopPet.Core/Editing/`：`PetDraft`（只寫和父定義不同的欄位、有錯誤時保留上一個好的定義）、`PaletteGenerator`（一鍵配色）、`EditorFields`（工作室右邊的欄位清單）、`Decorations`（裝飾目錄與混搭：複製像素圖、調色盤字元衝突時改字元、拿掉時清理）、`FaceStyles`（眼睛與嘴巴樣式，像素圖在範本 `_slime`）、`PixelArt`（可以編輯的像素圖：畫筆、填色、翻轉、和 stamp 互轉）與 `Drawings.cs` 的 `Drawing`（自己畫：讀出寵物身上的東西、寫回去時決定像素圖名稱、自動眨眼與傾斜、清掉沒用到的；工作室的像素編輯器 `UI/Studio/PixelEditorDialog.cs` 和 `petkit draw` 共用，測試在 `DrawingTests`，`EverythingOnEveryPetCanBeRedrawn` 會把每隻寵物身上的每樣東西打開再寫回去）。工作室的視窗只負責顯示；要加新的可調欄位，在 `EditorFields.All` 加一行，`EditorFieldTests` 會自動把滑桿拉到兩端跑模擬；新品種的裝飾不用寫程式，加上 `"label"` 就會出現在混搭清單，`DecorationTests` 會自動把每個裝飾加到每隻寵物身上測試。
 - 寵物小秘書（`Features/Jobs/`，說明在 `docs/JOBS.md`）：
   - 每隻寵物同時負責一份工作；`JobBoard` 決定誰負責（AI 的工作自動分給有空的寵物，指令與計時指定給某隻）。回報都是 `JobSignal`（`State` 是 null = 狀態不變）。
-  - 來源：Claude Code 的 hooks（`ClaudeHooks`；`DesktopPet.exe signal claude-code` 在自己的行程裡整理成 `SignalPayloads.ToRelay` 再送出）、瀏覽器擴充功能（`extensions/claude-web`：claude.ai 走 `/v1/web`；盯網頁與下載走 `/v1/watch` → `JobKind.Watch`，點寵物時由擴充功能的 `/v1/web/commands` 切分頁／顯示檔案）、其他程式（`signal --job …`、POST `/v1/signal`）。
+  - 來源：Claude Code 的 hooks（`ClaudeHooks`；`DesktopPet.exe signal claude-code` 在自己的行程裡整理成 `SignalPayloads.ToRelay` 再送出）、瀏覽器擴充功能（`extensions/claude-web`：claude.ai 走 `/v1/web`；盯網頁走 `/v1/watch` → `JobKind.Watch`，點寵物時由擴充功能的 `/v1/web/commands` 切分頁）、其他程式（`signal --job …`、POST `/v1/signal`）。
   - 擴充功能**不要求所有網站的權限**：盯某個網站時才從 popup 用 `optional_host_permissions` 請使用者允許那個網站，`picker.js` 用 `scripting.executeScript` 在按了按鈕之後才放進分頁。
   - 盯網頁有兩種：即時（`live`：用 `scripting.executeScript` 把 `liveWatch` 放進開著的分頁，`MutationObserver` 一變就送 `watch-live`；網頁載入的前 5 秒只記下不叫；分頁沒開時暫停，不自己開分頁）與定時（每 N 分鐘、可以先重新整理、分頁沒開時在背景開一下；`background: false` 則暫停）。`paused` 的盯哨什麼都不做（觀察者拿掉、排程跳過、晚到的回報不算），繼續時 `resync` 讓第一個值只記下。比較規則在 `triggered`／`comparable`（拿掉時間日期、忽略的字）。盯哨的資料用 `serial` 一次只改一件。
   - 盯哨可以指定寵物（`pet` = 品種 id；`JobBoard.PetOf` 由 App 提供，指定的寵物有空時優先、不管牠有沒有勾自動接）與安靜（`quiet`：App 的 `SyncWork` 不讓寵物叫，只顯示對話框）。擴充功能從 `GET /v1/pets` 拿寵物清單。
@@ -115,8 +115,12 @@ tests/                   xUnit 測試
   - 觸發的判斷都是純函式：`FlowSchedule.IsDue`、`FolderSignature.Compute`（檔名＋大小＋修改時間的雜湊）、`FolderChange.Decide`（通知安靜之後就算數、定時掃描要再確認一次、沒有基準而且有檔案 = 第一次整批）。App 的 `PetApp.Flows.cs` 只負責 `FileSystemWatcher`、計時、把結果交給 `JobBoard`（`JobKind.Flow`）。
   - `FlowRunner.RunAsync`：失敗就停（`Always` 的步驟照跑）、`::pet set` 傳值（內建的名稱不能蓋掉）、`::pet skip` 安靜結束；**展開參數之後**才用 `CommandSafety` 檢查，有風險的步驟交給 `Confirm`（自動開始時是 null → `NeedsConfirm`，不執行）。新的內建參數加在 `FlowVars.BuiltIn` 與 `Start`，並在 `FlowTests` 加例子。
   - 匯入的流程一律先停用。
-- 新的實用功能（搜尋、整理…）：邏輯放 `DesktopPet.Core/Features/`（純 C#、寫單元測試），視窗與選單放 `DesktopPet.App`（`PetApp.Features.cs`、`UI/`）。寵物要對功能做反應時用 `Pet.React(...)`。
-- 會動到使用者檔案的功能：**絕不刪除**，先給預覽，執行後寫紀錄（`MoveJournal`）讓使用者可以復原。
+  - 流程集中在 flows.json，不屬於哪一隻寵物（`Pet` 只是偏好）；寵物選單「交給我做」用 `StartFlow(…, by: 這隻)` 指定。腳本資料夾（`ScriptLibrary`，設定 `jobs.scriptsFolder`）的腳本是不存檔的一步流程（`_scriptFlows`）。
+  - 把檔案拖給寵物：`FlowTriggerKind.Files` 的流程（`Pattern` 篩選、`EachFile` 每個檔案各跑一次 = `FlowRunner.RunEachAsync`），參數 `{file}` `{files}` `{files_list}` `{count}`。
+  - 什麼時候叫你在 `FlowNotify.End`（always／failed／changed：結果變了才叫，一直失敗時狀態不變）；`Background` 的流程跑的時候不送 Working。
+  - 舊版 `pets[].command`（「幫我跑指令」）開啟時由 `MigrateCommands` 轉成流程。
+- 新的實用功能（搜尋…）：邏輯放 `DesktopPet.Core/Features/`（純 C#、寫單元測試），視窗與選單放 `DesktopPet.App`（`PetApp.Features.cs`、`UI/`）。寵物要對功能做反應時用 `Pet.React(...)`。
+- 會動到使用者檔案的功能：**絕不刪除**，先給預覽，執行後寫紀錄讓使用者可以復原。寵物本身不搬檔案：把檔案拖給寵物只是把路徑交給流程或腳本（`GiveFiles`）。
 - 建置與測試：
 
 ```bash
