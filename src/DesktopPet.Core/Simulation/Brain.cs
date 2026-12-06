@@ -24,7 +24,27 @@ public sealed class Brain
                 _behaviors.Add(b);
     }
 
+    /// <summary>
+    /// 最近一次出錯（行為、步驟或挑下一件事時丟出例外；App 拿去寫記錄，<see cref="TakeError"/> 讀了就清掉）。
+    /// 出錯的行為會被停掉，下一格改做別的：一個行為的 bug 不會讓寵物卡住，也不會拖累別的寵物。
+    /// </summary>
+    public (string Where, Exception Error)? LastError { get; private set; }
+    public int ErrorCount { get; private set; }
+
+    public (string Where, Exception Error)? TakeError()
+    {
+        var e = LastError;
+        LastError = null;
+        return e;
+    }
+
     public void Update(Pet pet, double dt)
+    {
+        try { Step(pet, dt); }
+        catch (Exception ex) { Fail(pet, ex); }
+    }
+
+    private void Step(Pet pet, double dt)
     {
         if (_steps == null)
         {
@@ -42,7 +62,7 @@ public sealed class Brain
             {
                 bool more;
                 try { more = _steps.MoveNext(); }
-                catch (Exception) { more = false; }
+                catch (Exception ex) { Record(ex); more = false; }
                 if (!more)
                 {
                     Finish(pet);
@@ -62,6 +82,33 @@ public sealed class Brain
         }
     }
 
+    private void Record(Exception ex)
+    {
+        LastError = ($"{_current?.Name ?? "挑下一件事"}{(_step != null ? "／" + _step.GetType().Name : "")}", ex);
+        ErrorCount++;
+    }
+
+    /// <summary>出錯了：記下來、停掉目前的行為（停的時候再出錯也不管），下一格重新挑。</summary>
+    private void Fail(Pet pet, Exception ex)
+    {
+        Record(ex);
+        try { Interrupt(pet); }
+        catch
+        {
+            try { _steps?.Dispose(); } catch { }
+            _steps = null;
+            _step = null;
+            _current = null;
+            pet.Motor = Motor.None;
+        }
+        // 至少不要停在某個動作的最後一格
+        try
+        {
+            if (!pet.IsBusyInAir && !pet.Dragged && pet.Def.Clip("idle") is { } idle && pet.Anim.Current != idle) pet.Anim.Play(idle);
+        }
+        catch { }
+    }
+
     /// <summary>立刻改做某件事（反應、強制睡覺…）。</summary>
     public void Run(Pet pet, Behavior behavior)
     {
@@ -69,12 +116,13 @@ public sealed class Brain
         Start(pet, behavior);
     }
 
+    /// <summary>停掉目前的行為。步驟或行為收尾時出錯也一定會停乾淨（錯誤記在 <see cref="LastError"/>）。</summary>
     public void Interrupt(Pet pet)
     {
-        _step?.End(pet);
+        try { _step?.End(pet); } catch (Exception ex) { Record(ex); }
         _step = null;
-        if (_current != null) _current.OnStop(pet);
-        _steps?.Dispose();
+        try { _current?.OnStop(pet); } catch (Exception ex) { Record(ex); }
+        try { _steps?.Dispose(); } catch (Exception ex) { Record(ex); }
         _steps = null;
         _current = null;
         pet.Motor = Motor.None;

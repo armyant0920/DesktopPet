@@ -18,11 +18,15 @@ internal sealed class FlowManagerWindow : Form
         public required Action<IReadOnlyList<FlowDefinition>> Export;
         public required Action Import, OpenLog, OpenScripts, ChooseScripts;
         public required Func<string> ScriptsFolder;
+        /// <summary>這個流程有負責的寵物（正在做的、住在它資料夾裡的管家、指定的那種）。</summary>
+        public required Func<FlowDefinition, bool> HasPet;
+        /// <summary>叫負責的寵物出來：住在資料夾裡的就打開那個資料夾。</summary>
+        public required Action<FlowDefinition> FindPet;
     }
 
     private readonly Actions _a;
     private readonly ListView _list;
-    private readonly Button _edit, _copy, _delete, _toggle, _run, _reset, _export;
+    private readonly Button _edit, _copy, _delete, _toggle, _run, _reset, _export, _findPet;
     private readonly Label _scripts;
     private readonly System.Windows.Forms.Timer _timer;
 
@@ -54,7 +58,14 @@ internal sealed class FlowManagerWindow : Form
         _list.Columns.Add("開始", 190);
         _list.Columns.Add("交給", 90);
         _list.Columns.Add("狀態", 380);
-        _list.DoubleClick += (_, _) => { if (Selected is { } f) _a.Edit(f); };
+        _list.DoubleClick += (_, _) =>
+        {
+            if (Selected is not { } f) return;
+            // 在「交給」那一格上按兩下：叫負責的寵物出來；其他地方：修改
+            var at = _list.PointToClient(Cursor.Position);
+            if (_list.HitTest(at) is { Item: not null, SubItem: { } cell } hit && hit.Item.SubItems.IndexOf(cell) == 2 && _a.HasPet(f)) _a.FindPet(f);
+            else _a.Edit(f);
+        };
         _list.SelectedIndexChanged += (_, _) => UpdateButtons();
         _list.KeyDown += (_, e) =>
         {
@@ -78,6 +89,7 @@ internal sealed class FlowManagerWindow : Form
         _edit = B("修改…", () => { if (Selected is { } f) _a.Edit(f); });
         _copy = B("複製一份", () => { if (Selected is { } f) _a.Duplicate(f); });
         _run = B("現在執行", () => { if (Selected is { } f) _a.Run(f); RefreshList(); });
+        _findPet = B("叫寵物出來", () => { if (Selected is { } f) _a.FindPet(f); });
         _toggle = B("停用", () => { if (Selected is { } f) _a.Toggle(f); });
         _reset = B("重設…", () => { if (Selected is { } f) _a.Reset(f); RefreshList(); });
         _delete = B("刪除…", () => { if (Selected is { } f) _a.Delete(f); });
@@ -156,6 +168,7 @@ internal sealed class FlowManagerWindow : Form
         var f = Selected;
         foreach (var b in new[] { _edit, _copy, _delete, _toggle, _run, _reset }) b.Enabled = f != null;
         _export.Enabled = _list.Items.Count > 0;
+        _findPet.Enabled = f != null && _a.HasPet(f);
         if (f == null) return;
         _toggle.Text = f.Enabled ? "停用" : "啟用";
         var running = _a.Line(f).Running;

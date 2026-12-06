@@ -79,6 +79,8 @@ tests/                   xUnit 測試
 - C# 12、`Nullable` 開啟；所有專案都要能用 **.NET 8** 建置（不要用 C# 13/14 語法或 .NET 9+ 才有的 API）。
 - `DesktopPet.Core` 不可依賴任何 UI 或 Windows API，也不加 NuGet 套件。
 - 新的行為：在 `Simulation/Behaviors.cs` 繼承 `Behavior`，用 `yield return` 寫成一步一步的流程，然後在 `BehaviorRegistry` 註冊名稱；`pet.json` 的 `brain` 就能用。
+  - 行為、步驟丟出例外時 `Brain` 會停掉它、記在 `Brain.LastError`（App 用 `TakeError` 寫進記錄），下一格改做別的；App 的 `Frame` 也是每隻寵物各自 try/catch（`FramePet`／`PetFailed`）。**不要讓一隻寵物的錯誤停住所有寵物。**
+  - 「等落地之後才換下一件事」（`_airInterrupt`）只在真的在空中時等；被直接放到平台上（`Warp`、`PlaceOnFloor`）時 `Pet.Update` 會自己解開。測試在 `RobustnessTests`。
 - 和資料夾視窗有關的在 `Simulation/WindowBehaviors.cs`：爬牆的步驟（`GrabWall`、`ClimbTo`、`PullUp`、`HangAt`）、規劃路線的 `ClimbPlanner`、行為 `climbWindow` `peekEdge` `nibble`、住在資料夾裡的寵物回家（`HomeBehavior`）。
   - 視窗是 `World.Windows`（`WindowSurface`）：頂邊變成 `PlatformKind.Window` 的平台、左右兩側變成 `Wall`。被擋住的部分由 `TopExposed` 等區段描述（相對於視窗外框）。
   - 寵物有四種狀態：站著／在空中／抓著牆（`Clinging`）／由步驟直接控制位置（`Scripted`，不跑物理）。在步驟裡要放手時用 `LetGo`、`TumbleOff`，**不要**在步驟裡呼叫 `Brain.Interrupt`。

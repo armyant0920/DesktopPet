@@ -918,6 +918,21 @@ internal sealed partial class PetApp
     private PetHost? KeeperOf(FlowDefinition f)
         => _pets.FirstOrDefault(h => h.Pet.IsResident && !h.Temporary && !_leaving.ContainsKey(h) && FlowFolders.IsAbout(f, h.Entry.Home));
 
+    /// <summary>負責這個流程的寵物：正在做的那隻 → 管家 → 指定的那種寵物（還沒有人做、也沒有指定 = null）。</summary>
+    private PetHost? PetOfFlow(FlowDefinition f)
+    {
+        if (_flowRuns.GetValueOrDefault(f.Id) is { Running: true, By: { } by } && _pets.Contains(by)) return by;
+        if (KeeperOf(f) is { } keeper) return keeper;
+        return f.Pet is { } id ? _pets.FirstOrDefault(h => h.Pet.Def.Id == id && !h.Temporary) : null;
+    }
+
+    /// <summary>管理流程視窗的「交給」欄。</summary>
+    private string FlowPetLabel(FlowDefinition f)
+    {
+        if (KeeperOf(f) is { } keeper) return keeper.Pet.Def.Name + (keeper.Away ? "（在資料夾裡）" : "（管家）");
+        return f.Pet is { } id ? _library.Get(id)?.Name ?? id : "有空的寵物";
+    }
+
     // ───────── 腳本資料夾 ─────────
 
     private string ScriptsFolder => string.IsNullOrWhiteSpace(_settings.Jobs.ScriptsFolder)
@@ -1061,7 +1076,7 @@ internal sealed partial class PetApp
         {
             Flows = () => _flows,
             Line = f => (FlowSchedule.Describe(f.Trigger, FlowName),
-                f.Pet is { } id ? _library.Get(id)?.Name ?? id : "有空的寵物",
+                FlowPetLabel(f),
                 FlowStatusLine(f, _flowRuns.GetValueOrDefault(f.Id)),
                 _flowRuns.GetValueOrDefault(f.Id) is { Running: true }),
             Add = () => EditFlow(null),
@@ -1081,6 +1096,8 @@ internal sealed partial class PetApp
             OpenScripts = OpenScriptsFolder,
             ChooseScripts = ChooseScriptsFolder,
             ScriptsFolder = () => ScriptsFolder,
+            HasPet = f => PetOfFlow(f) != null,
+            FindPet = f => { if (PetOfFlow(f) is { } h) ShowPet(h); },
         });
         w.FormClosed += (_, _) => { if (_flowManager == w) _flowManager = null; };
         _flowManager = w;

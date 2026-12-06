@@ -84,6 +84,7 @@ public sealed partial class Pet
 
     private bool _forcedSleep;
     private bool _airInterrupt;
+    private double _landingTime;
     private bool _thrown;
     private bool _landing;
     private bool _ouch;
@@ -612,6 +613,14 @@ public sealed partial class Pet
         else
         {
             FollowWindow();
+            // 安全網：在等「落地之後再換下一件事」，但其實已經不在空中了（被直接放到平台上、變成抓著牆…），
+            // 不會有落地這件事：不要一直等下去（大腦不動 = 寵物停格）
+            if (_airInterrupt && !Airborne && !_landing)
+            {
+                _airInterrupt = false;
+                _ouch = false;
+                Brain.Interrupt(this);
+            }
             if (!_airInterrupt && (!Airborne || JumpOwnedByBehavior)) Brain.Update(this, dt);
             if (Scripted) { }
             else if (Clinging) ClingPhysics(dt);
@@ -631,9 +640,12 @@ public sealed partial class Pet
 
         Anim.Update(dt, OnClipEvent);
 
-        if (_landing && (Anim.Finished || Anim.Current?.Name != "land"))
+        if (_landing) _landingTime += dt;
+        // 落地動畫播完（或被換掉；動畫設成重複播放時最多等兩秒）
+        if (_landing && (Anim.Finished || Anim.Current?.Name != "land" || _landingTime > 2))
         {
             _landing = false;
+            _landingTime = 0;
             if (_airInterrupt)
             {
                 _airInterrupt = false;
@@ -822,12 +834,22 @@ public sealed partial class Pet
         {
             Anim.Play(c, true);
             _landing = true;
+            _landingTime = 0;
         }
         else if (_airInterrupt)
         {
             _airInterrupt = false;
             Brain.Interrupt(this);
         }
+    }
+
+    /// <summary>出了問題（App 更新這隻寵物一直失敗）時重新開始：停掉在做的事，放到附近的地板上。</summary>
+    public void Recover()
+    {
+        Dragged = false;
+        Asleep = false;
+        Brain.Interrupt(this);
+        Rescue();
     }
 
     private void Rescue()

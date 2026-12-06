@@ -108,14 +108,47 @@ internal sealed partial class PetApp
     // ───────── 住在資料夾裡的寵物 ─────────
 
     /// <summary>
+    /// 讓你看到這隻寵物。住在資料夾裡的：家開著就把家拉到前面；家沒開（牠躲在裡面）就打開那個資料夾，
+    /// 牠會出現在家裡。在桌面上的：到最上層待一下、開心一下。
+    /// </summary>
+    private void ShowPet(PetHost h)
+    {
+        var pet = h.Pet;
+        if (pet.IsResident && h.Entry.Home is { Length: > 0 } home)
+        {
+            // 資料夾視窗還在（最小化了、在別的桌面）：叫回來；已經關掉了：重新打開
+            if (_world.FindFolderWindow(pet.HomeKey) is { } w && Native.IsWindow((IntPtr)w.Handle))
+            {
+                var hwnd = (IntPtr)w.Handle;
+                if (Native.IsIconic(hwnd)) Native.ShowWindow(hwnd, Native.SW_RESTORE);
+                Native.SetForegroundWindow(hwnd);
+            }
+            else OpenPath(home);
+            _scanner.Poke();
+            return;
+        }
+        if (h.Away) return;
+        h.FrontUntil = _clock.Elapsed.TotalSeconds + 10;
+        pet.React("here", "sparkle", "happy");
+    }
+
+    /// <summary>家不見多久才回去（秒）。</summary>
+    private const double HomeGoneGrace = 0.6;
+
+    /// <summary>
     /// 住在資料夾裡的寵物：家開著才出現（家剛打開時直接出現在家裡）。
     /// 家沒開著、但牠在叫你（牠負責的流程完成、失敗、要你確認）：出來桌面上叫你，你看過之後再回去。
     /// 回傳 false = 這一格不用更新、不用畫。
     /// </summary>
-    private bool UpdatePresence(PetHost h)
+    private bool UpdatePresence(PetHost h, double now)
     {
         var pet = h.Pet;
-        bool homeward = pet.IsResident && pet.HomeWindow == null && !h.IsDragging && !WantsYou(h);
+        bool gone = pet.IsResident && pet.HomeWindow == null && !h.IsDragging && !WantsYou(h);
+        if (!gone) h.HomeGoneAt = double.NaN;
+        else if (double.IsNaN(h.HomeGoneAt)) h.HomeGoneAt = now;
+        // 家只是閃一下不見（掃描漏掉一次、切換分頁、從最小化還原）：等一下再走，
+        // 不然回家的動畫每一格都重新開始，寵物看起來就像停格了
+        bool homeward = gone && (h.Away || now - h.HomeGoneAt >= HomeGoneGrace);
         // 看得到的寵物要回家：先播回家的動畫（開心一下、「啵」一聲消失），播完才藏起來
         bool away = homeward && (h.Away || !_shown || pet.LeftForHome);
         if (homeward && !away) pet.LeaveForHome();

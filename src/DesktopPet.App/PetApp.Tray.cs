@@ -150,11 +150,18 @@ internal sealed partial class PetApp
             if (h.Pet.IsResident)
                 label += $"（住在「{FolderName(h.Entry.Home)}」{(h.Away ? "，資料夾沒開" : "")}）";
             var mi = new ToolStripMenuItem(label) { Image = Thumb(h.Pet.Def) };
+            // 找到牠：住在資料夾裡的打開那個資料夾（資料夾沒開時這是叫牠出來的唯一方法）
+            var find = Item(h.Pet.IsResident ? $"打開「{FolderName(h.Entry.Home)}」{(h.Away ? "叫牠出來" : "")}" : "在哪裡？（到最前面來）", () => ShowPet(host));
+            if (h.Away) find.Font = _boldMenuFont ??= new Font(find.Font, FontStyle.Bold);
+            mi.DropDownItems.Add(find);
+            mi.DropDownItems.Add(new ToolStripSeparator());
             mi.DropDownItems.AddRange(PetActions(host).ToArray());
             _miPets.DropDownItems.Add(mi);
         }
         _miPets.Enabled = _pets.Count > 0;
     }
+
+    private Font? _boldMenuFont;
 
     /// <summary>針對單一寵物的動作（寵物右鍵選單、系統匣子選單共用）。</summary>
     private IEnumerable<ToolStripItem> PetActions(PetHost host)

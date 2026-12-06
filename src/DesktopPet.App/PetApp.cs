@@ -244,6 +244,63 @@ internal sealed partial class PetApp : ApplicationContext
         _settings.Save();
     }
 
+    /// <summary>一隻寵物的一格。回傳 true = 牠在睡覺（或不在桌面上），影格率可以降低。</summary>
+    private bool FramePet(PetHost h, double now, double dt, Vec2 cursor, double opacity)
+    {
+        var pet = h.Pet;
+        if (!UpdatePresence(h, now)) // 住在資料夾裡、但資料夾沒開著
+        {
+            HideBubble(h);
+            return true;
+        }
+        SyncWork(h);
+        // 專注模式時，剛好在空中的寵物落地後也要睡
+        if (_settings.FocusMode && !pet.Asleep && !pet.IsBusyInAir && !h.IsDragging && !pet.MakingWay && pet.Brain.CurrentName != "sleep(dnd)")
+        {
+            pet.ForcedSleep = false;
+            pet.ForcedSleep = true;
+        }
+        h.Update(dt, cursor);
+        // 行為出錯：寵物已經自己改做別的事了，這裡只寫記錄（同一個錯誤不重複寫）
+        if (pet.Brain.TakeError() is { } err) LogPetError(h, "行為「" + err.Where + "」", err.Error, now);
+        ApplyPassThrough(h);
+        long p0 = Stopwatch.GetTimestamp();
+        h.Present(opacity * pet.Fade);
+        KeepZOrder(h, now);
+        UpdateBubble(h, now, cursor);
+        _perfPresentSum += Stopwatch.GetElapsedTime(p0).TotalMilliseconds;
+        return pet.Asleep && !h.IsDragging;
+    }
+
+    /// <summary>更新某隻寵物時出錯：寫記錄；連續好幾格都出錯就讓牠重新開始（停掉在做的事、放回家或地板上）。</summary>
+    private void PetFailed(PetHost h, Exception ex, double now)
+    {
+        LogPetError(h, "更新", ex, now);
+        if (++h.Failures < 5) return;
+        h.Failures = 0;
+        try
+        {
+            var pet = h.Pet;
+            Log.Warn($"寵物「{pet.Def.Name}」一直出錯，重新開始：{pet}");
+            if (!(pet.IsResident && pet.ArriveHome())) pet.Recover();
+        }
+        catch (Exception again) { LogPetError(h, "重新開始", again, now); }
+    }
+
+    private readonly Dictionary<string, double> _petErrorLogged = new();
+
+    private void LogPetError(PetHost h, string where, Exception ex, double now)
+    {
+        string state;
+        try { state = h.Pet.ToString(); } catch { state = h.Pet.Def.Id; }
+        // 同一隻、同一個地方、同一個錯誤：一分鐘寫一次就好
+        var key = $"{h.WorkerKey}|{where}|{ex.GetType().Name}|{ex.Message}";
+        if (_petErrorLogged.TryGetValue(key, out var at) && now - at < 60) return;
+        _petErrorLogged[key] = now;
+        if (_petErrorLogged.Count > 200) _petErrorLogged.Clear();
+        Log.Error($"寵物「{h.Pet.Def.Name}」{where}出錯（{state}）", ex);
+    }
+
     private void DropAt(PetHost host, Vec2 p)
     {
         var pet = host.Pet;
@@ -365,27 +422,13 @@ internal sealed partial class PetApp : ApplicationContext
         bool allAsleep = _pets.Count > 0;
         foreach (var h in _pets)
         {
-            var pet = h.Pet;
-            if (!UpdatePresence(h)) // 住在資料夾裡、但資料夾沒開著
+            // 每一隻各自處理錯誤：一隻出問題不會讓排在後面的寵物全部停格
+            try
             {
-                HideBubble(h);
-                continue;
+                allAsleep &= FramePet(h, now, dt, cursor, opacity);
+                h.Failures = 0;
             }
-            SyncWork(h);
-            // 專注模式時，剛好在空中的寵物落地後也要睡
-            if (_settings.FocusMode && !pet.Asleep && !pet.IsBusyInAir && !h.IsDragging && !pet.MakingWay && pet.Brain.CurrentName != "sleep(dnd)")
-            {
-                pet.ForcedSleep = false;
-                pet.ForcedSleep = true;
-            }
-            h.Update(dt, cursor);
-            ApplyPassThrough(h);
-            long p0 = Stopwatch.GetTimestamp();
-            h.Present(opacity * pet.Fade);
-            KeepZOrder(h, now);
-            UpdateBubble(h, now, cursor);
-            _perfPresentSum += Stopwatch.GetElapsedTime(p0).TotalMilliseconds;
-            allAsleep &= pet.Asleep && !h.IsDragging;
+            catch (Exception ex) { PetFailed(h, ex, now); }
         }
         UpdateDragHint(now);
 
