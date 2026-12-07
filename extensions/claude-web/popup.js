@@ -39,7 +39,7 @@ async function listWatches() {
     const li = document.createElement("li");
     const b = document.createElement("b");
     b.textContent = w.name;
-    b.title = w.url;
+    b.title = `${w.url}\n${w.selector}`;
     const v = document.createElement("div");
     v.className = "v";
     v.textContent = w.last ?? "（還沒讀到）";
@@ -52,7 +52,9 @@ async function listWatches() {
         + (w.background === false ? (w.away ? "（分頁沒開，暫停中）" : "，分頁關掉時暫停") : "");
     meta.textContent = (w.paused ? "已暫停・" : "") + `${how}・${condText(w.cond)}・${ago(w.lastCheck)}看過`
       + (w.petName ? `・交給${w.petName}` : "") + (w.quiet ? "・安靜" : "")
-      + (w.fails ? `・找不到 ${w.fails} 次` : "");
+      + (w.fails ? `・找不到 ${w.fails} 次` : "")
+      + (w.pending ? "・變了，再確認一次中" : "")
+      + (w.misreads ? `・讀錯 ${w.misreads} 次（沒叫你）` : "");
     if (w.paused) li.classList.add("paused");
     const act = document.createElement("div");
     act.className = "act";

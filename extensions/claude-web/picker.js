@@ -95,10 +95,66 @@
     return (el.innerText || el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 2000);
   }
 
-  // 穩定的選擇器：有唯一 id 就用 id，否則一路往上用「第幾個同類」組起來
+  // 選擇器：盡量用認得出來的東西（id、連結網址、title、class），少用「第幾個」。
+  // 網頁載入時常常多一個、少一個兄弟元素（例如另一個通知的數字晚一點才畫出來），
+  // 只靠「第幾個」的話，位置一跑掉就會讀到旁邊的東西。
+  const STATE_CLASS = new Set(["active", "show", "open", "in", "hover", "focus", "focused", "selected", "current",
+    "collapse", "collapsed", "collapsing", "disabled", "hidden", "visible", "d-none", "fade"]);
+  const unique = s => { try { return document.querySelectorAll(s).length === 1; } catch (e) { return false; } };
+
+  /** 用屬性寫出的選擇器，越前面越好認；class 放在最後（顏色、狀態常常跟著內容變）。 */
+  function attrsOf(el) {
+    const tag = el.tagName.toLowerCase();
+    const attrs = [];
+    for (const name of ["href", "title", "aria-label", "name", "data-id", "data-key", "data-target", "data-bs-target"]) {
+      const v = el.getAttribute(name);
+      // 太長、像流水號或登入憑證的值，下次載入多半不一樣
+      if (!v || v.length > 80 || /\d{5,}/.test(v) || /^(javascript:|#$)/i.test(v) || /token|session|sid=|ticket/i.test(v)) continue;
+      // 提示文字常常帶著數字（「待辦 (30)」）：數字一變就找不到了
+      if ((name === "title" || name === "aria-label") && /\d/.test(v)) continue;
+      attrs.push(`${tag}[${name}="${v.replace(/["\\]/g, "\\$&")}"]`);
+    }
+    const classes = [];
+    for (const c of el.classList) {
+      if (c.length > 40 || STATE_CLASS.has(c) || /^(ng-|v-|is-|has-|js-)/.test(c) || /\d{3,}/.test(c)) continue;
+      classes.push(`${tag}.${CSS.escape(c)}`);
+    }
+    return { attrs, classes };
+  }
+
   function selectorOf(el) {
-    const unique = s => { try { return document.querySelectorAll(s).length === 1; } catch (e) { return false; } };
     if (el.id && unique("#" + CSS.escape(el.id))) return "#" + CSS.escape(el.id);
+    const parts = [];
+    let anchored = false;
+    let cur = el;
+    while (cur && cur.nodeType === 1 && cur !== document.body && cur !== document.documentElement) {
+      if (cur.id && unique("#" + CSS.escape(cur.id))) { parts.unshift("#" + CSS.escape(cur.id)); anchored = true; break; }
+      const { attrs, classes } = attrsOf(cur);
+      // 整份網頁只有一個的屬性（連結網址、title…）：從這裡開始就好。class 不算（之後多出一個同樣 class 的就會認錯）
+      const anchor = attrs.find(unique);
+      if (anchor) { parts.unshift(anchor); anchored = true; break; }
+      let part = cur.tagName.toLowerCase();
+      const parent = cur.parentElement;
+      if (parent) {
+        const same = Array.from(parent.children).filter(c => c.tagName === cur.tagName);
+        if (same.length > 1) {
+          // 兄弟裡只有它有的屬性或 class；都沒有才用「第幾個」
+          const own = attrs.concat(classes).find(sel => same.filter(x => x.matches(sel)).length === 1);
+          part = own || `${part}:nth-of-type(${same.indexOf(cur) + 1})`;
+        }
+      }
+      parts.unshift(part);
+      cur = parent;
+    }
+    let sel = parts.join(" > ");
+    if (!anchored) sel = "body > " + sel;
+    // 保險：寫出來的選擇器一定要指到這個元素，不然改用只看位置的寫法
+    try { if (document.querySelector(sel) === el) return sel; } catch (e) { /* 改用下面的 */ }
+    return positionOf(el);
+  }
+
+  // 只看位置的選擇器（舊的寫法，保險用）
+  function positionOf(el) {
     const parts = [];
     let cur = el;
     while (cur && cur.nodeType === 1 && cur !== document.body && cur !== document.documentElement) {
