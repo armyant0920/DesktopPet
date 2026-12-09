@@ -202,17 +202,22 @@ function liveWatch(items) {
   const scan = () => {
     st.timer = 0;
     if (!chrome.runtime || !chrome.runtime.id) return stop(); // 擴充功能重新載入了：舊的觀察者退休
+    let again = false;
     for (const [id, it] of Object.entries(st.items)) {
       const v = read(it.selector);
-      if (v === null || v === "" || v === it.last) continue;
+      if (v === null || v === "" || v === it.last) { it.cand = undefined; continue; }
+      // 新的值要停留一下才算：網頁常常分好幾次畫（先畫一部分的數字、版面多一個項目讓位置跑掉）
+      if (it.cand !== v) { it.cand = v; it.candAt = performance.now(); again = true; continue; }
+      const settle = it.candAt < 5000; // 網頁剛載入時就出現的值：記下來就好
+      it.cand = undefined;
       it.last = v;
-      const settle = performance.now() < 5000;
       try {
         chrome.runtime.sendMessage({ type: "watch-live", id, text: v, settle }).catch(() => { it.last = undefined; });
       } catch (e) {
         return stop();
       }
     }
+    if (again && !st.timer) st.timer = setTimeout(scan, 1500);
   };
   if (!st.obs) {
     st.obs = new MutationObserver(() => { if (!st.timer) st.timer = setTimeout(scan, 300); });
@@ -260,15 +265,30 @@ async function armLive(onlyTab, clear = false) {
   return found;
 }
 
-async function readTab(tabId, selector) {
-  // 有些網頁載入完才用程式把內容畫出來：找不到的話多等幾次
-  for (let i = 0; i < 4; i++) {
-    const [res] = await chrome.scripting.executeScript({ target: { tabId }, func: readElement, args: [selector] }).catch(() => [null]);
-    const text = res ? res.result : null;
-    if (text !== null && text !== undefined && text !== "") return text;
-    await sleep(1500);
+/**
+ * 讀分頁裡要盯的東西，等它「穩定」了才算：很多網頁載入完才用程式（AJAX）把內容畫出來，
+ * 而且常常分好幾次畫（先畫出一部分的數字、版面多出一個項目讓位置跑掉…），太早讀會讀到一半的值。
+ * 同樣的值維持 STABLE_MS 才回傳；一直找不到（約 6 秒）= null；一直在變就回傳最後讀到的。
+ */
+const STABLE_MS = 2500;
+async function readTab(tabId, w) {
+  const start = Date.now();
+  let cur = null, since = start;
+  for (;;) {
+    const [res] = await chrome.scripting.executeScript({ target: { tabId }, func: readElement, args: [w.selector] }).catch(() => [null]);
+    const text = res && res.result ? res.result : null;
+    if (text === null || cur === null || comparable(text, w) !== comparable(cur, w)) {
+      if (text !== cur) since = Date.now();
+      cur = text;
+    } else {
+      cur = text; // 只有時間之類的差別：用新的，但不重新計時
+    }
+    const now = Date.now();
+    if (cur !== null && now - since >= STABLE_MS) return cur;
+    if (cur === null && now - start >= 6000) return null;
+    if (now - start >= 20000) return cur;
+    await sleep(500);
   }
-  return null;
 }
 
 /** 正在看的分頁（焦點視窗裡選中的那個）：不重新整理，免得打斷你；變了也不用叫你，你已經看到了。 */
@@ -297,7 +317,7 @@ async function readWatch(w) {
     } else if (tab.status !== "complete") {
       return { away: false, text: null, loading: true };
     }
-    return { tab, text: await readTab(tab.id, w.selector) };
+    return { tab, text: await readTab(tab.id, w) };
   }
   if (!tab) {
     if (w.background === false) return { away: true }; // 分頁關掉時不在背景看
@@ -311,7 +331,7 @@ async function readWatch(w) {
   }
   try {
     await sleep(1500);
-    return { tab: opened ? null : tab, text: await readTab(tab.id, w.selector) };
+    return { tab: opened ? null : tab, text: await readTab(tab.id, w) };
   } finally {
     if (opened) await chrome.tabs.remove(tab.id).catch(() => {});
   }
@@ -443,7 +463,17 @@ async function checkWatch(id) {
     }
     return null;
   }
-  await serial(() => updateWatch(id, { nextAt: now + interval }));
+  // 定時盯哨：讀到「要叫你」的值時先不叫，等一下重新整理再讀一次，還是一樣要叫你才算。
+  // 讀錯（網頁還沒畫完、位置跑掉讀到旁邊的東西）通常只發生一次；真的變了，第二次也會讀到。
+  if (!w.live && !w.resync && triggered(w, w.last, r.text) && !w.pending) {
+    await serial(() => updateWatch(id, { pending: true, fails: 0, lastCheck: now, nextAt: now + 30000 }));
+    return r.text;
+  }
+  if (w.pending && !triggered(w, w.last, r.text)) {
+    // 第二次讀回原本的值：上次是讀錯，不叫你
+    await serial(() => updateWatch(id, { misreads: (w.misreads || 0) + 1 }));
+  }
+  await serial(() => updateWatch(id, { pending: false, nextAt: now + interval }));
   await gotValue(id, r.text, { tab: r.tab });
   return r.text;
 }
@@ -484,7 +514,7 @@ function makeWatch(w, edit) {
 async function pauseWatch(id, paused) {
   const w = await serial(() => updateWatch(id, paused
     ? { paused: true, away: false }
-    : { paused: false, resync: true, fails: 0, nextAt: Date.now() }));
+    : { paused: false, resync: true, pending: false, fails: 0, nextAt: Date.now() }));
   if (!w) return;
   for (const t of await tabsOf(w.url)) await armLive(t.id, true);
   if (paused) await watchReport({ watch: id, ended: true });
