@@ -96,7 +96,13 @@ internal sealed partial class PetApp
             ContextMenuStrip = _trayMenu,
             Visible = true,
         };
-        _tray.MouseDoubleClick += (_, e) => { if (e.Button == MouseButtons.Left) SetHidden(!_settings.Hidden); };
+        // 左鍵：控制面板（右鍵仍然是完整的選單）
+        _tray.MouseClick += (_, e) =>
+        {
+            if (e.Button != MouseButtons.Left) return;
+            try { TogglePanel(); }
+            catch (Exception ex) { Log.Error("控制面板", ex); }
+        };
         RebuildPetMenus();
         UpdateTrayChecks();
     }

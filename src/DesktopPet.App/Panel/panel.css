@@ -1,0 +1,115 @@
+/* DesktopPet 控制面板：和寵物頭上的對話框、小卡同一套顏色。深色模式跟著 Windows。 */
+:root {
+  --bg: #fffdf6; --card: #ffffff; --line: #e6dcc2; --line-strong: #c8bea0;
+  --text: #322c22; --muted: #7a705c; --soft: #f4eedd; --hover: #f7f1e1;
+  --accent: #3d7be0; --working: #3d7be0; --needs-you: #f08014; --done: #2fae5a; --failed: #e0463d; --idle: #969696;
+  --on: #2fae5a; --shadow: 0 1px 2px rgba(80, 60, 20, .08);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #23211d; --card: #2d2a25; --line: #3d3932; --line-strong: #57514a;
+    --text: #ece6d8; --muted: #a59d8c; --soft: #35322c; --hover: #38342e;
+    --on: #45c26f; --shadow: none;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--bg); color: var(--text);
+  font: 13px/1.45 "Segoe UI", "Microsoft JhengHei UI", "Microsoft JhengHei", sans-serif;
+  display: flex; flex-direction: column; overflow: hidden; user-select: none;
+  border: 1px solid var(--line-strong);
+}
+button { font: inherit; color: inherit; cursor: pointer; }
+[hidden] { display: none !important; }
+
+header { display: flex; align-items: center; gap: 4px; padding: 10px 10px 6px 14px; }
+body.pinned header { cursor: move; }
+.brand { flex: 1; min-width: 0; }
+.title { font-weight: 700; font-size: 14px; }
+.sub { color: var(--muted); margin-left: 6px; font-size: 12px; }
+.icon { width: 28px; height: 28px; border: 0; background: none; border-radius: 6px; display: grid; place-items: center; color: var(--muted); }
+.icon:hover { background: var(--hover); color: var(--text); }
+.icon svg { width: 15px; height: 15px; fill: currentColor; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+#pin svg { stroke: none; }
+body.pinned #pin { color: var(--accent); background: var(--soft); }
+
+nav { display: flex; gap: 2px; padding: 0 10px; border-bottom: 1px solid var(--line); }
+nav button { border: 0; background: none; padding: 7px 12px 8px; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+nav button:hover { color: var(--text); }
+nav button.on { color: var(--text); font-weight: 600; border-bottom-color: var(--accent); }
+.badge { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--needs-you); color: #fff; font-size: 11px; font-weight: 700; text-align: center; line-height: 18px; margin-left: 2px; }
+
+main { flex: 1; overflow-y: auto; padding: 12px; scrollbar-width: thin; }
+.page { display: none; }
+.page.on { display: block; }
+
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+.tile { text-align: left; border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; box-shadow: var(--shadow); }
+.tile:hover { background: var(--hover); }
+.tile.on { border-color: var(--on); box-shadow: inset 0 0 0 1px var(--on); }
+.t-name { font-weight: 600; }
+.t-state { color: var(--muted); font-size: 12px; }
+.tile.on .t-state { color: var(--on); }
+
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; box-shadow: var(--shadow); }
+.card-head { display: flex; justify-content: space-between; align-items: center; font-weight: 600; margin-bottom: 6px; }
+.status { color: var(--muted); margin-bottom: 8px; }
+.warn { color: var(--needs-you); font-size: 12px; margin-bottom: 8px; }
+.seg { display: flex; border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; margin-bottom: 8px; }
+.seg button { flex: 1; border: 0; background: none; padding: 6px 4px; }
+.seg button + button { border-left: 1px solid var(--line-strong); }
+.seg button:hover { background: var(--hover); }
+.seg button.on { background: var(--accent); color: #fff; font-weight: 600; }
+.row { display: flex; flex-wrap: wrap; gap: 6px; }
+.small { border: 1px solid var(--line-strong); background: none; border-radius: 6px; padding: 3px 9px; font-size: 12px; }
+.small:hover { background: var(--hover); }
+.link { border: 0; background: none; padding: 2px 0; color: var(--accent); font-size: 12px; font-weight: 400; }
+.link:hover { text-decoration: underline; }
+.links { display: flex; justify-content: space-around; padding: 7px 10px 8px; border-top: 1px solid var(--line); flex: none; }
+.empty { color: var(--muted); text-align: center; padding: 28px 12px; }
+.none { color: var(--muted); font-size: 12px; }
+
+/* 工作 */
+.job { border: 1px solid var(--line); background: var(--card); border-radius: 10px; margin-bottom: 8px; box-shadow: var(--shadow); overflow: hidden; }
+.job.pending { border-color: var(--state); box-shadow: inset 3px 0 0 var(--state); }
+.job-head { display: flex; gap: 10px; align-items: center; padding: 8px 10px; cursor: pointer; }
+.job-head:hover { background: var(--hover); }
+.pet { width: 32px; height: 32px; flex: none; image-rendering: pixelated; }
+.pet.none { border-radius: 50%; background: var(--soft); }
+.job-main { flex: 1; min-width: 0; }
+.job-title { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.job-title .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--state); flex: none; }
+.job.seen .dot { background: none; box-shadow: inset 0 0 0 1.5px var(--state); }
+.job-text { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job.pending .job-text { color: var(--text); }
+.job-meta { color: var(--muted); font-size: 11px; white-space: nowrap; align-self: flex-start; }
+.progress { height: 3px; background: var(--soft); border-radius: 2px; margin-top: 4px; overflow: hidden; }
+.progress > div { height: 100%; background: var(--state); }
+.job-body { display: none; border-top: 1px solid var(--line); padding: 8px 10px 10px; }
+.job.open .job-body { display: block; }
+.job-sub { color: var(--muted); font-size: 12px; margin-bottom: 6px; }
+pre { margin: 0 0 8px; max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-word; user-select: text;
+      font: 12px/1.45 Consolas, "Cascadia Mono", "Microsoft JhengHei UI", monospace; background: var(--soft); border-radius: 6px; padding: 8px; }
+pre.history { max-height: 120px; color: var(--muted); }
+.job-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.job-actions button { border: 1px solid var(--line-strong); background: none; border-radius: 6px; padding: 3px 10px; font-size: 12px; }
+.job-actions button:hover { background: var(--hover); }
+.job-actions button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.job-actions button.danger { color: var(--failed); }
+
+.waiting-item { display: flex; gap: 8px; align-items: center; padding: 5px 4px; border-radius: 6px; cursor: pointer; }
+.waiting-item:hover { background: var(--hover); }
+.waiting-item .pet { width: 24px; height: 24px; }
+.waiting-item .w-main { flex: 1; min-width: 0; }
+.waiting-item .w-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.waiting-item .w-text { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.s-working { --state: var(--working); }
+.s-needs-you { --state: var(--needs-you); }
+.s-done { --state: var(--done); }
+.s-failed { --state: var(--failed); }
+.s-idle { --state: var(--idle); }

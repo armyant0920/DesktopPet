@@ -21,8 +21,22 @@
   <ItemGroup>
     <None Include="..\..\pets\**\*.json" LinkBase="pets" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- 系統匣控制面板（HTML，用 WebView2 顯示）：放在輸出資料夾的 panel\ -->
+  <ItemGroup>
+    <None Update="Panel\**\*" Link="panel\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
   <!-- claude.ai 的瀏覽器擴充功能（實驗中）：一起放在輸出資料夾，讓使用者「載入未封裝項目」 -->
   <ItemGroup>
     <None Include="..\..\extensions\claude-web\**\*" LinkBase="extensions\claude-web" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- 系統匣控制面板用 WebView2（Edge 的內嵌瀏覽器；Windows 10/11 內建執行階段）。只用在 App，Core 不加套件 -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+  </ItemGroup>
+  <!-- 套件也會加上 WPF 版的控制項：我們只用 WinForms，拿掉（不然 WindowsBase 的版本會衝突、出現警告） -->
+  <Target Name="DropWebView2Wpf" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
+    </ItemGroup>
+  </Target>
 </Project>

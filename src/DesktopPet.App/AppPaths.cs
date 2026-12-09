@@ -14,6 +14,12 @@ internal static class AppPaths
     /// <summary>使用者自己的寵物（同 id 會覆蓋內建的）。</summary>
     public static string UserPets => Path.Combine(RoamingData, "pets");
 
+    /// <summary>系統匣控制面板的網頁（HTML、CSS、JS；建置時從 src/DesktopPet.App/Panel 複製過來）。</summary>
+    public static string Panel => Path.Combine(AppContext.BaseDirectory, "panel");
+
+    /// <summary>控制面板用的 WebView2 資料（快取等；放在使用者自己的資料夾，程式裝在 Program Files 也能寫）。</summary>
+    public static string WebViewData => Path.Combine(LocalData, "WebView2");
+
     /// <summary>claude.ai 的瀏覽器擴充功能（開發時用 repo 裡的 extensions/claude-web）。</summary>
     public static string BrowserExtension
     {

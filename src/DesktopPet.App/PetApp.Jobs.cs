@@ -58,6 +58,8 @@ internal sealed partial class PetApp
             try { FlowTick(); }
             catch (Exception ex) { Log.Error("流程", ex); }
             UpdateKeepAwake();
+            try { PanelTick(); }
+            catch (Exception ex) { Log.Error("控制面板", ex); }
         };
         _jobTimer.Start();
         StartFlows();
@@ -91,6 +93,7 @@ internal sealed partial class PetApp
 
     private void ShutdownJobs()
     {
+        ShutdownPanel();
         _jobTimer?.Stop();
         _jobTimer?.Dispose();
         StopServer();
@@ -334,8 +337,11 @@ internal sealed partial class PetApp
 
         bool hovering = !double.IsNaN(h.HoverSince) && now - h.HoverSince >= HoldAfter;
         bool menu = _petMenuHost == h;
-        bool card = _card is { Visible: true } c && c.JobKey != null && _jobs.JobOf(h.WorkerKey)?.Key == c.JobKey;
-        pet.SetHeld((hovering || menu || card) && !h.Away && !pet.InTheWay);
+        var jobKey = _jobs.JobOf(h.WorkerKey)?.Key;
+        bool card = _card is { Visible: true } c && c.JobKey != null && jobKey == c.JobKey;
+        // 控制面板裡展開著牠的工作
+        bool panel = PanelVisible && _panelOpenKey != null && jobKey == _panelOpenKey;
+        pet.SetHeld((hovering || menu || card || panel) && !h.Away && !pet.InTheWay);
     }
 
     private void HideBubble(PetHost h)
