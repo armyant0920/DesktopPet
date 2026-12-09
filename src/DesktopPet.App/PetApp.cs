@@ -260,6 +260,7 @@ internal sealed partial class PetApp : ApplicationContext
             pet.ForcedSleep = false;
             pet.ForcedSleep = true;
         }
+        UpdateHold(h, now, cursor);
         h.Update(dt, cursor);
         // 行為出錯：寵物已經自己改做別的事了，這裡只寫記錄（同一個錯誤不重複寫）
         if (pet.Brain.TakeError() is { } err) LogPetError(h, "行為「" + err.Where + "」", err.Error, now);

@@ -46,6 +46,10 @@ internal sealed class PetHost : IDisposable
     public double ZFixedAt { get; set; } = -1;
     /// <summary>連續幾格更新失敗（太多次就讓寵物重新開始）。</summary>
     public int Failures { get; set; }
+    /// <summary>滑鼠從什麼時候開始停在牠（或牠的對話框）上（NaN = 沒有）。</summary>
+    public double HoverSince { get; set; } = double.NaN;
+    /// <summary>滑鼠最後一次在牠（或牠的對話框）上的時間：離開一下下（移到對話框的途中）還算在上面。</summary>
+    public double HoverAt { get; set; } = double.NegativeInfinity;
     /// <summary>住在資料夾裡：從什麼時候開始找不到家（NaN = 家開著）。家只是閃一下不見時不急著回去。</summary>
     public double HomeGoneAt { get; set; } = double.NaN;
 

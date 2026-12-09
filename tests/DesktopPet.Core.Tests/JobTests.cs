@@ -259,6 +259,69 @@ public class JobTests
     }
 
     [Fact]
+    public void RepeatedReportsDoNotCallAgainOnceSeen()
+    {
+        var (b, c, _) = Board();
+        b.AddWorker(1, true);
+
+        // 同一個事件被送了兩次（例如全域和專案各設了一個一樣的 hook）：看過之後不再叫
+        var done = Claude("a", JobState.Done) with { Text = "做完了", Detail = "回覆" };
+        var j = b.Apply(done)!;
+        b.Acknowledge(j.Key);
+        c.Add(1);
+        b.Apply(done);
+        Assert.False(j.Pending);
+        Assert.Single(j.History);
+        // 隔一陣子又來一次一樣的完成：是新的一輪，要叫
+        c.Add(30);
+        b.Apply(done);
+        Assert.True(j.Pending);
+        // 內容不一樣：馬上就是新的消息
+        b.Acknowledge(j.Key);
+        b.Apply(done with { Text = "又做完了" });
+        Assert.True(j.Pending);
+
+        // claude.ai 的分頁每 5 秒回報一次目前的狀態（心跳）：在小卡看過之後，同一個「完成」不會一直重新叫
+        JobSignal Tab(string state, string text = "回覆好了")
+            => SignalPayloads.Web(new JsonObject { ["conversation"] = "x", ["state"] = state, ["text"] = text })!;
+        b.Remove(j.Key);
+        var web = b.Apply(Tab("working"))!;
+        b.Apply(Tab("done"));
+        Assert.True(web.Pending);
+        b.Acknowledge(web.Key);
+        for (int i = 0; i < 20; i++)
+        {
+            c.Add(5);
+            b.Apply(Tab("done"));
+        }
+        Assert.False(web.Pending);
+        // 下一則回覆：先變回回覆中，做完時再叫
+        b.Apply(Tab("working", "回覆中…"));
+        b.Apply(Tab("done", "第二則"));
+        Assert.True(web.Pending);
+    }
+
+    [Fact]
+    public void OpeningAnOldResultDoesNotMakeItDisappear()
+    {
+        var (b, c, _) = Board();
+        b.AddWorker(1, true);
+        var j = b.Apply(new JobSignal("watch:el-1", JobKind.Watch, JobState.Done) { Title = "聊天", Text = "新訊息" })!;
+        // 通知放了很久才點開小卡：不會在下一秒就被收掉（小卡跟著關掉）
+        c.Add(b.SignalKeep.TotalSeconds + 60);
+        b.Tick();
+        Assert.NotNull(b.Get(j.Key));
+        b.Acknowledge(j.Key);
+        c.Add(1);
+        b.Tick();
+        Assert.NotNull(b.Get(j.Key));
+        // 看過之後一陣子才收掉
+        c.Add(b.SignalKeep.TotalSeconds + 1);
+        b.Tick();
+        Assert.Null(b.Get(j.Key));
+    }
+
+    [Fact]
     public void ExplicitJobsStayWithTheirPetAndWebTabsTimeOut()
     {
         var (b, c, _) = Board();

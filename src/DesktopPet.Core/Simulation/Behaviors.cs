@@ -412,6 +412,25 @@ public sealed class AttentionBehavior : Behavior
     }
 }
 
+/// <summary>
+/// 被選到（滑鼠停在牠或牠的對話框上、開著牠的右鍵選單或小卡）：停下手邊的事，原地等你，直到你離開。
+/// 由 App 用 <see cref="Pet.SetHeld"/> 設定；不嚇一跳、不加特效（和 <see cref="AttentionBehavior"/> 不同）。
+/// </summary>
+public sealed class HeldBehavior : Behavior
+{
+    public override string Name => "held";
+    public override bool Important => true;
+
+    public override IEnumerable<Step> Run(Pet pet)
+    {
+        while (pet.Held)
+        {
+            pet.FaceCursorIfNear();
+            yield return new PlayStep("idle", seconds: 1, until: p => !p.Held);
+        }
+    }
+}
+
 /// <summary>被摸摸：一直播 petted 直到滑鼠離開。</summary>
 public sealed class PettedBehavior : Behavior
 {

@@ -4,7 +4,7 @@ namespace DesktopPet.App.UI;
 
 /// <summary>
 /// 工作的小卡：標題、狀態、一句話、詳細內容（最後的回覆、指令的輸出…）、最近的紀錄，以及可以做的事（切過去、知道了、收掉…）。
-/// 點到別的地方就自動收起來。
+/// 點到別的地方就自動收起來（只是藏起來，工作還在；「結束這份工作」才會讓寵物放下它）。
 /// </summary>
 internal sealed class JobCard : Form
 {
@@ -73,9 +73,20 @@ internal sealed class JobCard : Form
         KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) Hide(); };
     }
 
+    /// <summary>剛打開的時間（<see cref="Environment.TickCount64"/>）與這次打開後有沒有把焦點拿回來過。</summary>
+    private long _shownAt;
+    private bool _regrabbed;
+
     protected override void OnDeactivate(EventArgs e)
     {
         base.OnDeactivate(e);
+        // 剛打開就失去焦點：通常是打開它的選單、寵物視窗關閉時把焦點拿回去了，不是你點了別的地方。拿回來一次，不要一打開就收起來
+        if (Environment.TickCount64 - _shownAt < 600 && !_regrabbed)
+        {
+            _regrabbed = true;
+            BeginInvoke(() => { if (Visible) Activate(); });
+            return;
+        }
         // 點到別的地方：收起來（按鈕的動作可能已經把焦點交給別的視窗）
         BeginInvoke(() => { if (!ContainsFocus) Hide(); });
     }
@@ -145,7 +156,12 @@ internal sealed class JobCard : Form
             }
             Show();
         }
-        if (fresh) Activate();
+        if (fresh)
+        {
+            _shownAt = Environment.TickCount64;
+            _regrabbed = false;
+            Activate();
+        }
     }
 
     private static string Normalize(string? s)
