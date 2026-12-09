@@ -152,6 +152,8 @@ public sealed class Brain
         if (pet.Clinging) return new HoldOnBehavior();
         if (pet.ForcedSleep && (pet.Grounded || pet.Def.Movement.Mode == MoveMode.Float))
             return new SleepBehavior { Forced = true, Config = new BehaviorConfig { Name = "sleep" } };
+        // 被選到（你在看牠的對話框、選單、小卡）：原地等你
+        if (pet.Held && !pet.IsBusyInAir) return new HeldBehavior();
         if (HomeBehavior.ShouldStart(pet)) return HomeBehavior.For(pet);
         if (pet.ShouldLeaveWorkWindow() && new HopDownBehavior { Config = new BehaviorConfig { Name = "hopDown" } } is var down && down.CanStart(pet)) return down;
         if (ReturnToAreaBehavior.ShouldStart(pet)) return new ReturnToAreaBehavior();

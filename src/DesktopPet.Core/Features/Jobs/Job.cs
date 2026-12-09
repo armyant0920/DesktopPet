@@ -100,6 +100,8 @@ public sealed class Job
     public DateTime Updated { get; internal set; }
     /// <summary>使用者已經看過目前的狀態（點過小卡、切過去了）：寵物不再叫。</summary>
     public bool Seen { get; internal set; }
+    /// <summary>最後一次被看過的時間（點過小卡、切過去；沒看過 = <see cref="DateTime.MinValue"/>）。</summary>
+    public DateTime SeenAt { get; internal set; } = DateTime.MinValue;
     public bool Ended { get; internal set; }
     public long Window { get; internal set; }
     public string? Group { get; internal set; }

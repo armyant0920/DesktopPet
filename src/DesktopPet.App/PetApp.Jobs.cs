@@ -271,9 +271,8 @@ internal sealed partial class PetApp
             return;
         }
         var pet = h.Pet;
-        var body = pet.BodyRect;
-        bool hover = body.Inflate(6 * pet.Scale, 10 * pet.Scale).Contains(cursor.X, cursor.Y)
-            || bubble is { Visible: true } && bubble.Bounds.Contains((int)cursor.X, (int)cursor.Y);
+        // 滑鼠在牠或對話框上（從寵物移到對話框的途中離開一下下也算，對話框才不會在你要點它時消失）
+        bool hover = now - h.HoverAt < HoverGrace;
 
         // 一句話變了（或狀態變了）：進行中也短暫顯示
         if (!_bubbleNews.TryGetValue(h.WorkerKey, out var news) || news.Text != job.Text || news.State != job.State)
@@ -299,6 +298,44 @@ internal sealed partial class PetApp
         bubble.PlaceAbove((int)pet.Pos.X, (int)(pet.Pos.Y - pet.BodyHeight - clear));
         // 和寵物同一層：寵物在視窗後面時，對話框也不會浮在你的工作上面
         bubble.FollowLayer(h.Topmost ? IntPtr.Zero : h.Window.Handle, _petHandles, now);
+    }
+
+    /// <summary>滑鼠離開寵物和對話框之後，多久內還算「在上面」（移到對話框途中經過空隙、寵物晃一下）。</summary>
+    private const double HoverGrace = 0.6;
+    /// <summary>滑鼠停在寵物上多久算「選到」牠（只是經過不算）。</summary>
+    private const double HoldAfter = 0.25;
+
+    /// <summary>
+    /// 每一格（在寵物更新之前）：滑鼠是不是停在牠或牠的對話框上，以及牠是不是「被選到」——
+    /// 滑鼠停在上面、開著牠的右鍵選單、開著牠的工作的小卡。被選到的寵物停下來原地等（<see cref="Pet.SetHeld"/>），
+    /// 你看對話框、點選單、讀小卡的時候牠不會走開。
+    /// </summary>
+    private void UpdateHold(PetHost h, double now, Vec2 cursor)
+    {
+        var pet = h.Pet;
+        bool over = false;
+        if (!h.Away && !pet.InTheWay && !h.IsDragging)
+        {
+            var area = pet.BodyRect.Inflate(6 * pet.Scale, 10 * pet.Scale);
+            // 對話框在頭上：寵物、空隙、對話框整塊都算（滑鼠從寵物往上移到對話框時不會中斷）
+            if (_bubbles.TryGetValue(h.WorkerKey, out var b) && b.Visible)
+            {
+                var r = b.Bounds;
+                area = area.Union(new RectD(r.Left, r.Top, r.Right, r.Bottom));
+            }
+            over = area.Contains(cursor.X, cursor.Y);
+        }
+        if (over)
+        {
+            h.HoverAt = now;
+            if (double.IsNaN(h.HoverSince)) h.HoverSince = now;
+        }
+        else if (now - h.HoverAt >= HoverGrace) h.HoverSince = double.NaN;
+
+        bool hovering = !double.IsNaN(h.HoverSince) && now - h.HoverSince >= HoldAfter;
+        bool menu = _petMenuHost == h;
+        bool card = _card is { Visible: true } c && c.JobKey != null && _jobs.JobOf(h.WorkerKey)?.Key == c.JobKey;
+        pet.SetHeld((hovering || menu || card) && !h.Away && !pet.InTheWay);
     }
 
     private void HideBubble(PetHost h)
@@ -348,6 +385,7 @@ internal sealed partial class PetApp
         var list = new List<(string, Action)>();
         void Hide() => _card?.Hide();
         if (CanGoTo(job)) list.Add(("切過去", () => { Hide(); GoTo(job); }));
+        list.Add(("關閉", Hide));
         if (job.Kind == JobKind.Timer && h != null)
         {
             if (job.State == JobState.NeedsYou)
@@ -356,7 +394,7 @@ internal sealed partial class PetApp
             return list;
         }
         if (job.Kind == JobKind.Flow) AddFlowCardActions(job, list);
-        list.Add(("收掉", () =>
+        list.Add(("結束這份工作", () =>
         {
             if (FlowOfJob(job) is { } flow) StopFlow(flow);
             _jobs.Remove(job.Key);
@@ -470,9 +508,10 @@ internal sealed partial class PetApp
         var menu = new ToolStripMenuItem(job is { Ended: false } j0 ? $"工作：{j0.Title}（{Job.StateName(j0.State)}）" : "工作");
         if (job is { Ended: false } j)
         {
-            menu.DropDownItems.Add(Item("打開小卡", () => ShowCard(j)));
+            // 等選單關好再打開小卡：選單關閉時會把焦點還給寵物，小卡會以為你點了別的地方而收起來
+            menu.DropDownItems.Add(Item("打開小卡", () => _ui.Post(_ => { if (!_disposed) ShowCard(j); }, null)));
             if (CanGoTo(j)) menu.DropDownItems.Add(Item("切過去", () => GoTo(j)));
-            menu.DropDownItems.Add(Item("收掉這份工作", () =>
+            menu.DropDownItems.Add(Item("結束這份工作", () =>
             {
                 if (j.Kind == JobKind.Timer) StopTimer(h);
                 else _jobs.Remove(j.Key);
@@ -532,7 +571,7 @@ internal sealed partial class PetApp
         {
             var job = j;
             var host = job.Worker is { } w ? HostOf(w) : null;
-            var mi = Item(JobLine(job, host?.Pet.Def.Name), () => ShowCard(job));
+            var mi = Item(JobLine(job, host?.Pet.Def.Name), () => _ui.Post(_ => { if (!_disposed) ShowCard(job); }, null));
             if (host != null) mi.Image = Thumb(host.Pet.Def);
             menu.DropDownItems.Add(mi);
         }

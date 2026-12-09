@@ -51,8 +51,13 @@ public sealed class JobBoard
     public TimeSpan WebTimeout { get; set; } = TimeSpan.FromSeconds(90);
     /// <summary>多久沒有任何回報的工作就收掉。</summary>
     public TimeSpan StaleAfter { get; set; } = TimeSpan.FromHours(12);
-    /// <summary>signal 回報的工作做完、看過之後多久收掉。</summary>
+    /// <summary>signal 回報的工作做完、看過之後多久收掉（從最後一次回報或看過算起，取比較晚的）。</summary>
     public TimeSpan SignalKeep { get; set; } = TimeSpan.FromMinutes(10);
+    /// <summary>
+    /// 這段時間內又收到一模一樣的回報（狀態、一句話、詳細內容都相同）= 重複的（例如設了兩個一樣的 hook），看過的不再叫。
+    /// claude.ai 的分頁每幾秒就回報一次目前的狀態（心跳），所以 <see cref="JobKind.Web"/> 不管隔多久都算重複。
+    /// </summary>
+    public TimeSpan DuplicateWindow { get; set; } = TimeSpan.FromSeconds(5);
 
     /// <summary>某份工作有變化（狀態、文字、換了負責的寵物、結束）。</summary>
     public event Action<Job>? Changed;
@@ -129,6 +134,10 @@ public sealed class JobBoard
             _jobs[s.Key] = job;
         }
 
+        // 和上一則一模一樣的回報（心跳、同一個事件被送了兩次）：不是新的事，看過的不用再叫一次
+        bool repeat = s.State is { } rs && rs == job.State && (s.Text ?? job.Text) == job.Text && (s.Detail ?? job.Detail) == job.Detail
+            && (s.Kind == JobKind.Web || now - job.Updated < DuplicateWindow);
+
         if (s.Title != null) job.Title = s.Title;
         if (s.Text != null) job.Text = s.Text;
         if (s.Detail != null) job.Detail = s.Detail;
@@ -144,11 +153,13 @@ public sealed class JobBoard
         {
             bool changed = st != job.State;
             if (changed) job.StateSince = now;
-            // 新的「需要你」「完成」「失敗」：就算狀態一樣（例如連續兩個要核准的動作）也要再叫一次
-            if (changed || st is JobState.NeedsYou or JobState.Done or JobState.Failed) job.Seen = false;
+            // 新的「需要你」「完成」「失敗」：就算狀態一樣（例如連續兩個要核准的動作）也要再叫一次；
+            // 一模一樣的重複回報不算（見上面的 repeat）
+            bool again = changed || !repeat && st is JobState.NeedsYou or JobState.Done or JobState.Failed;
+            if (again) job.Seen = false;
             job.State = st;
             if (st != JobState.Working) job.Progress = s.Progress;
-            if (changed || st is JobState.NeedsYou or JobState.Done or JobState.Failed) job.Record(now);
+            if (again) job.Record(now);
         }
 
         if (s.Ended)
@@ -170,7 +181,9 @@ public sealed class JobBoard
     /// <summary>使用者看過了（點了小卡、切到那個視窗）：寵物不再叫。</summary>
     public void Acknowledge(string key)
     {
-        if (!_jobs.TryGetValue(key, out var j) || j.Seen) return;
+        if (!_jobs.TryGetValue(key, out var j)) return;
+        j.SeenAt = Clock();
+        if (j.Seen) return;
         j.Seen = true;
         Changed?.Invoke(j);
     }
@@ -206,10 +219,12 @@ public sealed class JobBoard
         foreach (var j in _jobs.Values.ToList())
         {
             var quiet = now - j.Updated;
+            // 剛看過的（例如很久以前的通知，現在才點開小卡）：從看過的時候重新算，小卡不會一打開就被收掉
+            var untouched = now - (j.SeenAt > j.Updated ? j.SeenAt : j.Updated);
             bool remove =
                 j.Ended && quiet > TimeSpan.FromSeconds(3)
                 || quiet > StaleAfter
-                || j.Kind is (JobKind.Signal or JobKind.Watch or JobKind.Flow) && !j.Pending && j.State != JobState.Working && quiet > SignalKeep;
+                || j.Kind is (JobKind.Signal or JobKind.Watch or JobKind.Flow) && !j.Pending && j.State != JobState.Working && untouched > SignalKeep;
             if (remove)
             {
                 Remove(j.Key);

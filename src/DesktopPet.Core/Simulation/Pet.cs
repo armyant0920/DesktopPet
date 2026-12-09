@@ -52,6 +52,9 @@ public sealed partial class Pet
     public double AwakeTime { get; private set; }
     /// <summary>有東西（例如拖曳中的檔案）停在身上：寵物停下來看著它。由外部設定與清除。</summary>
     public bool Attention { get; private set; }
+    /// <summary>被選到（滑鼠停在身上、開著牠的選單或小卡）：停下手邊的事原地等。由 App 用 <see cref="SetHeld"/> 每一格設定。</summary>
+    public bool Held { get; private set; }
+    private bool _holdPending;
 
     /// <summary>住在哪個資料夾（<see cref="WindowSurface.FolderKey"/>）；null = 自由的桌面寵物。</summary>
     public string? HomeKey { get; set; }
@@ -582,6 +585,42 @@ public sealed partial class Pet
             Brain.Run(this, new AttentionBehavior());
             SpawnFx("exclaim");
         }
+    }
+
+    /// <summary>
+    /// 被選到／放開（App 每一格呼叫）：被選到時停下手邊的事、原地等你（<see cref="HeldBehavior"/>），
+    /// 你在看牠的對話框、選單、小卡時就不會走開。
+    /// 在空中、被拖著、睡著、抓著牆、正在做重要的事（被摸、讓路、回家…）時先不打斷，做完再停下來。
+    /// 停下來之後被點了（開心一下）也沒關係：反應做完又會回來等。
+    /// </summary>
+    public void SetHeld(bool on)
+    {
+        if (!on)
+        {
+            Held = false;
+            _holdPending = false;
+            return;
+        }
+        if (!Held)
+        {
+            Held = true;
+            _holdPending = true;
+        }
+        if (!_holdPending) return;
+        if (Brain.Current is HeldBehavior)
+        {
+            _holdPending = false;
+            return;
+        }
+        // 睡著的不吵醒（醒來之後由大腦接著停下來等）
+        if (Asleep || ForcedSleep || PreviewMode)
+        {
+            _holdPending = false;
+            return;
+        }
+        if (Dragged || IsBusyInAir || Clinging || Brain.Current is { Important: true }) return;
+        _holdPending = false;
+        Brain.Run(this, new HeldBehavior());
     }
 
     // ───────── 每幀更新 ─────────

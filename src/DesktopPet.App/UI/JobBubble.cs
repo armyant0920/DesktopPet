@@ -13,6 +13,9 @@ internal sealed class JobBubble : Form
     private string _title = "", _text = "";
     private JobState _state;
     private bool _pending;
+    /// <summary>看過的舊消息（滑鼠移過去時才顯示）：淡一點、標題後面寫「看過」，看得出不是新的。</summary>
+    private bool _seen;
+    private string _note = "";
     private double? _progress;
     private readonly Font _bold, _normal;
     private float _dpi = 1;
@@ -79,14 +82,21 @@ internal sealed class JobBubble : Form
     public void SetJob(Job job)
     {
         var text = job.Text ?? Job.StateName(job.State);
-        if (_title == job.Title && _text == text && _state == job.State && _pending == job.Pending && _progress == job.Progress) return;
+        bool seen = job.Seen && job.State is JobState.NeedsYou or JobState.Done or JobState.Failed;
+        // 看過的舊消息：寫上是多久以前的（最後一次有新消息的時間）
+        var note = seen ? "看過・" + JobCard.Ago(DateTime.Now - (job.History.Count > 0 ? job.History[^1].Time : job.StateSince)) : "";
+        if (_title == job.Title && _text == text && _state == job.State && _pending == job.Pending && _progress == job.Progress && _seen == seen && _note == note) return;
         _title = job.Title;
         _text = text;
         _state = job.State;
         _pending = job.Pending;
         _progress = job.Progress;
+        _seen = seen;
+        _note = note;
         Relayout();
     }
+
+    private string TitleLine => _note.Length > 0 ? $"{_title}（{_note}）" : _title;
 
     /// <summary>一句話最多顯示幾行（聊天訊息、回覆的開頭；更多的在小卡裡）。</summary>
     private const int MaxLines = 3;
@@ -98,7 +108,7 @@ internal sealed class JobBubble : Form
         _dpi = DeviceDpi / 96f;
         int pad = (int)(8 * _dpi), maxW = (int)(260 * _dpi), dot = (int)(8 * _dpi);
         var flags = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis;
-        var t1 = TextRenderer.MeasureText(_title, _bold, new Size(maxW, 100), flags);
+        var t1 = TextRenderer.MeasureText(TitleLine, _bold, new Size(maxW, 100), flags);
         var t2 = TextRenderer.MeasureText(_text, _normal, new Size(maxW, 1000), TextFlags);
         int lineH = TextRenderer.MeasureText("Ag", _normal).Height;
         _textH = Math.Clamp(t2.Height, lineH, lineH * MaxLines);
@@ -133,10 +143,22 @@ internal sealed class JobBubble : Form
         }
         var flags = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis;
         int lineH = TextRenderer.MeasureText("Ag", _bold).Height;
-        using (var b = new SolidBrush(color)) g.FillEllipse(b, pad, pad + (lineH - dot) / 2, dot, dot);
-        TextRenderer.DrawText(g, _title, _bold, new Rectangle(pad + dot + (int)(4 * _dpi), pad - (int)(1 * _dpi), Width - pad * 2 - dot, lineH), Color.FromArgb(50, 44, 34), flags);
+        // 看過的：空心圓點、字淡一點
+        if (_seen)
+        {
+            using var ring = new Pen(color, Math.Max(1, 1.5f * _dpi));
+            g.DrawEllipse(ring, pad + 0.5f, pad + (lineH - dot) / 2 + 0.5f, dot - 1, dot - 1);
+        }
+        else
+        {
+            using var b = new SolidBrush(color);
+            g.FillEllipse(b, pad, pad + (lineH - dot) / 2, dot, dot);
+        }
+        var titleColor = _seen ? Color.FromArgb(120, 112, 98) : Color.FromArgb(50, 44, 34);
+        var textColor = _seen ? Color.FromArgb(130, 122, 108) : Color.FromArgb(70, 64, 54);
+        TextRenderer.DrawText(g, TitleLine, _bold, new Rectangle(pad + dot + (int)(4 * _dpi), pad - (int)(1 * _dpi), Width - pad * 2 - dot, lineH), titleColor, flags);
         int y2 = pad + lineH - (int)(2 * _dpi);
-        TextRenderer.DrawText(g, _text, _normal, new Rectangle(pad, y2, Width - pad * 2, _textH), Color.FromArgb(70, 64, 54), TextFlags);
+        TextRenderer.DrawText(g, _text, _normal, new Rectangle(pad, y2, Width - pad * 2, _textH), textColor, TextFlags);
         if (_progress is { } p)
         {
             int y3 = y2 + _textH + (int)(1 * _dpi), bw = Width - pad * 2, bh = Math.Max(2, (int)(3 * _dpi));

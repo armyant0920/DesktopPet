@@ -149,4 +149,59 @@ public class ReactionTests
         pet.ForcedSleep = true;
         Assert.False(pet.React("received", null, "happy"));
     }
+
+    [Fact]
+    public void HeldPetsStopAndWaitThenCarryOn()
+    {
+        var def = TestUtil.Library.Get("bobo")!;
+        var world = World.SingleScreen(800, 600);
+        var pet = new Pet(def, world, 1, 5);
+        pet.PlaceOnFloor(400);
+        for (int i = 0; i < 30; i++) pet.Update(1 / 30.0);
+
+        // 選到（滑鼠停在身上、開著選單或小卡）：停下來原地等
+        pet.Brain.Run(pet, new WanderBehavior { Config = new BehaviorConfig { Name = "wander" } });
+        for (int i = 0; i < 5; i++) pet.Update(1 / 30.0);
+        int frames = 0;
+        while (pet.IsBusyInAir && frames++ < 300) pet.Update(1 / 30.0);
+        pet.SetHeld(true);
+        for (int i = 0; i < 5 && pet.Brain.CurrentName != "held"; i++)
+        {
+            pet.Update(1 / 30.0);
+            pet.SetHeld(true);
+        }
+        Assert.Equal("held", pet.Brain.CurrentName);
+        double x = pet.Pos.X;
+        for (int i = 0; i < 300; i++)
+        {
+            pet.SetHeld(true);
+            pet.Update(1 / 30.0);
+        }
+        Assert.Equal("held", pet.Brain.CurrentName);
+        Assert.Equal(x, pet.Pos.X, 3);
+
+        // 被點了：開心一下，做完又回來等（不會被每一格的 SetHeld 打斷）
+        pet.Click();
+        Assert.Equal("clicked", pet.Brain.CurrentName);
+        pet.SetHeld(true);
+        Assert.Equal("clicked", pet.Brain.CurrentName);
+        for (int i = 0; i < 300 && pet.Brain.CurrentName != "held"; i++)
+        {
+            pet.SetHeld(true);
+            pet.Update(1 / 30.0);
+        }
+        Assert.Equal("held", pet.Brain.CurrentName);
+
+        // 放開：繼續做自己的事
+        pet.SetHeld(false);
+        for (int i = 0; i < 3; i++) pet.Update(1 / 30.0);
+        Assert.NotEqual("held", pet.Brain.CurrentName);
+
+        // 睡著的不會被吵醒
+        pet.Asleep = true;
+        pet.Brain.Run(pet, new SleepBehavior { Config = new BehaviorConfig { Name = "sleep" } });
+        pet.SetHeld(true);
+        Assert.NotEqual("held", pet.Brain.CurrentName);
+        pet.SetHeld(false);
+    }
 }

@@ -15,6 +15,8 @@ internal sealed partial class PetApp
     private ToolStripMenuItem _miAdd = null!, _miPets = null!, _miSize = null!;
     private readonly Dictionary<string, Image> _thumbs = new();
     private ContextMenuStrip? _petMenu;
+    /// <summary>開著右鍵選單的寵物（選單開著時牠停下來等你選）。</summary>
+    private PetHost? _petMenuHost;
 
     private void CreateTray()
     {
@@ -267,6 +269,8 @@ internal sealed partial class PetApp
         menu.Items.Add(Item("隱藏全部", () => SetHidden(true), _settings.Hotkeys.ToggleVisible));
         menu.Items.Add(Item("專注模式", () => SetFocusMode(true), _settings.Hotkeys.FocusMode));
         _petMenu = menu;
+        _petMenuHost = host;
+        menu.Closed += (_, _) => { if (_petMenu == menu) _petMenuHost = null; };
         // 寵物視窗不會取得焦點；先讓它成為前景，點選單外面時選單才會自動關閉
         Native.SetForegroundWindow(host.Window.Handle);
         menu.Show(Control.MousePosition);
