@@ -127,6 +127,11 @@ tests/                   xUnit 測試
   - 舊版 `pets[].command`（「幫我跑指令」）開啟時由 `MigrateCommands` 轉成流程。
   - 住在資料夾裡的寵物是那個資料夾的管家：`FlowFolders.IsAbout`（盯著它、或步驟在它裡面）的流程由 `KeeperOf` 交給牠；牠做的流程 `{folder}` = 牠的資料夾（`FlowVars.Start` 的 `home`）。家沒開著但在叫你（`WantsYou`）時 `UpdatePresence` 讓牠出來桌面上，看過之後 `Pet.LeaveForHome`（`LeaveForHomeBehavior`：開心一下、teleport_out）播完 `LeftForHome` 才藏起來。
 - 保持電腦醒著：判斷是 Core 的 `Features/KeepAwake.cs`（`NeedsMachine`：哪些流程需要電腦醒著等它；`Decide`：模式、暫時保持、電池，純函式，測試在 `KeepAwakeTests`）；App 的 `PetApp.KeepAwake.cs` 每秒（工作計時器）算一次，有變才由 `Platform/PowerRequest.cs` 跟 Windows 要求（`PowerCreateRequest`，原因在 `powercfg /requests` 看得到；不能用時改用 UI 執行緒上的 `SetThreadExecutionState`），`Shutdown` 時收回。只擋閒置睡眠，不擋使用者或別的程式叫電腦睡；`PowerRequest.IgnoredBecause` 讀群組原則與電源計畫，Windows 會忽略要求時在選單上提醒。
+- 系統匣的控制面板（左鍵點圖示；右鍵仍是原本的 `_trayMenu`）：
+  - 外框是 WinForms 的 `UI/ControlPanel.cs`（彈出位置、失去焦點收起、釘住、拖動），內容是 `src/DesktopPet.App/Panel/` 的 HTML／CSS／JS，用 WebView2 顯示（建置時複製到輸出的 `panel\`；資料在 `%LOCALAPPDATA%\DesktopPet\WebView2`）。WebView2 不能用時 `PanelFailed` 改開原本的選單。
+  - 只顯示自己的網頁（虛擬主機 `panel.desktoppet.local`，其他導航、新視窗一律擋掉；CSP 只允許自己的檔案與 `data:` 圖片）。**工作的文字來自外面：JS 一律用 `textContent`，不要用 `innerHTML`。**
+  - 訊息在 Core 的 `Features/Panel/PanelProtocol.cs`：面板 → App 只有 `Commands` 裡的要求（按了哪個按鈕），由 `PetApp.Panel.cs` 的 `DoPanelCommand` 決定做什麼；**網頁不能讓 App 執行指令**。App → 面板是 `PanelState()`（每秒、有變才送）。工作的按鈕直接用小卡的 `CardActions`，新的工作按鈕加在那裡就兩邊都有。測試在 `PanelTests`。
+  - 改了面板的網頁，可以用 Playwright 打開 `Panel/index.html`、假裝 `window.chrome.webview` 送狀態進去截圖檢查（Linux 容器裡也可以）。
 - 新的實用功能（搜尋…）：邏輯放 `DesktopPet.Core/Features/`（純 C#、寫單元測試），視窗與選單放 `DesktopPet.App`（`PetApp.Features.cs`、`UI/`）。寵物要對功能做反應時用 `Pet.React(...)`。
 - 會動到使用者檔案的功能：**絕不刪除**，先給預覽，執行後寫紀錄讓使用者可以復原。寵物本身不搬檔案：把檔案拖給寵物只是把路徑交給流程或腳本（`GiveFiles`）。
 - 建置與測試：
