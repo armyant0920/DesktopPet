@@ -30,9 +30,37 @@ internal sealed class ControlPanel : Form
     /// <summary>藏起來的時間（<see cref="Environment.TickCount64"/>）：點系統匣圖示收起面板時，不要馬上又打開。</summary>
     public long HiddenAt { get; private set; }
 
+    /// <summary>這個程式的架構用的 WebView2Loader.dll 所在的資料夾（找不到 = null，交給 WebView2 自己找）。</summary>
+    private static string? LoaderFolder()
+    {
+        var arch = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture switch
+        {
+            Architecture.X86 => "win-x86",
+            Architecture.Arm64 => "win-arm64",
+            _ => "win-x64",
+        };
+        var dir = Path.Combine(AppContext.BaseDirectory, "runtimes", arch);
+        return File.Exists(Path.Combine(dir, "WebView2Loader.dll")) ? dir : null;
+    }
+
+    private static bool _loaderSet;
+
+    /// <summary>告訴 WebView2 去哪裡找 Loader（只能在第一次用 WebView2 之前設一次）。</summary>
+    private static void UseOwnLoader()
+    {
+        if (_loaderSet) return;
+        _loaderSet = true;
+        try
+        {
+            if (LoaderFolder() is { } loader) CoreWebView2Environment.SetLoaderDllFolderPath(loader);
+        }
+        catch (Exception ex) { Log.Warn("WebView2Loader 的位置：" + ex.Message); }
+    }
+
     /// <summary>電腦上有沒有 WebView2 執行階段。</summary>
     public static string? RuntimeMissing()
     {
+        UseOwnLoader();
         try
         {
             CoreWebView2Environment.GetAvailableBrowserVersionString();
@@ -85,6 +113,7 @@ internal sealed class ControlPanel : Form
         try
         {
             Directory.CreateDirectory(AppPaths.WebViewData);
+            UseOwnLoader();
             var env = await CoreWebView2Environment.CreateAsync(null, AppPaths.WebViewData);
             await _web.EnsureCoreWebView2Async(env);
             var core = _web.CoreWebView2;

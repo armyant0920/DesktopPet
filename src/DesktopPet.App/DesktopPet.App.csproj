@@ -29,14 +29,19 @@
   <ItemGroup>
     <None Include="..\..\extensions\claude-web\**\*" LinkBase="extensions\claude-web" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
-  <!-- 系統匣控制面板用 WebView2（Edge 的內嵌瀏覽器；Windows 10/11 內建執行階段）。只用在 App，Core 不加套件 -->
+  <!--
+    系統匣控制面板用 WebView2（Edge 的內嵌瀏覽器；執行階段 Windows 10/11 內建）。
+    SDK 的檔案內附在 repo 的 lib/WebView2（Microsoft.Web.WebView2 1.0.4370.26），不用連 nuget.org 也能建置；說明與更新方法見 lib/WebView2/README.md。
+    只用在 App，Core 不加任何套件。
+  -->
   <ItemGroup>
-    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+    <Reference Include="Microsoft.Web.WebView2.Core">
+      <HintPath>..\..\lib\WebView2\Microsoft.Web.WebView2.Core.dll</HintPath>
+    </Reference>
+    <Reference Include="Microsoft.Web.WebView2.WinForms">
+      <HintPath>..\..\lib\WebView2\Microsoft.Web.WebView2.WinForms.dll</HintPath>
+    </Reference>
+    <None Include="..\..\lib\WebView2\runtimes\**\WebView2Loader.dll" LinkBase="runtimes" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <None Include="..\..\lib\WebView2\LICENSE.txt" Link="licenses\WebView2-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
-  <!-- 套件也會加上 WPF 版的控制項：我們只用 WinForms，拿掉（不然 WindowsBase 的版本會衝突、出現警告） -->
-  <Target Name="DropWebView2Wpf" BeforeTargets="ResolveAssemblyReferences">
-    <ItemGroup>
-      <Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
-    </ItemGroup>
-  </Target>
 </Project>
