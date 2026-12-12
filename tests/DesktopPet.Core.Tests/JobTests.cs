@@ -448,6 +448,23 @@ public class JobTests
         now = now.AddMinutes(1);
         Assert.Contains("[]", Req("GET", "/v1/web/commands").Json);
         Assert.Equal(JobKind.Web, got[^1].Kind);
+
+        // 「暫停這個盯哨」：擴充功能拿走之前，這個盯哨的回報不算（不再叫你），回覆裡請它暫停；只交一次、不會過期
+        const string watch = "{\"watch\":\"el-3\",\"state\":\"done\",\"text\":\"1,280 → 1,180\"}";
+        router.PauseWatch("web:abc"); // 不是盯哨的不收
+        router.PauseWatch("watch:el-3");
+        now = now.AddHours(3);
+        int before = got.Count;
+        var paused = Req("POST", "/v1/watch", watch, "chrome-extension://x").Json;
+        Assert.Contains("\"pause\":true", paused);
+        Assert.Equal(before, got.Count);
+        Assert.DoesNotContain("pause", Req("POST", "/v1/watch", watch, "chrome-extension://x").Json);
+        Assert.Equal(before + 1, got.Count);
+        Assert.Equal(JobKind.Watch, got[^1].Kind);
+        // 也可以從來拿指令的時候拿到
+        router.PauseWatch("watch:el-3");
+        Assert.Contains("\"pause\":[\"watch:el-3\"]", Req("GET", "/v1/web/commands", origin: "chrome-extension://x").Json);
+        Assert.Contains("\"pause\":[]", Req("GET", "/v1/web/commands", origin: "chrome-extension://x").Json);
     }
 
     // ───────── 指令 ─────────

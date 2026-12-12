@@ -42,8 +42,18 @@ async function placeOf(tab) {
 
 async function watchReport(body) {
   const r = await call("POST", "/v1/watch", body).catch(() => null);
+  // 你在 DesktopPet 按了「暫停盯哨」：這則沒有算，把這個盯哨暫停
+  // （不要 await：這裡常在 serial() 裡面，pauseWatch 也要排 serial，等它會卡住）
+  if (r && r.pause && !body.ended) pauseWatch(String(body.watch), true).catch(() => {});
   if (r) poll();
   return r;
+}
+
+/** DesktopPet 要求暫停的盯哨（"watch:el-3"）。 */
+async function pauseFromPet(keys) {
+  for (const key of keys) {
+    if (typeof key === "string" && key.startsWith("watch:")) await pauseWatch(key.slice(6), true).catch(() => {});
+  }
 }
 
 // ───────── claude.ai ─────────
@@ -83,7 +93,7 @@ async function focus(key) {
   }
 }
 
-// 你點了寵物 → DesktopPet 要求切到某個分頁：活著的時候每 1.5 秒問一次
+// 你點了寵物 → DesktopPet 要求切到某個分頁（或暫停某個盯哨）：活著的時候每 1.5 秒問一次
 async function poll() {
   if (polling) return;
   polling = true;
@@ -91,6 +101,7 @@ async function poll() {
     for (let i = 0; i < 40; i++) { // 大約一分鐘；有新的回報會再開始
       const r = await call("GET", "/v1/web/commands").catch(() => null);
       if (r && Array.isArray(r.focus)) for (const key of r.focus) await focus(key);
+      if (r && Array.isArray(r.pause)) await pauseFromPet(r.pause);
       await sleep(1500);
     }
   } finally {

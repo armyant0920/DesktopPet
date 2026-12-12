@@ -179,8 +179,8 @@ internal sealed partial class PetApp
         };
     }
 
-    /// <summary>小卡的按鈕裡，面板上用得到的（「關閉」是小卡自己的）。</summary>
-    private static bool PanelAction(string label) => label != "關閉";
+    /// <summary>小卡的按鈕裡，面板上用得到的（「收起來」是小卡自己的）。</summary>
+    private static bool PanelAction(string label) => label != CloseCard;
 
     /// <summary>寵物的縮圖（data: 網址，面板只允許這種圖片）。</summary>
     private string? PanelThumb(PetDefinition def)

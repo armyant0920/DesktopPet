@@ -3,8 +3,8 @@ using DesktopPet.Core.Features.Jobs;
 namespace DesktopPet.App.UI;
 
 /// <summary>
-/// 工作的小卡：標題、狀態、一句話、詳細內容（最後的回覆、指令的輸出…）、最近的紀錄，以及可以做的事（切過去、知道了、收掉…）。
-/// 點到別的地方就自動收起來（只是藏起來，工作還在；「結束這份工作」才會讓寵物放下它）。
+/// 工作的小卡：標題、狀態、一句話、詳細內容（最後的回覆、指令的輸出…）、最近的紀錄，以及可以做的事（切過去、知道了、拿掉…）。
+/// 點到別的地方就自動收起來（只是藏起來，工作還在；「拿掉這份工作」才會讓寵物放下它）。
 /// </summary>
 internal sealed class JobCard : Form
 {
@@ -12,7 +12,12 @@ internal sealed class JobCard : Form
     private readonly Panel _stateDot;
     private readonly TextBox _detail;
     private readonly FlowLayoutPanel _buttons;
+    private readonly ToolTip _tips = new() { AutoPopDelay = 15000, InitialDelay = 400 };
     private string _buttonsKey = "";
+
+    /// <summary>按鈕的說明（滑鼠停在按鈕上時顯示）；null = 沒有說明。</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public Func<string, string?>? Hint { get; init; }
 
     /// <summary>目前顯示的工作。</summary>
     public string? JobKey { get; private set; }
@@ -62,8 +67,9 @@ internal sealed class JobCard : Form
         };
         _buttons = new FlowLayoutPanel
         {
-            Dock = DockStyle.Bottom, Height = 38, FlowDirection = FlowDirection.RightToLeft, WrapContents = false,
-            Padding = new Padding(0, 6, 0, 0),
+            // 按鈕多的時候（流程）換到下一行，不要被切掉
+            Dock = DockStyle.Bottom, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            FlowDirection = FlowDirection.RightToLeft, WrapContents = true, Padding = new Padding(0, 6, 0, 0),
         };
         Controls.Add(_detail);
         Controls.Add(_buttons);
@@ -130,11 +136,12 @@ internal sealed class JobCard : Form
         if (key != _buttonsKey || fresh)
         {
             _buttonsKey = key;
-            _buttons.Controls.Clear();
+            foreach (var old in _buttons.Controls.Cast<Control>().ToList()) { _tips.SetToolTip(old, null); old.Dispose(); }
             // RightToLeft：第一個按鈕在最右邊
             foreach (var (label, act) in actions)
             {
                 var b = new Button { Text = label, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(6, 0, 6, 0), UseMnemonic = false };
+                if (Hint?.Invoke(label) is { Length: > 0 } hint) _tips.SetToolTip(b, hint);
                 b.Click += (_, _) =>
                 {
                     try { act(); }

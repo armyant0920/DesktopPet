@@ -381,17 +381,35 @@ internal sealed partial class PetApp
 
     private void RefreshCard(Job job, Point? near)
     {
-        _card ??= new JobCard();
+        _card ??= new JobCard { Hint = CardHint };
         var host = job.Worker is { } w ? HostOf(w) : null;
         _card.ShowJob(job, host?.Pet.Def.Name, CardActions(job, host), near);
     }
+
+    // 小卡、面板的按鈕名稱（面板用名稱對回要做的事）
+    internal const string CloseCard = "收起來";
+    internal const string RemoveJob = "拿掉這份工作";
+    internal const string StopAndRemove = "停止並拿掉";
+    internal const string PauseWatchLabel = "暫停盯哨";
+    internal const string DisableFlowLabel = "停用流程";
+
+    /// <summary>小卡按鈕的說明（滑鼠停在按鈕上時顯示）。</summary>
+    private static string? CardHint(string label) => label switch
+    {
+        CloseCard => "只是把小卡收起來（按 Esc、點別的地方也一樣）。工作還在，之後還可以再打開。",
+        RemoveJob => "寵物放下這份工作、頭上的對話框消失。\n盯網頁、定時的流程還會繼續：下次有新消息會再來一則。不想再收到請按「暫停盯哨」或「停用流程」。",
+        StopAndRemove => "停止正在跑的流程，寵物放下這份工作。流程設定的自動開始不受影響。",
+        PauseWatchLabel => "請瀏覽器擴充功能暫停這個盯哨，之後不會再叫你（擴充功能裡可以按「繼續」）。",
+        DisableFlowLabel => "停止目前這一次、取消「啟用（自動開始）」：之後不會再自己跑（可以在「管理流程」重新啟用）。",
+        _ => null,
+    };
 
     private List<(string, Action)> CardActions(Job job, PetHost? h)
     {
         var list = new List<(string, Action)>();
         void Hide() => _card?.Hide();
         if (CanGoTo(job)) list.Add(("切過去", () => { Hide(); GoTo(job); }));
-        list.Add(("關閉", Hide));
+        list.Add((CloseCard, Hide));
         if (job.Kind == JobKind.Timer && h != null)
         {
             if (job.State == JobState.NeedsYou)
@@ -400,9 +418,19 @@ internal sealed partial class PetApp
             return list;
         }
         if (job.Kind == JobKind.Flow) AddFlowCardActions(job, list);
-        list.Add(("結束這份工作", () =>
+        // 盯網頁：拿掉這份工作只是這一則，擴充功能還在盯；不想再收到要把盯哨暫停
+        if (job.Kind == JobKind.Watch && _router is { } router)
+            list.Add((PauseWatchLabel, () =>
+            {
+                router.PauseWatch(job.Key);
+                _jobs.Remove(job.Key);
+                Hide();
+            }));
+        var flow = FlowOfJob(job);
+        bool running = flow != null && _flowRuns.GetValueOrDefault(flow.Id) is { Running: true };
+        list.Add((running ? StopAndRemove : RemoveJob, () =>
         {
-            if (FlowOfJob(job) is { } flow) StopFlow(flow);
+            if (flow != null) StopFlow(flow);
             _jobs.Remove(job.Key);
             Hide();
         }));
@@ -517,11 +545,13 @@ internal sealed partial class PetApp
             // 等選單關好再打開小卡：選單關閉時會把焦點還給寵物，小卡會以為你點了別的地方而收起來
             menu.DropDownItems.Add(Item("打開小卡", () => _ui.Post(_ => { if (!_disposed) ShowCard(j); }, null)));
             if (CanGoTo(j)) menu.DropDownItems.Add(Item("切過去", () => GoTo(j)));
-            menu.DropDownItems.Add(Item("結束這份工作", () =>
+            menu.DropDownItems.Add(Item(RemoveJob, () =>
             {
                 if (j.Kind == JobKind.Timer) StopTimer(h);
                 else _jobs.Remove(j.Key);
             }));
+            if (j.Kind == JobKind.Watch && _router is { } router)
+                menu.DropDownItems.Add(Item(PauseWatchLabel, () => { router.PauseWatch(j.Key); _jobs.Remove(j.Key); }));
             menu.DropDownItems.Add(new ToolStripSeparator());
         }
 

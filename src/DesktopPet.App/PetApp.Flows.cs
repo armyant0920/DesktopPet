@@ -562,6 +562,15 @@ internal sealed partial class PetApp
         }
         if (_flows.Contains(f)) list.Add(("修改流程…", () => { Hide(); EditFlow(f); }));
         list.Add(("執行紀錄", () => OpenFlowLog()));
+        // 會自己開始的流程（定時、資料夾、接在別的流程後面、開啟時）：拿掉這份工作只是這一次，不想再收到要停用
+        if (_flows.Contains(f) && f.Enabled && f.Trigger.Kind is not (FlowTriggerKind.Manual or FlowTriggerKind.Files))
+            list.Add((DisableFlowLabel, () =>
+            {
+                StopFlow(f);
+                if (f.Enabled) ToggleFlow(f);
+                _jobs.Remove(job.Key);
+                Hide();
+            }));
     }
 
     /// <summary>系統匣的「流程」。</summary>

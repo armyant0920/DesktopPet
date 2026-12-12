@@ -135,7 +135,7 @@
     if (actionsKey !== v.actionsKey) {
       v.actionsKey = actionsKey;
       v.actions.replaceChildren(...job.actions.map((label, i) => {
-        const b = el("button", label === "結束這份工作" ? "danger" : i === 0 ? "primary" : "", label);
+        const b = el("button", (label === "拿掉這份工作" || label === "停止並拿掉") ? "danger" : i === 0 ? "primary" : "", label);
         b.addEventListener("click", e => {
           e.stopPropagation();
           send("jobAction", v.key, label);

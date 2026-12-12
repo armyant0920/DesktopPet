@@ -63,7 +63,7 @@ public class PanelTests
         {
             Title = "ERPAgent", Text = "<b>做完了</b>", Detail = "回覆\n第二行",
         })!;
-        var o = PanelProtocol.JobJson(j, "波波", "data:image/png;base64,AAA", new[] { "切過去", "結束這份工作" }, "Claude Code", now.AddMinutes(3));
+        var o = PanelProtocol.JobJson(j, "波波", "data:image/png;base64,AAA", new[] { "切過去", "拿掉這份工作" }, "Claude Code", now.AddMinutes(3));
         Assert.Equal("claude:a", (string?)o["key"]);
         Assert.Equal("done", (string?)o["state"]);
         Assert.Equal("完成", (string?)o["stateName"]);
@@ -73,7 +73,7 @@ public class PanelTests
         Assert.False((bool)o["seen"]!);
         Assert.Equal("3 分鐘前", (string?)o["since"]);
         Assert.Equal("波波", (string?)o["pet"]);
-        Assert.Equal(new[] { "切過去", "結束這份工作" }, ((JsonArray)o["actions"]!).Select(a => (string?)a));
+        Assert.Equal(new[] { "切過去", "拿掉這份工作" }, ((JsonArray)o["actions"]!).Select(a => (string?)a));
         Assert.Single((JsonArray)o["history"]!);
         Assert.Null(o["progress"]); // 沒有回報進度就不顯示進度條
 
