@@ -647,34 +647,52 @@ internal sealed partial class PetApp : ApplicationContext
 
     protected override void ExitThreadCore()
     {
+        // 結束的過程卡住（某個 Dispose 不回來）時，行程不能一直留著
+        ExitGuard.Arm(TimeSpan.FromSeconds(10), "結束");
         Shutdown();
         base.ExitThreadCore();
     }
 
+    /// <summary>
+    /// 收拾所有東西。每一步各自 try/catch：一步丟出例外不能讓後面的步驟（尤其是系統匣圖示、訊息迴圈）
+    /// 被跳過，不然程式會變成「看不到、卻還在跑」。
+    /// </summary>
     private void Shutdown()
     {
         if (_disposed) return;
         _disposed = true;
         Log.Info("結束");
-        Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
-        Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
-        _settings.Save();
-        ShutdownFeatures();
-        ShutdownJobs();
-        ShutdownKeepAwake();
-        _studio?.Close();
-        _pacer.Dispose();
-        _scanner.Dispose();
-        _watcher.Dispose();
-        _hotkeys.Dispose();
-        _typingWatcher.Dispose();
-        _tray.Visible = false;
-        _tray.Dispose();
-        foreach (var h in _pets) h.Dispose();
+        Step("系統事件", () =>
+        {
+            Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
+            Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
+        });
+        Step("設定", _settings.Save);
+        Step("功能", ShutdownFeatures);
+        Step("工作", ShutdownJobs);
+        Step("保持電腦醒著", ShutdownKeepAwake);
+        Step("寵物工作室", () => _studio?.Close());
+        Step("畫面更新", _pacer.Dispose);
+        Step("桌面掃描", _scanner.Dispose);
+        Step("寵物資料夾", _watcher.Dispose);
+        Step("快捷鍵", _hotkeys.Dispose);
+        Step("打字偵測", _typingWatcher.Dispose);
+        Step("系統匣圖示", () =>
+        {
+            _tray.Visible = false;
+            _tray.Dispose();
+        });
+        foreach (var h in _pets) Step("寵物", h.Dispose);
         _pets.Clear();
-        _overlay?.Dispose();
-        _hint?.Dispose();
-        _msg.Dispose();
+        Step("除錯圖層", () => _overlay?.Dispose());
+        Step("提示", () => _hint?.Dispose());
+        Step("訊息視窗", _msg.Dispose);
+
+        static void Step(string what, Action action)
+        {
+            try { action(); }
+            catch (Exception ex) { Log.Error("結束：" + what, ex); }
+        }
     }
 
     protected override void Dispose(bool disposing)
