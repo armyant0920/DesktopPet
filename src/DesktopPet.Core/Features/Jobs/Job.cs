@@ -103,6 +103,16 @@ public sealed class Job
     /// <summary>最後一次被看過的時間（點過小卡、切過去；沒看過 = <see cref="DateTime.MinValue"/>）。</summary>
     public DateTime SeenAt { get; internal set; } = DateTime.MinValue;
     public bool Ended { get; internal set; }
+    /// <summary>
+    /// 你把它放下了（<see cref="JobBoard.Dismiss"/>）：寵物不負責、不叫你，但還留在清單上可以再打開小卡。
+    /// 有新的消息（新的回覆、要你決定）時自動變回 false、交給寵物。
+    /// </summary>
+    public bool Dismissed { get; internal set; }
+    /// <summary>
+    /// claude.ai 的對話：你看過的最後一則回覆（小卡、面板看過，或在分頁裡看過）。
+    /// 頁面重畫、偵測閃一下又回報同一則「回覆好了」時，用它認出是看過的，不再叫你。
+    /// </summary>
+    internal string? SeenReply { get; set; }
     public long Window { get; internal set; }
     public string? Group { get; internal set; }
     /// <summary>想交給哪一種寵物（品種 id）；null = 誰都可以。</summary>
@@ -125,6 +135,28 @@ public sealed class Job
 
     public static bool IsAtWork(JobState? state, bool seen)
         => state is JobState.Working or JobState.NeedsYou || !seen && state is JobState.Done or JobState.Failed;
+
+    /// <summary>一則回覆的指紋：一句話＋詳細內容的開頭（空白不算；結尾可能因為頁面重畫而不同，只比開頭）。</summary>
+    internal static string ReplyPrint(string? text, string? detail)
+    {
+        static string Squash(string? s) => s == null ? "" : string.Join(' ', s.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        var d = Squash(detail);
+        return Squash(text) + "\n" + (d.Length > 300 ? d[..300] : d);
+    }
+
+    /// <summary>
+    /// 兩個指紋是不是同一則回覆：一句話相同，詳細內容其中一個是另一個的開頭
+    /// （頁面重畫時結尾可能多了或少了按鈕的字）。不知道內容（詳細內容是空的）時不算。
+    /// </summary>
+    internal static bool SameReply(string a, string b)
+    {
+        int ia = a.IndexOf('\n'), ib = b.IndexOf('\n');
+        if (ia < 0 || ib < 0 || !a.AsSpan(0, ia).SequenceEqual(b.AsSpan(0, ib))) return false;
+        var da = a[(ia + 1)..];
+        var db = b[(ib + 1)..];
+        if (da.Length == 0 || db.Length == 0) return false;
+        return da.StartsWith(db, StringComparison.Ordinal) || db.StartsWith(da, StringComparison.Ordinal);
+    }
 
     internal void Record(DateTime now)
     {

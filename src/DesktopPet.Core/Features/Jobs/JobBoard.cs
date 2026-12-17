@@ -138,6 +138,10 @@ public sealed class JobBoard
         bool repeat = s.State is { } rs && rs == job.State && (s.Text ?? job.Text) == job.Text && (s.Detail ?? job.Detail) == job.Detail
             && (s.Kind == JobKind.Web || now - job.Updated < DuplicateWindow);
 
+        // claude.ai：「回覆好了」變回待命 = 你在分頁裡看過了，記下這則回覆
+        if (job.Kind == JobKind.Web && job.State == JobState.Done && s.State == JobState.Idle)
+            job.SeenReply = Job.ReplyPrint(job.Text, job.Detail);
+
         if (s.Title != null) job.Title = s.Title;
         if (s.Text != null) job.Text = s.Text;
         if (s.Detail != null) job.Detail = s.Detail;
@@ -156,7 +160,17 @@ public sealed class JobBoard
             // 新的「需要你」「完成」「失敗」：就算狀態一樣（例如連續兩個要核准的動作）也要再叫一次；
             // 一模一樣的重複回報不算（見上面的 repeat）
             bool again = changed || !repeat && st is JobState.NeedsYou or JobState.Done or JobState.Failed;
+            // claude.ai 又回報「回覆好了」，但還是你看過的那一則（頁面重畫、偵測閃了一下）：不是新消息，不再叫
+            // （這則回報沒有回覆的內容時不算：頁面改版讀不到回覆，每一則看起來都一樣，不能因此都不叫）
+            if (st == JobState.Done && job.Kind == JobKind.Web && job.SeenReply != null
+                && Job.SameReply(job.SeenReply, Job.ReplyPrint(job.Text, s.Detail)))
+            {
+                again = false;
+                job.Seen = true;
+            }
             if (again) job.Seen = false;
+            // 你放下的工作有新消息（新的回覆、要你決定）：再交給寵物
+            if (again && job.Dismissed && st is JobState.NeedsYou or JobState.Done or JobState.Failed) job.Dismissed = false;
             job.State = st;
             if (st != JobState.Working) job.Progress = s.Progress;
             if (again) job.Record(now);
@@ -183,9 +197,29 @@ public sealed class JobBoard
     {
         if (!_jobs.TryGetValue(key, out var j)) return;
         j.SeenAt = Clock();
+        if (j.Kind == JobKind.Web && j.State == JobState.Done) j.SeenReply = Job.ReplyPrint(j.Text, j.Detail);
         if (j.Seen) return;
         j.Seen = true;
         Changed?.Invoke(j);
+    }
+
+    /// <summary>
+    /// 放下一份工作：寵物不再負責、不再叫你，但工作還留在清單上（控制面板、系統匣的「工作」），可以再打開小卡。
+    /// 之後有新消息（新的回覆、要你決定、失敗）時自動回來、交給寵物。
+    /// 給「來源還在、之後還會再回報」的工作用（claude.ai 的對話、Claude Code 的 session）：
+    /// 直接 <see cref="Remove"/> 的話，分頁的心跳是「待命」，不會再建立工作，你就再也打不開它了。
+    /// </summary>
+    public void Dismiss(string key)
+    {
+        if (!_jobs.TryGetValue(key, out var j) || j.Dismissed) return;
+        j.Dismissed = true;
+        j.SeenAt = Clock();
+        if (j.Kind == JobKind.Web && j.State == JobState.Done) j.SeenReply = Job.ReplyPrint(j.Text, j.Detail);
+        j.Seen = true;
+        _wanted.Remove(key);
+        Unassign(j, raise: false);
+        Changed?.Invoke(j);
+        AssignWaiting();
     }
 
     /// <summary>收掉一份工作（寵物放下它）。</summary>
@@ -245,7 +279,7 @@ public sealed class JobBoard
 
     // ───────── 分配 ─────────
 
-    private static bool IsActive(Job j) => !j.Ended && (j.State == JobState.Working || j.Pending);
+    private static bool IsActive(Job j) => !j.Ended && !j.Dismissed && (j.State == JobState.Working || j.Pending);
 
     private void AssignWaiting()
     {

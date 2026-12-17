@@ -89,6 +89,7 @@ public static class PanelProtocol
             ["detail"] = j.Detail ?? "",
             ["pending"] = j.Pending,
             ["seen"] = j.Seen && j.State is JobState.NeedsYou or JobState.Done or JobState.Failed,
+            ["dismissed"] = j.Dismissed,
             ["since"] = Ago(now - j.StateSince),
             ["history"] = history,
             ["actions"] = new JsonArray(actions.Select(a => (JsonNode?)JsonValue.Create(a)).ToArray()),
