@@ -33,6 +33,8 @@ internal sealed partial class PetApp
             _miSize.DropDownItems.Add(Item(label, () => SetSize(null, level)));
 
         var miSearch = Item("搜尋檔案…", () => ShowSearch(), _settings.Hotkeys.Search);
+        var miMemory = Item("記憶體…", ShowMemory);
+        miMemory.ToolTipText = "看哪些程式用最多記憶體、結束不用的程式（控制面板的「記憶體」分頁）。";
 
         var settings = new ToolStripMenuItem("設定");
         _miIcons = Item("可以站在桌面圖示上", () => SetIconsArePlatforms(!_settings.IconsArePlatforms));
@@ -71,7 +73,7 @@ internal sealed partial class PetApp
         {
             header, new ToolStripSeparator(),
             _miVisible, _miFocus, miSummon, new ToolStripSeparator(),
-            JobsTrayMenu(), FlowsTrayMenu(), KeepAwakeTrayMenu(), miSearch, new ToolStripSeparator(),
+            JobsTrayMenu(), FlowsTrayMenu(), KeepAwakeTrayMenu(), miSearch, miMemory, new ToolStripSeparator(),
             _miAdd, _miPets, _miSize, AreaMenuAll(), miStudio, new ToolStripSeparator(),
             settings, dev, new ToolStripSeparator(),
             Item("結束", Quit),
@@ -260,6 +262,7 @@ internal sealed partial class PetApp
         {
             menu.Items.Add(Item("幫我找檔案…", () => ShowSearch(host), _settings.Hotkeys.Search));
         }
+        menu.Items.Add(Item("看記憶體…", ShowMemory));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.AddRange(PetActions(host).ToArray());
         menu.Items.Add(new ToolStripSeparator());

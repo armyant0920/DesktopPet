@@ -32,6 +32,8 @@ public enum JobKind
     Watch,
     /// <summary>流程（觸發 → 照順序呼叫你的程式）。</summary>
     Flow,
+    /// <summary>記憶體快用完了（見 <see cref="Memory.MemoryAlert"/>）。</summary>
+    Memory,
 }
 
 /// <summary>

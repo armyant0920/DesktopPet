@@ -39,6 +39,12 @@ public static class PanelProtocol
         "open",         // 展開一份工作（= 看過了；key）
         "fold",         // 收起展開的工作
         "jobAction",    // 工作的按鈕（key、arg = 按鈕上的字）
+        "memory",       // 記憶體分頁打開／收起（arg：on/off；打開時才掃描每個程式）
+        "memEnd",       // 結束一個程式（key = 程式的 key：先好好關，關不掉再問）
+        "memForce",     // 強制結束還沒關掉的（key = 程式的 key）
+        "memKeep",      // 不強制結束了（key = 程式的 key）
+        "memEndPid",    // 強制結束一個行程（key = pid）
+        "memAlert",     // 記憶體提醒（arg：off/80/85/90/95）
     };
 
     /// <summary>key、arg 最長多少字（工作的 key 最長 120 字，見 <see cref="SignalPayloads"/>）。</summary>
@@ -55,7 +61,8 @@ public static class PanelProtocol
         var key = ClaudeHooks.Str(o["key"]);
         var arg = ClaudeHooks.Str(o["arg"]);
         if (key is { Length: > MaxKey } || arg is { Length: > MaxArg }) return null;
-        if (cmd is "open" or "jobAction" && string.IsNullOrEmpty(key)) return null;
+        if (cmd is "open" or "jobAction" or "memEnd" or "memForce" or "memKeep" or "memEndPid" && string.IsNullOrEmpty(key)) return null;
+        if (cmd == "memEndPid" && !int.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out _)) return null;
         if (cmd == "jobAction" && string.IsNullOrEmpty(arg)) return null;
         return new PanelCommand(cmd, key, arg);
     }

@@ -47,6 +47,9 @@ internal sealed class AppSettings
     /// <summary>保持電腦醒著（不讓 Windows 閒置一段時間就自己睡著，定時的流程才跑得到）。</summary>
     public PowerSettings Power { get; set; } = new();
 
+    /// <summary>記憶體：用太多時寵物叫你。</summary>
+    public MemorySettings Memory { get; set; } = new();
+
     /// <summary>額外的寵物資料夾（例如和 AI 協作的工作資料夾）。</summary>
     public List<string> ExtraPetFolders { get; set; } = new();
 
@@ -116,6 +119,18 @@ internal sealed class AppSettings
         public bool KeepDisplayOn { get; set; }
         /// <summary>用電池時也保持（關著 = 拔掉電源就照 Windows 的設定）。</summary>
         public bool OnBattery { get; set; }
+    }
+
+    public sealed class MemorySettings
+    {
+        /// <summary>用量太高時寵物叫你。</summary>
+        public bool Alert { get; set; } = true;
+        /// <summary>用到幾 % 要叫（50～99）。</summary>
+        public double Threshold { get; set; } = 85;
+        /// <summary>超過門檻持續幾秒才算（5～600）。</summary>
+        public double SustainSeconds { get; set; } = 30;
+        /// <summary>叫過之後幾分鐘內不再叫（1～1440；衝過 95% 不受限）。</summary>
+        public double CooldownMinutes { get; set; } = 30;
     }
 
     public sealed class HotkeySettings
