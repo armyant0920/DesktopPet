@@ -257,7 +257,12 @@ public sealed class World
         _obstacles.Clear();
         _walls.Clear();
         foreach (var s in Screens)
-            _platforms.Add(new Platform { Left = s.WorkArea.Left, Right = s.WorkArea.Right, Top = s.WorkArea.Bottom, Kind = PlatformKind.Floor });
+        {
+            // 工作區是空的（例如剛從待機醒來時 Windows 暫時回報 0 大小）就用整個螢幕；連螢幕都是空的就不建地板
+            var area = s.WorkArea.IsEmpty ? s.Bounds : s.WorkArea;
+            if (area.IsEmpty) continue;
+            _platforms.Add(new Platform { Left = area.Left, Right = area.Right, Top = area.Bottom, Kind = PlatformKind.Floor });
+        }
 
         if (IconsArePlatforms)
         {

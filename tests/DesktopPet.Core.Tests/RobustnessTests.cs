@@ -1,3 +1,4 @@
+using DesktopPet.Core.Definitions;
 using DesktopPet.Core.Simulation;
 using Xunit;
 
@@ -124,5 +125,57 @@ public class RobustnessTests
         world.UpdateWindow(home.Handle, home.Frame, true);
         for (int i = 0; i < 30 * 30 && !pet.AtHome(); i++) pet.Update(Dt);
         Assert.True(pet.AtHome());
+    }
+
+    [Fact]
+    public void ClampOrMiddleNeverThrowsOnAReversedRange()
+    {
+        Assert.Equal(5, MathX.ClampOrMiddle(9, 0, 5));
+        Assert.Equal(0, MathX.ClampOrMiddle(-3, 0, 5));
+        Assert.Equal(2, MathX.ClampOrMiddle(2, 0, 5));
+        Assert.Equal(0, MathX.ClampOrMiddle(100, 42, -42)); // 範圍倒過來：取中間
+    }
+
+    /// <summary>
+    /// 霹霹（身體寬 21、4 倍 = 半寬 42）站在單獨一個 150% DPI 的桌面圖示上（寬 60）衝刺：
+    /// 以前衝刺的目標範圍會倒過來，丟出「'348.8' cannot be greater than 315.2」。
+    /// </summary>
+    [Fact]
+    public void DashingOnAnIconNarrowerThanThePetDoesNotThrow()
+    {
+        var world = World.SingleScreen(1920, 1080);
+        world.SetIcons(new[]
+        {
+            new DesktopIcon { Name = "a", ImageRect = new RectD(302, 500, 362, 560), ItemRect = new RectD(290, 500, 374, 600) },
+        });
+        var icon = world.Platforms.Single(p => p.Kind == PlatformKind.Icon);
+        for (int seed = 0; seed < 20; seed++)
+        {
+            var pet = new Pet(TestUtil.Library.Get("spark")!, world, 4, seed);
+            Assert.True(icon.Width < pet.HalfWidth * 2);
+            world.SetPets(new[] { pet });
+            pet.StandOn(icon, icon.CenterX);
+            pet.Brain.Run(pet, new DashBehavior { Config = new BehaviorConfig { Name = "dash" } });
+            for (int i = 0; i < 30; i++) pet.Update(Dt);
+            Assert.Null(pet.Brain.TakeError());
+        }
+    }
+
+    /// <summary>剛從待機醒來時 Windows 可能回報 0 大小的工作區：不能變成寬度 0 的地板（以前會丟出「'42' cannot be greater than -42」）。</summary>
+    [Fact]
+    public void AnEmptyWorkAreaDoesNotMakeAZeroWidthFloor()
+    {
+        var world = new World(new[]
+        {
+            new ScreenArea(new RectD(0, 0, 1920, 1080), new RectD(0, 0, 0, 0)),
+            new ScreenArea(new RectD(0, 0, 0, 0), new RectD(0, 0, 0, 0)),
+        });
+        Assert.All(world.Platforms.Where(p => p.Kind == PlatformKind.Floor), p => Assert.True(p.Width > 0));
+        var pet = new Pet(TestUtil.Library.Get("spark")!, world, 4, 1);
+        world.SetPets(new[] { pet });
+        pet.PlaceOnFloor(-500);
+        Assert.InRange(pet.Pos.X, 0, 1920);
+        for (int i = 0; i < 300; i++) pet.Update(Dt);
+        Assert.Null(pet.Brain.TakeError());
     }
 }

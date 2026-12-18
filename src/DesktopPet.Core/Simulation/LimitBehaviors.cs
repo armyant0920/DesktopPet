@@ -89,7 +89,7 @@ public sealed class ReturnToAreaBehavior : Behavior
         pet.NextAreaReturn = pet.Time + 3;
         if (pet.ActiveArea is not { } a) yield break;
         double margin = Math.Min(pet.HalfWidth * 2, (a.Max - a.Min) * 0.25);
-        double x = Math.Clamp(pet.Pos.X, a.Min + margin, a.Max - margin);
+        double x = MathX.ClampOrMiddle(pet.Pos.X, a.Min + margin, a.Max - margin);
         if (pet.Def.Movement.Mode == MoveMode.Float)
         {
             yield return new FloatTo(pet.SafeFloatTarget(new Vec2(x, pet.Pos.Y)), 1.3);

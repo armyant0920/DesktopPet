@@ -78,6 +78,7 @@ tests/                   xUnit 測試
 
 - C# 12、`Nullable` 開啟；所有專案都要能用 **.NET 8** 建置（不要用 C# 13/14 語法或 .NET 9+ 才有的 API）。
 - `DesktopPet.Core` 不可依賴任何 UI 或 Windows API，也不加 NuGet 套件。
+- 由平台、螢幕、寵物大小算出來的範圍用 `MathX.ClampOrMiddle`，不要用 `Math.Clamp`：平台可能比寵物窄（單獨一個桌面圖示）、剛從待機醒來時 Windows 可能暫時回報 0 大小的螢幕，`Math.Clamp` 在下限大於上限時會丟例外。測試在 `RobustnessTests`。
 - 新的行為：在 `Simulation/Behaviors.cs` 繼承 `Behavior`，用 `yield return` 寫成一步一步的流程，然後在 `BehaviorRegistry` 註冊名稱；`pet.json` 的 `brain` 就能用。
   - 行為、步驟丟出例外時 `Brain` 會停掉它、記在 `Brain.LastError`（App 用 `TakeError` 寫進記錄），下一格改做別的；App 的 `Frame` 也是每隻寵物各自 try/catch（`FramePet`／`PetFailed`）。**不要讓一隻寵物的錯誤停住所有寵物。**
   - 「等落地之後才換下一件事」（`_airInterrupt`）只在真的在空中時等；被直接放到平台上（`Warp`、`PlaceOnFloor`）時 `Pet.Update` 會自己解開。測試在 `RobustnessTests`。

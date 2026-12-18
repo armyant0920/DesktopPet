@@ -536,7 +536,7 @@ public sealed class HomeBehavior : Behavior
         var f = home.Frame;
         if (pet.Def.Movement.Mode == MoveMode.Float)
         {
-            double x = Math.Clamp(pet.Pos.X, f.Left + pet.HalfWidth * 2, Math.Max(f.Left + pet.HalfWidth * 2, f.Right - pet.HalfWidth * 2));
+            double x = MathX.ClampOrMiddle(pet.Pos.X, f.Left + pet.HalfWidth * 2, Math.Max(f.Left + pet.HalfWidth * 2, f.Right - pet.HalfWidth * 2));
             double y = Math.Max(pet.World.Bounds.Top + pet.BodyHeight * 1.5, f.Top - pet.Rng.Range(pet.Def.Movement.FloatHeight) * pet.Scale);
             yield return new FloatTo(new Vec2(x, y), 1.3);
             yield break;
@@ -562,7 +562,7 @@ public sealed class HomeBehavior : Behavior
             if (d < bestD) { bestD = d; best = p; }
         }
         if (best == null) return Spot(pet, home);
-        return new Vec2(Math.Clamp(x, best.Left + pet.HalfWidth, best.Right - pet.HalfWidth), best.Top);
+        return new Vec2(MathX.ClampOrMiddle(x, best.Left + pet.HalfWidth, best.Right - pet.HalfWidth), best.Top);
     }
 
     /// <summary>那個視窗上有沒有可以站的地方（頂邊整個被別的視窗擋住時沒有）。</summary>
