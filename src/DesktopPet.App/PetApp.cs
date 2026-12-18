@@ -84,6 +84,7 @@ internal sealed partial class PetApp : ApplicationContext
 
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
+        Microsoft.Win32.SystemEvents.PowerModeChanged += OnPowerModeChanged;
 
         if (_settings.DebugOverlay) SetDebugOverlay(true);
         ApplyVisibility();
@@ -304,7 +305,7 @@ internal sealed partial class PetApp : ApplicationContext
     private void DropAt(PetHost host, Vec2 p)
     {
         var pet = host.Pet;
-        double x = Math.Clamp(p.X, _world.Bounds.Left + pet.HalfWidth, _world.Bounds.Right - pet.HalfWidth);
+        double x = MathX.ClampOrMiddle(p.X, _world.Bounds.Left + pet.HalfWidth, _world.Bounds.Right - pet.HalfWidth);
         double y = Math.Max(_world.Bounds.Top + pet.BodyHeight, p.Y + pet.BodyHeight * 0.6);
         pet.Warp(new Vec2(x, y));
         pet.BeginDrag(new Vec2(x, y));
@@ -538,10 +539,40 @@ internal sealed partial class PetApp : ApplicationContext
         return true;
     }
 
+    /// <summary>
+    /// 讀螢幕。剛從待機醒來時 Windows 可能暫時回報 0 大小的螢幕或工作區：
+    /// 0 大小的螢幕不算，工作區是空的就先用整個螢幕（醒來後會再讀幾次）。
+    /// </summary>
     private static List<ScreenArea> ReadScreens()
-        => Screen.AllScreens.Select(s => new ScreenArea(
-            new RectD(s.Bounds.Left, s.Bounds.Top, s.Bounds.Right, s.Bounds.Bottom),
-            new RectD(s.WorkingArea.Left, s.WorkingArea.Top, s.WorkingArea.Right, s.WorkingArea.Bottom))).ToList();
+    {
+        var list = new List<ScreenArea>();
+        foreach (var s in Screen.AllScreens)
+        {
+            var bounds = new RectD(s.Bounds.Left, s.Bounds.Top, s.Bounds.Right, s.Bounds.Bottom);
+            if (bounds.IsEmpty) continue;
+            var work = new RectD(s.WorkingArea.Left, s.WorkingArea.Top, s.WorkingArea.Right, s.WorkingArea.Bottom);
+            list.Add(new ScreenArea(bounds, work.IsEmpty ? bounds : work));
+        }
+        return list;
+    }
+
+    /// <summary>從待機或休眠醒來：馬上重新讀螢幕與桌面，顯示器常常晚一點才穩定，所以 2 秒、10 秒後再各讀一次。</summary>
+    private void OnPowerModeChanged(object? sender, Microsoft.Win32.PowerModeChangedEventArgs e)
+    {
+        if (e.Mode != Microsoft.Win32.PowerModes.Resume) return;
+        _ui.Post(_ =>
+        {
+            if (_disposed) return;
+            Log.Info("從待機醒來，重新讀取螢幕");
+            RefreshScreens();
+            foreach (int ms in new[] { 2000, 10000 })
+            {
+                var t = new System.Windows.Forms.Timer { Interval = ms };
+                t.Tick += (_, _) => { t.Stop(); t.Dispose(); RefreshScreens(); };
+                t.Start();
+            }
+        }, null);
+    }
 
     private void OnDisplayChanged(object? sender, EventArgs e) => _ui.Post(_ => RefreshScreens(), null);
 
@@ -557,12 +588,17 @@ internal sealed partial class PetApp : ApplicationContext
         _world.SetScreens(ReadScreens());
         _dpi = PrimaryDpiScale();
         _scanner.DpiScale = _dpi;
+        double now = _clock.Elapsed.TotalSeconds;
         foreach (var h in _pets)
         {
-            h.SetPixelScale(PixelScaleFor(h.Entry));
-            // 螢幕拔掉後跑到外面的寵物：拉回來
-            if (!_world.Bounds.Inflate(-4, -4).Contains(h.Pet.Pos.X, h.Pet.Pos.Y - 1))
-                h.Pet.PlaceOnFloor(Math.Clamp(h.Pet.Pos.X, _world.Bounds.Left + 100, _world.Bounds.Right - 100));
+            try
+            {
+                h.SetPixelScale(PixelScaleFor(h.Entry));
+                // 螢幕拔掉後跑到外面的寵物：拉回來
+                if (!_world.Bounds.Inflate(-4, -4).Contains(h.Pet.Pos.X, h.Pet.Pos.Y - 1))
+                    h.Pet.PlaceOnFloor(MathX.ClampOrMiddle(h.Pet.Pos.X, _world.Bounds.Left + 100, _world.Bounds.Right - 100));
+            }
+            catch (Exception ex) { PetFailed(h, ex, now); } // 一隻出錯不影響其他寵物
         }
         _scanner.Poke();
     }
@@ -657,6 +693,7 @@ internal sealed partial class PetApp : ApplicationContext
         Log.Info("結束");
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
         Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
+        Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         _settings.Save();
         ShutdownFeatures();
         ShutdownJobs();
