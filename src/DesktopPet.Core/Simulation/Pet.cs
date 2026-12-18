@@ -183,7 +183,7 @@ public sealed partial class Pet
     {
         ClearCling();
         var floor = World.NearestFloor(x);
-        x = Math.Clamp(x, floor.Left + HalfWidth, floor.Right - HalfWidth);
+        x = MathX.ClampOrMiddle(x, floor.Left + HalfWidth, floor.Right - HalfWidth);
         Pos = new Vec2(x, floor.Top);
         if (Def.Movement.Mode == MoveMode.Float)
         {
@@ -247,7 +247,7 @@ public sealed partial class Pet
 
     /// <summary>抓著牆時腳底可以到的範圍：最高到頭探出頂邊，最低到牆底。</summary>
     public double ClampOnWall(Wall wall, double feetY)
-        => Math.Clamp(feetY, wall.Top + BodyHeight * 0.4, Math.Max(wall.Top + BodyHeight * 0.4, wall.Bottom));
+        => MathX.ClampOrMiddle(feetY, wall.Top + BodyHeight * 0.4, Math.Max(wall.Top + BodyHeight * 0.4, wall.Bottom));
 
     /// <summary>
     /// 放手（或被迫鬆手）。panic = 驚慌地掉下去（播 fall）。
@@ -286,7 +286,7 @@ public sealed partial class Pet
         Grounded = true;
         Ground = p;
         Vel = Vec2.Zero;
-        Pos = new Vec2(Math.Clamp(x, p.Left, p.Right), p.Top);
+        Pos = new Vec2(MathX.ClampOrMiddle(x, p.Left, p.Right), p.Top);
     }
 
     /// <summary>步驟開始控制位置（例如翻身、跳上牆）。記住是哪個視窗，視窗移動時跟著動。</summary>
@@ -804,9 +804,9 @@ public sealed partial class Pet
         double ax = (Vel.X - _prevVelX) / dt;
         _prevVelX = Vel.X;
         Rig.Sway.V += Math.Clamp(-ax / Scale, -3000, 3000) * dt * 0.04;
-        double nx = Math.Clamp(Pos.X + Vel.X * dt, b.Left + HalfWidth, b.Right - HalfWidth);
+        double nx = MathX.ClampOrMiddle(Pos.X + Vel.X * dt, b.Left + HalfWidth, b.Right - HalfWidth);
         var floor = World.NearestFloor(nx);
-        double ny = Math.Clamp(Pos.Y + Vel.Y * dt, b.Top + BodyHeight * 1.3, floor.Top - 2 * Scale);
+        double ny = MathX.ClampOrMiddle(Pos.Y + Vel.Y * dt, b.Top + BodyHeight * 1.3, floor.Top - 2 * Scale);
         if (CrossesLimit(nx, ny))
         {
             // 不飄進打字的地方、不飄出活動範圍
@@ -894,7 +894,7 @@ public sealed partial class Pet
     private void Rescue()
     {
         ClearCling();
-        PlaceOnFloor(Math.Clamp(Pos.X, World.Bounds.Left + 100, World.Bounds.Right - 100));
+        PlaceOnFloor(MathX.ClampOrMiddle(Pos.X, World.Bounds.Left + 100, World.Bounds.Right - 100));
         _airInterrupt = false;
         _landing = false;
         _thrown = false;
@@ -933,7 +933,7 @@ public sealed partial class Pet
     public Vec2 PickFloatPoint(double distance)
     {
         var b = World.Bounds;
-        double x = Math.Clamp(Pos.X + Rng.Sign() * distance, b.Left + HalfWidth * 2, b.Right - HalfWidth * 2);
+        double x = MathX.ClampOrMiddle(Pos.X + Rng.Sign() * distance, b.Left + HalfWidth * 2, b.Right - HalfWidth * 2);
         var below = World.PlatformBelow(x, Pos.Y - 200 * Scale) ?? World.NearestFloor(x);
         if (Rng.Chance(0.5)) below = World.NearestFloor(x);
         double y = below.Top - Rng.Range(Def.Movement.FloatHeight) * Scale;

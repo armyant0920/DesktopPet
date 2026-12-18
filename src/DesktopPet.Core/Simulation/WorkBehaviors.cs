@@ -70,7 +70,7 @@ public sealed class CallBehavior : Behavior
         }
         if (pet.Ground is not { } g) return null;
         double margin = pet.HalfWidth * 0.5;
-        x = Math.Clamp(x, g.Left + margin, g.Right - margin);
+        x = MathX.ClampOrMiddle(x, g.Left + margin, g.Right - margin);
         x = pet.UncrowdedWalkTarget(pet.SafeWalkTarget(x));
         return Math.Abs(x - pet.Pos.X) < 10 * pet.Scale ? null : new WalkTo(x, 1.5);
     }

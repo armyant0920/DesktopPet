@@ -40,6 +40,13 @@ public static class MathX
 {
     public static double Clamp(double v, double lo, double hi) => v < lo ? lo : v > hi ? hi : v;
     public static int Clamp(int v, int lo, int hi) => v < lo ? lo : v > hi ? hi : v;
+
+    /// <summary>
+    /// 夾在範圍裡；範圍是倒過來的（lo &gt; hi，例如平台比寵物窄、螢幕暫時回報 0 寬）時回傳兩者中間，不丟例外。
+    /// 由平台、螢幕、寵物大小算出來的範圍一律用這個，不要用 <see cref="Math.Clamp(double, double, double)"/>。
+    /// </summary>
+    public static double ClampOrMiddle(double v, double lo, double hi)
+        => lo > hi ? (lo + hi) * 0.5 : v < lo ? lo : v > hi ? hi : v;
     public static double Lerp(double a, double b, double t) => a + (b - a) * t;
     public static double Approach(double v, double target, double maxDelta)
         => v < target ? Math.Min(v + maxDelta, target) : Math.Max(v - maxDelta, target);
