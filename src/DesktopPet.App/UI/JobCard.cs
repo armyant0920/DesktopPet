@@ -119,7 +119,7 @@ internal sealed class JobCard : Form
         var since = Ago(DateTime.Now - job.StateSince);
         _sub.Text = $"{Job.StateName(job.State)}（{since}）"
             + (job.Seen && job.Pending == false && job.State is JobState.NeedsYou or JobState.Done or JobState.Failed ? "・看過了" : "")
-            + (petName != null ? $"・{petName}負責" : "・還沒有寵物負責");
+            + (petName != null ? $"・{petName}負責" : job.Dismissed ? "・你先放下了（有新消息會再叫你）" : "・還沒有寵物負責");
         _text.Text = job.Text ?? "";
         var detail = Normalize(job.Detail);
         var history = string.Join("\r\n", job.History.Reverse().Take(15)

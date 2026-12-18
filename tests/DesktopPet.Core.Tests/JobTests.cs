@@ -301,6 +301,95 @@ public class JobTests
         Assert.True(web.Pending);
     }
 
+    private static JobSignal Reply(string state, string text = "", string detail = "")
+        => SignalPayloads.Web(new JsonObject { ["conversation"] = "x", ["title"] = "網頁睡眠功能", ["state"] = state, ["text"] = text, ["detail"] = detail })!;
+
+    [Fact]
+    public void AWebReplyYouAlreadyReadDoesNotCallAgain()
+    {
+        var (b, c, _) = Board();
+        b.AddWorker(1, true);
+        const string first = "比較擴充功能與自行寫腳本的做法。";
+        var web = b.Apply(Reply("working", "回覆中…"))!;
+        b.Apply(Reply("done", first, first + "\n\n第一種……"));
+        Assert.True(web.Pending);
+
+        // 在分頁裡看過了（完成 → 待命），之後頁面重畫、偵測閃一下又回報同一則「回覆好了」：不再叫
+        b.Apply(Reply("idle", "", first + "\n\n第一種……"));
+        b.Apply(Reply("working", first));
+        b.Apply(Reply("done", first, first + "\n\n第一種……  "));
+        Assert.False(web.Pending);
+
+        // 在小卡看過了（分頁還在報「完成」），內容的結尾變了一點（頁面重畫）：也不再叫
+        b.Apply(Reply("working", "回覆中…"));
+        const string second = "第二則回覆";
+        b.Apply(Reply("done", second, second + "\n內容"));
+        Assert.True(web.Pending);
+        b.Acknowledge(web.Key);
+        c.Add(5);
+        b.Apply(Reply("done", second, second + "\n內容\n複製"));
+        Assert.False(web.Pending);
+
+        // 真的有新的回覆：叫你
+        b.Apply(Reply("working", "回覆中…"));
+        b.Apply(Reply("done", "第三則", "第三則"));
+        Assert.True(web.Pending);
+
+        // 讀不到回覆的內容（頁面改版）：每一則看起來都一樣，不能因此都不叫
+        b.Acknowledge(web.Key);
+        b.Apply(Reply("working", "回覆中…"));
+        b.Apply(Reply("done", "回覆好了"));
+        b.Acknowledge(web.Key);
+        b.Apply(Reply("working", "回覆中…"));
+        b.Apply(Reply("done", "回覆好了"));
+        Assert.True(web.Pending);
+    }
+
+    [Fact]
+    public void PuttingDownAWebChatKeepsItInTheListUntilTheNextReply()
+    {
+        var (b, c, _) = Board();
+        b.AddWorker(1, true);
+        var web = b.Apply(Reply("working", "回覆中…"))!;
+        b.Apply(Reply("done", "第一則", "第一則"));
+        Assert.Equal(1, web.Worker);
+
+        // 先放下：寵物不負責、不叫，但工作還在（可以再打開小卡）
+        b.Dismiss(web.Key);
+        Assert.True(web.Dismissed);
+        Assert.Null(web.Worker);
+        Assert.False(web.Pending);
+        Assert.Same(web, b.Get(web.Key));
+        Assert.Null(b.JobOf(1));
+
+        // 分頁的心跳（待命、同一則完成）：還留著、不叫、寵物不接
+        for (int i = 0; i < 30; i++)
+        {
+            c.Add(5);
+            b.Apply(Reply(i % 2 == 0 ? "idle" : "done", i % 2 == 0 ? "" : "第一則", "第一則"));
+            b.Tick();
+        }
+        Assert.Same(web, b.Get(web.Key));
+        Assert.Null(web.Worker);
+        Assert.False(web.Pending);
+
+        // 下一則回覆進行中：還是放著（不讓寵物跑去站在瀏覽器上）
+        b.Apply(Reply("working", "回覆中…"));
+        Assert.True(web.Dismissed);
+        Assert.Null(web.Worker);
+
+        // 回覆好了：回來、交給寵物叫你
+        b.Apply(Reply("done", "第二則", "第二則"));
+        Assert.False(web.Dismissed);
+        Assert.True(web.Pending);
+        Assert.Equal(1, web.Worker);
+
+        // 從清單真的拿掉：分頁的心跳（待命）不會再把它建立回來
+        b.Remove(web.Key);
+        b.Apply(Reply("idle", "", "第二則"));
+        Assert.Null(b.Get(web.Key));
+    }
+
     [Fact]
     public void OpeningAnOldResultDoesNotMakeItDisappear()
     {

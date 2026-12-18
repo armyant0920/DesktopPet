@@ -117,7 +117,7 @@
       v.actionsKey = "";
       jobViews.set(job.key, v);
     }
-    v.root.className = `job s-${job.state}${job.pending ? " pending" : ""}${job.seen ? " seen" : ""}${openKey === job.key ? " open" : ""}`;
+    v.root.className = `job s-${job.state}${job.pending ? " pending" : ""}${job.seen ? " seen" : ""}${job.dismissed ? " dismissed" : ""}${openKey === job.key ? " open" : ""}`;
     if (v.petSrc !== (job.petImage || null)) {
       v.petSrc = job.petImage || null;
       v.petBox.replaceChildren(petImage(job, "pet"));
@@ -127,7 +127,7 @@
     v.progress.hidden = job.progress == null;
     if (job.progress != null) v.bar.style.width = `${Math.round(job.progress * 100)}%`;
     setText(v.meta, job.since);
-    setText(v.sub, `${job.kind}・${job.stateName}（${job.since}）${job.seen ? "・看過了" : ""}${job.pet ? `・${job.pet}負責` : "・還沒有寵物負責"}`);
+    setText(v.sub, `${job.kind}・${job.stateName}（${job.since}）${job.seen ? "・看過了" : ""}${job.pet ? `・${job.pet}負責` : job.dismissed ? "・你先放下了（有新消息會再叫你）" : "・還沒有寵物負責"}`);
     v.detail.hidden = !job.detail;
     setText(v.detail, job.detail);
     setText(v.history, "── 紀錄 ──\n" + job.history.map(h => `${h.time}  ${h.state}  ${h.text}`).join("\n"));
@@ -135,7 +135,7 @@
     if (actionsKey !== v.actionsKey) {
       v.actionsKey = actionsKey;
       v.actions.replaceChildren(...job.actions.map((label, i) => {
-        const b = el("button", (label === "拿掉這份工作" || label === "停止並拿掉") ? "danger" : i === 0 ? "primary" : "", label);
+        const b = el("button", (label === "拿掉這份工作" || label === "停止並拿掉" || label === "從清單拿掉") ? "danger" : i === 0 ? "primary" : "", label);
         b.addEventListener("click", e => {
           e.stopPropagation();
           send("jobAction", v.key, label);

@@ -392,6 +392,14 @@ internal sealed partial class PetApp
     internal const string StopAndRemove = "停止並拿掉";
     internal const string PauseWatchLabel = "暫停盯哨";
     internal const string DisableFlowLabel = "停用流程";
+    internal const string PutDownJob = "先放下";
+    internal const string RemoveFromList = "從清單拿掉";
+
+    /// <summary>
+    /// 「拿掉」改成「放下」的工作：來源還在、之後還會回報的對話（claude.ai、Claude Code）。
+    /// 真的拿掉的話，分頁的心跳是「待命」不會再建立工作，你就沒地方再打開它了；放下的還留在清單上。
+    /// </summary>
+    private static bool PutsDown(Job job) => job.Kind is JobKind.Web or JobKind.ClaudeCode && !job.Ended;
 
     /// <summary>小卡按鈕的說明（滑鼠停在按鈕上時顯示）。</summary>
     private static string? CardHint(string label) => label switch
@@ -401,6 +409,8 @@ internal sealed partial class PetApp
         StopAndRemove => "停止正在跑的流程，寵物放下這份工作。流程設定的自動開始不受影響。",
         PauseWatchLabel => "請瀏覽器擴充功能暫停這個盯哨，之後不會再叫你（擴充功能裡可以按「繼續」）。",
         DisableFlowLabel => "停止目前這一次、取消「啟用（自動開始）」：之後不會再自己跑（可以在「管理流程」重新啟用）。",
+        PutDownJob => "寵物放下這份工作、不再叫你，頭上的對話框也會消失。\n它還留在控制面板的「工作」分頁（系統匣右鍵 →「工作」也有），隨時可以再打開。\n有新的回覆、要你決定時，會再交給寵物叫你。",
+        RemoveFromList => "從清單拿掉。這個對話有新的回覆時才會再出現。",
         _ => null,
     };
 
@@ -426,6 +436,13 @@ internal sealed partial class PetApp
                 _jobs.Remove(job.Key);
                 Hide();
             }));
+        // claude.ai、Claude Code 的對話：放下（留在清單上可以再打開）；已經放下的才真的拿掉
+        if (PutsDown(job))
+        {
+            if (job.Dismissed) list.Add((RemoveFromList, () => { _jobs.Remove(job.Key); Hide(); }));
+            else list.Add((PutDownJob, () => { _jobs.Dismiss(job.Key); Hide(); }));
+            return list;
+        }
         var flow = FlowOfJob(job);
         bool running = flow != null && _flowRuns.GetValueOrDefault(flow.Id) is { Running: true };
         list.Add((running ? StopAndRemove : RemoveJob, () =>
@@ -533,7 +550,7 @@ internal sealed partial class PetApp
 
     private static string JobLine(Job job, string? pet)
         => $"{(job.Pending ? "● " : "")}{job.Title}：{Job.StateName(job.State)}{(job.Seen && job.State is JobState.NeedsYou or JobState.Done or JobState.Failed ? "（看過）" : "")}"
-           + (pet != null ? $"　— {pet}" : "　— 等寵物有空");
+           + (pet != null ? $"　— {pet}" : job.Dismissed ? "　— 你先放下了" : "　— 等寵物有空");
 
     /// <summary>寵物右鍵選單的「工作」。</summary>
     private ToolStripMenuItem JobMenu(PetHost h)
@@ -545,7 +562,8 @@ internal sealed partial class PetApp
             // 等選單關好再打開小卡：選單關閉時會把焦點還給寵物，小卡會以為你點了別的地方而收起來
             menu.DropDownItems.Add(Item("打開小卡", () => _ui.Post(_ => { if (!_disposed) ShowCard(j); }, null)));
             if (CanGoTo(j)) menu.DropDownItems.Add(Item("切過去", () => GoTo(j)));
-            menu.DropDownItems.Add(Item(RemoveJob, () =>
+            if (PutsDown(j)) menu.DropDownItems.Add(Item(PutDownJob, () => _jobs.Dismiss(j.Key)));
+            else menu.DropDownItems.Add(Item(RemoveJob, () =>
             {
                 if (j.Kind == JobKind.Timer) StopTimer(h);
                 else _jobs.Remove(j.Key);
