@@ -96,10 +96,11 @@
         </div>
       </div>
     </div>
-    <div class="note" id="mem-note" hidden></div>
+    <button class="wide" id="mem-open">程式與連接埠…<span>搜尋程式、PID、連接埠，強制結束關不掉的程式</span></button>
+    <div class="card-head sub-head"><span>用最多記憶體的程式</span></div>
     <div id="mem-list"></div>
     <div class="empty" id="mem-loading">正在讀取每個程式用的記憶體…</div>
-    <div class="foot-hint">同一個程式的多個行程合併成一列（數字是「私人工作集」，和工作管理員「詳細資料」的「記憶體」欄一樣）。只有你自己開的程式可以結束；Windows 本身要用的不行。</div>
+    <div class="foot-hint">同一個程式的行程加在一起（私人工作集，和工作管理員「詳細資料」的「記憶體」欄一樣）。點一個程式可以在「程式與連接埠」裡看每個行程、結束它。</div>
   </section>
 
   <section id="jobs" class="page">

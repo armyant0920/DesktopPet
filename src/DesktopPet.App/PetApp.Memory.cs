@@ -7,18 +7,15 @@ using DesktopPet.Core.Features.Memory;
 namespace DesktopPet.App;
 
 /// <summary>
-/// 記憶體：控制面板的「記憶體」分頁（同一個程式的行程合併成一列）、用太多時寵物叫你、結束你自己的程式。
+/// 記憶體與程式：控制面板的「記憶體」分頁（總量、提醒、用最多的程式）、用太多時寵物叫你，
+/// 以及「程式與連接埠」視窗（<see cref="ProcessWindow"/>：搜尋、連接埠、強制結束）。
 /// 判斷都在 Core 的 <c>Features/Memory/</c>：分組 <see cref="MemoryGroups"/>、什麼時候叫 <see cref="MemoryAlert"/>、
-/// 能不能結束 <see cref="EndPolicy"/>。這裡只負責讀 Windows（<see cref="ProcessMemory"/>）、排時間、結束、寫紀錄。
-/// 結束一定是你在面板上按了（而且確認了）才做：先「好好關」（送關閉給它的視窗，程式可以問你要不要存檔），
-/// 8 秒後還有沒關掉的才問你要不要強制結束。
+/// 能不能結束 <see cref="EndPolicy"/>、搜尋 <see cref="ProcessQuery"/>。這裡只負責讀 Windows、排時間、寫紀錄。
 /// </summary>
 internal sealed partial class PetApp
 {
     private const string MemoryJobKey = "memory";
     private const string ShowMemoryLabel = "看記憶體";
-    /// <summary>好好關之後等多久才問要不要強制結束。</summary>
-    private static readonly TimeSpan PoliteWait = TimeSpan.FromSeconds(8);
 
     private readonly MemoryAlert _memAlert = new();
     private MemoryStatus? _memStatus;
@@ -28,22 +25,8 @@ internal sealed partial class PetApp
     private List<AppGroup>? _memGroups;
     private DateTime _memScannedAt;
     private bool _memScanning;
-    /// <summary>正在結束的程式（程式的 key → 進度）。</summary>
-    private readonly Dictionary<string, EndRun> _memEnding = new();
-    /// <summary>最近一次結束的結果（顯示在面板上一陣子）。</summary>
-    private (string Text, DateTime At)? _memNote;
+    private ProcessWindow? _processes;
     private string? _memError;
-
-    private sealed class EndRun
-    {
-        public required string Title;
-        public required List<ProcessSample> Targets;
-        public long Bytes;
-        public DateTime Started;
-        /// <summary>false = 正在好好關；true = 還有沒關掉的，等你決定要不要強制結束。</summary>
-        public bool Asking;
-        public int Left;
-    }
 
     private MemoryAlertOptions AlertOptions()
     {
@@ -77,8 +60,6 @@ internal sealed partial class PetApp
                 }
             }
             if (watching && now - _memScannedAt >= TimeSpan.FromSeconds(2)) ScanMemory(null);
-            CheckEnding(now);
-            if (_memNote is { } n && now - n.At > TimeSpan.FromSeconds(30)) _memNote = null;
             _memError = null;
         }
         catch (Exception ex)
@@ -132,15 +113,33 @@ internal sealed partial class PetApp
         });
     }
 
-    /// <summary>打開控制面板的記憶體分頁（系統匣、寵物選單、小卡的「看記憶體」）。</summary>
-    private void ShowMemory()
+    /// <summary>打開「程式與連接埠」視窗（系統匣、寵物選單、面板、小卡的「看記憶體」）。<paramref name="search"/> = 先搜尋這個。</summary>
+    private void ShowProcesses(string? search = null)
     {
-        ShowPanel();
-        if (_panel is not { IsDisposed: false } p) return;
-        _memTabOn = true;
-        ScanMemory(null);
-        p.Post("""{"type":"show","tab":"memory"}""");
         if (_jobs.Get(MemoryJobKey) is { Pending: true }) _jobs.Acknowledge(MemoryJobKey);
+        HidePanel();
+        if (_processes is { IsDisposed: false } w)
+        {
+            if (w.WindowState == FormWindowState.Minimized) w.WindowState = FormWindowState.Normal;
+            w.Activate();
+            w.SetSearch(search);
+            return;
+        }
+        w = new ProcessWindow();
+        w.Killed += OnProcessesKilled;
+        w.FormClosed += (_, _) => { if (_processes == w) _processes = null; };
+        _processes = w;
+        w.Show();
+        w.SetSearch(search);
+        Native.SetForegroundWindow(w.Handle);
+    }
+
+    private void OnProcessesKilled(IReadOnlyList<ProcessSample> targets, int killed)
+    {
+        Log.Info($"程式與連接埠：強制結束 {killed}/{targets.Count} 個行程（"
+                 + string.Join("、", targets.Take(20).Select(p => $"{p.Name} {p.Pid}")) + (targets.Count > 20 ? "…" : "")
+                 + $"），約 {MemoryText.Size(targets.Sum(p => p.Bytes))}");
+        if (killed > 0) MemoryPet()?.Pet.React("mem_freed", "sparkle", "happy");
     }
 
     private void SetMemoryAlert(string arg)
@@ -158,101 +157,7 @@ internal sealed partial class PetApp
         Log.Info("記憶體提醒：" + (m.Alert ? $"{m.Threshold}%" : "關"));
     }
 
-    // ───────── 結束程式 ─────────
-
-    private AppGroup? MemGroup(string key) => _memGroups?.FirstOrDefault(g => g.Key == key);
-
-    /// <summary>結束一個程式：有視窗的先好好關，沒有視窗的直接結束（面板上已經確認過）。</summary>
-    private void EndProgram(string key)
-    {
-        if (_memEnding.ContainsKey(key) || MemGroup(key) is not { } g) return;
-        // 以最新的掃描結果、再檢查一次能不能結束（面板只能指定「哪一組」）
-        var targets = g.Endable.Where(p => EndPolicy.CanEnd(p, Environment.ProcessId)).ToList();
-        if (targets.Count == 0) return;
-        var run = new EndRun { Title = g.Title, Targets = targets, Bytes = targets.Sum(p => p.Bytes), Started = DateTime.Now };
-        int windows = targets.Sum(p => p.Windows);
-        if (windows > 0)
-        {
-            int sent = ProcessMemory.CloseWindows(targets);
-            Log.Info($"記憶體：好好關「{g.Title}」（{targets.Count} 個行程，{sent} 個視窗，pid {Pids(targets)}）");
-            _memEnding[key] = run;
-            MemoryPet()?.Pet.React("mem_close", "exclaim", "idle_look");
-            return;
-        }
-        int killed = ProcessMemory.Kill(targets);
-        Log.Info($"記憶體：強制結束「{g.Title}」（沒有視窗；{killed}/{targets.Count} 個行程，pid {Pids(targets)}，約 {MemoryText.Size(run.Bytes)}）");
-        Ended(run, forced: true);
-    }
-
-    /// <summary>好好關之後：全部關掉 = 完成；時間到還有沒關掉的 = 問你要不要強制結束。</summary>
-    private void CheckEnding(DateTime now)
-    {
-        foreach (var (key, run) in _memEnding.ToList())
-        {
-            if (run.Asking && now - run.Started < TimeSpan.FromMinutes(10)) continue;
-            var left = run.Targets.Where(ProcessMemory.StillRunning).ToList();
-            if (left.Count == 0)
-            {
-                _memEnding.Remove(key);
-                Log.Info($"記憶體：「{run.Title}」關掉了");
-                Ended(run, forced: false);
-                continue;
-            }
-            if (run.Asking)
-            {
-                _memEnding.Remove(key); // 很久沒決定：算了
-                continue;
-            }
-            if (now - run.Started >= PoliteWait)
-            {
-                run.Asking = true;
-                run.Left = left.Count;
-                run.Targets = left;
-                Log.Info($"記憶體：「{run.Title}」還有 {left.Count} 個行程沒關掉，問你要不要強制結束");
-            }
-        }
-    }
-
-    private void ForceEnd(string key)
-    {
-        if (!_memEnding.Remove(key, out var run) || !run.Asking) return;
-        int killed = ProcessMemory.Kill(run.Targets.Where(p => EndPolicy.CanEnd(p, Environment.ProcessId)));
-        Log.Info($"記憶體：強制結束「{run.Title}」剩下的 {killed}/{run.Targets.Count} 個行程（pid {Pids(run.Targets)}）");
-        Ended(run, forced: true);
-    }
-
-    private void KeepProgram(string key)
-    {
-        if (_memEnding.Remove(key, out var run))
-            Log.Info($"記憶體：「{run.Title}」不強制結束了");
-    }
-
-    /// <summary>強制結束單一個行程（面板展開一個程式之後）。</summary>
-    private void EndProcess(string pidText)
-    {
-        if (!int.TryParse(pidText, out int pid)) return;
-        var p = _memGroups?.SelectMany(g => g.Processes).FirstOrDefault(x => x.Pid == pid);
-        if (p == null || !EndPolicy.CanEnd(p, Environment.ProcessId)) return;
-        int killed = ProcessMemory.Kill(new[] { p });
-        Log.Info($"記憶體：強制結束行程 {p.Name}（pid {pid}，約 {MemoryText.Size(p.Bytes)}）：{(killed > 0 ? "成功" : "已經結束或沒有權限")}");
-        _memNote = (killed > 0 ? $"結束了 {p.Name}（pid {pid}），空出約 {MemoryText.Size(p.Bytes)}" : $"{p.Name}（pid {pid}）已經結束或沒有權限", DateTime.Now);
-        ScanMemory(null);
-    }
-
-    private void Ended(EndRun run, bool forced)
-    {
-        _memNote = ($"{(forced ? "結束" : "關掉")}了 {run.Title}，空出約 {MemoryText.Size(run.Bytes)}", DateTime.Now);
-        MemoryPet()?.Pet.React("mem_freed", "sparkle", "happy");
-        ScanMemory(null);
-    }
-
     private PetHost? MemoryPet() => _pets.FirstOrDefault(h => !h.Away && !h.Temporary);
-
-    private static string Pids(IEnumerable<ProcessSample> ps)
-    {
-        var list = ps.Select(p => p.Pid).ToList();
-        return string.Join(",", list.Take(12)) + (list.Count > 12 ? $"…（共 {list.Count} 個）" : "");
-    }
 
     // ───────── 面板 ─────────
 
@@ -272,47 +177,18 @@ internal sealed partial class PetApp
                 ["level"] = s.Percent >= opts.Urgent ? "high" : m.Alert && s.Percent >= opts.Threshold ? "warn" : "ok",
             };
         }
-        if (_memNote is { } n) o["note"] = n.Text;
         if (!_memTabOn) return o;
         o["scanned"] = _memGroups != null;
         var groups = new JsonArray();
-        foreach (var g in (_memGroups ?? new List<AppGroup>()).Take(80))
-        {
-            var row = new JsonObject
+        foreach (var g in (_memGroups ?? new List<AppGroup>()).Take(10))
+            groups.Add(new JsonObject
             {
                 ["key"] = g.Key,
                 ["title"] = g.Title,
-                ["name"] = g.Name,
+                ["search"] = g.Name + ".exe",
                 ["count"] = g.Processes.Count,
                 ["size"] = (g.Exact ? "" : "約 ") + MemoryText.Size(g.Bytes),
-                ["windows"] = g.Windows,
-                ["endable"] = g.Endable.Count,
-                ["endSize"] = MemoryText.Size(g.EndableBytes),
-            };
-            if (g.WhyNot != null) row["whyNot"] = g.WhyNot;
-            if (g.Path != null) row["path"] = g.Path;
-            if (g.Name.Equals("chrome", StringComparison.OrdinalIgnoreCase) || g.Name.Equals("msedge", StringComparison.OrdinalIgnoreCase))
-                row["hint"] = $"想知道哪個分頁最吃記憶體：在 {(g.Name.Equals("chrome", StringComparison.OrdinalIgnoreCase) ? "Chrome" : "Edge")} 按 Shift+Esc";
-            if (_memEnding.TryGetValue(g.Key, out var run))
-                row["ending"] = run.Asking
-                    ? new JsonObject { ["phase"] = "ask", ["left"] = run.Left }
-                    : new JsonObject { ["phase"] = "closing" };
-            var procs = new JsonArray();
-            foreach (var p in g.Processes.Take(40))
-            {
-                var po = new JsonObject
-                {
-                    ["pid"] = p.Pid,
-                    ["size"] = (p.Exact ? "" : "約 ") + MemoryText.Size(p.Bytes),
-                    ["canEnd"] = EndPolicy.CanEnd(p, Environment.ProcessId),
-                };
-                if (p.WindowTitle != null) po["title"] = p.WindowTitle;
-                procs.Add(po);
-            }
-            row["procs"] = procs;
-            if (g.Processes.Count > 40) row["more"] = g.Processes.Count - 40;
-            groups.Add(row);
-        }
+            });
         o["groups"] = groups;
         return o;
     }

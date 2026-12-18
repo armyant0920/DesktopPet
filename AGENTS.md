@@ -132,9 +132,9 @@ tests/                   xUnit 測試
   - 只顯示自己的網頁（虛擬主機 `panel.desktoppet.local`，其他導航、新視窗一律擋掉；CSP 只允許自己的檔案與 `data:` 圖片）。**工作的文字來自外面：JS 一律用 `textContent`，不要用 `innerHTML`。**
   - 訊息在 Core 的 `Features/Panel/PanelProtocol.cs`：面板 → App 只有 `Commands` 裡的要求（按了哪個按鈕），由 `PetApp.Panel.cs` 的 `DoPanelCommand` 決定做什麼；**網頁不能讓 App 執行指令**。App → 面板是 `PanelState()`（每秒、有變才送）。工作的按鈕直接用小卡的 `CardActions`，新的工作按鈕加在那裡就兩邊都有。測試在 `PanelTests`。
   - 改了面板的網頁，可以用 Playwright 打開 `Panel/index.html`、假裝 `window.chrome.webview` 送狀態進去截圖檢查（Linux 容器裡也可以）。
-- 記憶體（控制面板的「記憶體」分頁、用太多時寵物叫你、結束程式）：判斷在 Core 的 `Features/Memory/`（`MemoryGroups` 依執行檔路徑合併行程、`MemoryAlert` 門檻／持續／冷卻／95% 例外／降回門檻減 5% 重新計算、`EndPolicy` 能不能結束，純函式，測試在 `MemoryTests`）；App 的 `Platform/ProcessMemory.cs` 讀 Windows（私人工作集、擁有者、關鍵行程、視窗）與結束，`PetApp.Memory.cs` 每秒排時間（總量每 5 秒；分頁開著時每 2 秒在背景掃描所有行程）、`JobKind.Memory` 的工作叫你。
-  - **只能結束「你自己的、不是 Windows 本身」的程式**（同使用者同登入階段、不在 `EndPolicy.Protected`、不是關鍵行程、不是自己）。面板只能送「結束哪一組／哪個 pid」，App 用最新的掃描結果再檢查一次；結束前比對開始時間，pid 被重複使用的不動。
-  - 一定要在面板上確認才結束：有視窗的先送 `WM_CLOSE`（程式可以問要不要存檔），`PoliteWait` 後還有沒關掉的才再問一次要不要強制結束；沒有視窗的確認後直接強制結束。每次結束都寫進記錄檔。**不要加自動結束。**
+- 記憶體與「程式與連接埠」：判斷在 Core 的 `Features/Memory/`（純函式，測試在 `MemoryTests`）：`MemoryGroups` 依執行檔路徑合併行程、`MemoryAlert` 門檻／持續／冷卻／95% 例外／降回門檻減 5% 重新計算、`EndPolicy` 能不能結束、`ProcessQuery` 搜尋與篩選（數字 = PID 或連接埠，`:5000`／`port:`、`pid:`）、`ProcessFamily` 子行程、`StableOrder` 清單順序。App：`Platform/ProcessMemory.cs`（私人工作集、擁有者、關鍵行程、視窗、命令列、強制結束）、`Platform/PortTable.cs`（`GetExtendedTcpTable`／`UdpTable`，和 `netstat -ano` 同一份資料）、`UI/ProcessWindow.cs`（視窗）、`PetApp.Memory.cs`（每秒排時間：總量每 5 秒；面板記憶體分頁開著時每 2 秒掃描；`JobKind.Memory` 叫你）。
+  - 「程式與連接埠」是給**正常關不掉的程式**用的：選好按強制結束、確認一次就結束，不先「好好關」。**清單不能跳**：滑鼠在清單上、選了東西、右鍵選單開著、按了暫停時用 `StableOrder` 凍結順序（只更新數字、結束的變灰、新的接在最後）；改搜尋、篩選、排序時才重排。
+  - **只能結束「你自己的、不是 Windows 本身」的程式**（同使用者同登入階段、不在 `EndPolicy.Protected`、不是關鍵行程、不是自己）；結束前比對開始時間，pid 被重複使用的不動；每次結束都寫進記錄檔。控制面板只能打開視窗（`processes`），**不能從面板或網頁結束任何程式**；不要加自動結束。
 - 新的實用功能（搜尋…）：邏輯放 `DesktopPet.Core/Features/`（純 C#、寫單元測試），視窗與選單放 `DesktopPet.App`（`PetApp.Features.cs`、`UI/`）。寵物要對功能做反應時用 `Pet.React(...)`。
 - 會動到使用者檔案的功能：**絕不刪除**，先給預覽，執行後寫紀錄讓使用者可以復原。寵物本身不搬檔案：把檔案拖給寵物只是把路徑交給流程或腳本（`GiveFiles`）。
 - 建置與測試：

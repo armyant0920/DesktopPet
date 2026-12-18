@@ -28,6 +28,18 @@ public sealed record ProcessSample
     public int Windows { get; init; }
     /// <summary>第一個視窗的標題（給你認是哪一個）。</summary>
     public string? WindowTitle { get; init; }
+    /// <summary>上層行程（誰啟動了它；0 = 不知道）。</summary>
+    public int ParentPid { get; init; }
+    /// <summary>命令列（讀不到 = null）。</summary>
+    public string? CommandLine { get; init; }
+    /// <summary>在聽的連接埠（TCP 等待連線、UDP 綁定）。</summary>
+    public IReadOnlyList<PortUse> Ports { get; init; } = Array.Empty<PortUse>();
+}
+
+/// <summary>一個行程在用的連接埠：<c>TCP 0.0.0.0:5000</c>。</summary>
+public sealed record PortUse(string Protocol, int Port, string Address)
+{
+    public override string ToString() => $"{Protocol} {(Address.Contains(':') ? $"[{Address}]" : Address)}:{Port}";
 }
 
 /// <summary>Windows 回報的記憶體總量（位元組）。</summary>

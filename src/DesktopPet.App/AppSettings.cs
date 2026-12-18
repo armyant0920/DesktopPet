@@ -139,6 +139,8 @@ internal sealed class AppSettings
         public string FocusMode { get; set; } = "Ctrl+Alt+F";
         public string Summon { get; set; } = "Ctrl+Alt+J";
         public string Search { get; set; } = "Ctrl+Alt+S";
+        /// <summary>「程式與連接埠」視窗。</summary>
+        public string Processes { get; set; } = "Ctrl+Alt+P";
     }
 
     public sealed class FeatureSettings

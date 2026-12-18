@@ -9,8 +9,8 @@ namespace DesktopPet.App.Platform;
 
 /// <summary>
 /// 從 Windows 讀記憶體：總量（<see cref="Status"/>，很便宜，每幾秒讀一次）與每個行程（<see cref="Snapshot"/>，要幾十毫秒，在背景執行緒）。
-/// 結束行程也在這裡：先「好好關」（對它的視窗送關閉，和按右上角 X 一樣），關不掉才強制結束。
-/// 只讀、只關；能不能結束由 Core 的 <see cref="EndPolicy"/> 決定，這裡結束之前再確認一次。
+/// 強制結束也在這裡（你要殺的多半是正常關不掉的程式）；能不能結束由 Core 的 <see cref="EndPolicy"/> 決定，
+/// 結束之前比對開始時間，pid 被別的行程重複使用的不動。
 /// </summary>
 internal static class ProcessMemory
 {
@@ -96,23 +96,31 @@ internal static class ProcessMemory
     private static readonly ConcurrentDictionary<string, string?> Descriptions = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>所有行程這一刻的樣子（背景執行緒；大約幾十毫秒）。</summary>
-    public static List<ProcessSample> Snapshot()
+    public static List<ProcessSample> Snapshot(bool details = false)
     {
         var windows = WindowsByProcess();
+        var parents = details ? ProcessTree.Parents() : null;
+        var ports = details ? PortTable.Listening() : null;
         var result = new List<ProcessSample>();
         Process[] all;
         try { all = Process.GetProcesses(); }
         catch { return result; }
         foreach (var p in all)
         {
-            try { result.Add(Sample(p, windows)); }
+            try
+            {
+                var sample = Sample(p, windows, details);
+                if (parents != null && parents.TryGetValue(sample.Pid, out var up)) sample = sample with { ParentPid = up.Parent };
+                if (ports != null && ports.TryGetValue(sample.Pid, out var used)) sample = sample with { Ports = used };
+                result.Add(sample);
+            }
             catch { /* 剛好結束了 */ }
             finally { p.Dispose(); }
         }
         return result;
     }
 
-    private static ProcessSample Sample(Process p, Dictionary<int, (int Count, string? Title)> windows)
+    private static ProcessSample Sample(Process p, Dictionary<int, (int Count, string? Title)> windows, bool details)
     {
         int pid = p.Id;
         string name = p.ProcessName;
@@ -143,6 +151,7 @@ internal static class ProcessMemory
             bool mine = ProcessIdToSessionId(pid, out int session) && session == MySession && SameUser(h);
             return s with
             {
+                CommandLine = details ? CommandLineOf(h, pid, started) : null,
                 Bytes = bytes,
                 Exact = exact,
                 Path = path,
@@ -153,6 +162,46 @@ internal static class ProcessMemory
             };
         }
         finally { CloseHandle(h); }
+    }
+
+    [DllImport("ntdll.dll")]
+    private static extern int NtQueryInformationProcess(IntPtr process, int infoClass, IntPtr info, int length, out int returned);
+
+    private const int ProcessCommandLineInformation = 60;
+
+    /// <summary>(pid, 開始時間) → 命令列（行程活著時不會變，記起來）。</summary>
+    private static readonly ConcurrentDictionary<(int, long), string?> CommandLines = new();
+
+    private static string? CommandLineOf(IntPtr h, int pid, long started)
+    {
+        if (started != 0 && CommandLines.TryGetValue((pid, started), out var cached)) return cached;
+        string? line = null;
+        try
+        {
+            NtQueryInformationProcess(h, ProcessCommandLineInformation, IntPtr.Zero, 0, out int len);
+            if (len > 0 && len < 1 << 20)
+            {
+                var buf = Marshal.AllocHGlobal(len);
+                try
+                {
+                    if (NtQueryInformationProcess(h, ProcessCommandLineInformation, buf, len, out _) == 0)
+                    {
+                        // UNICODE_STRING：Length（位元組）、MaximumLength、Buffer
+                        int bytes = (ushort)Marshal.ReadInt16(buf);
+                        var text = Marshal.ReadIntPtr(buf, IntPtr.Size);
+                        if (bytes > 0 && text != IntPtr.Zero) line = Marshal.PtrToStringUni(text, bytes / 2);
+                    }
+                }
+                finally { Marshal.FreeHGlobal(buf); }
+            }
+        }
+        catch { line = null; }
+        if (started != 0)
+        {
+            if (CommandLines.Count > 4000) CommandLines.Clear();
+            CommandLines[(pid, started)] = line;
+        }
+        return line;
     }
 
     private static string? Describe(string path)
@@ -215,7 +264,6 @@ internal static class ProcessMemory
     }
 
     private const uint GW_OWNER = 4;
-    private const int WM_CLOSE = 0x0010;
 
     private static string? Title(IntPtr hwnd)
     {
@@ -238,16 +286,6 @@ internal static class ProcessMemory
             return Native.WaitForSingleObject(h, 0) != 0; // 0 = 已經結束
         }
         finally { CloseHandle(h); }
-    }
-
-    /// <summary>「好好關」：對這些行程的視窗送關閉（程式可以問你要不要存檔）。回傳送了幾個視窗。</summary>
-    public static int CloseWindows(IReadOnlyCollection<ProcessSample> processes)
-    {
-        var pids = processes.Where(StillRunning).Select(p => p.Pid).ToHashSet();
-        int sent = 0;
-        foreach (var (hwnd, pid) in TopWindows())
-            if (pids.Contains(pid) && Native.PostMessage(hwnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero)) sent++;
-        return sent;
     }
 
     /// <summary>強制結束（只結束還是同一個行程的）。回傳結束了幾個。</summary>

@@ -285,17 +285,8 @@ internal sealed partial class PetApp
                 _memTabOn = c.Arg == "on";
                 if (_memTabOn) ScanMemory(null);
                 break;
-            case "memEnd":
-                EndProgram(c.Key!);
-                break;
-            case "memForce":
-                ForceEnd(c.Key!);
-                break;
-            case "memKeep":
-                KeepProgram(c.Key!);
-                break;
-            case "memEndPid":
-                EndProcess(c.Key!);
+            case "processes":
+                ShowProcesses(c.Arg);
                 break;
             case "memAlert" when c.Arg != null:
                 SetMemoryAlert(c.Arg);

@@ -168,11 +168,94 @@ public class MemoryTests
     [Fact]
     public void PanelMemoryCommandsAreChecked()
     {
-        Assert.Equal("memEnd", PanelProtocol.Parse("""{"cmd":"memEnd","key":"c:\\chrome.exe"}""")?.Name);
-        Assert.Null(PanelProtocol.Parse("""{"cmd":"memEnd"}"""));
-        Assert.Equal("1234", PanelProtocol.Parse("""{"cmd":"memEndPid","key":"1234"}""")?.Key);
-        Assert.Null(PanelProtocol.Parse("""{"cmd":"memEndPid","key":"-1"}"""));
-        Assert.Null(PanelProtocol.Parse("""{"cmd":"memEndPid","key":"12; del"}"""));
+        Assert.Equal("chrome.exe", PanelProtocol.Parse("""{"cmd":"processes","arg":"chrome.exe"}""")?.Arg);
+        Assert.Equal("processes", PanelProtocol.Parse("""{"cmd":"processes"}""")?.Name);
+        // 面板不能結束任何程式：結束只在「程式與連接埠」視窗裡、由你確認
+        Assert.Null(PanelProtocol.Parse("""{"cmd":"memEnd","key":"c:\\chrome.exe"}"""));
+        Assert.Null(PanelProtocol.Parse("""{"cmd":"kill","key":"1234"}"""));
         Assert.Equal("85", PanelProtocol.Parse("""{"cmd":"memAlert","arg":"85"}""")?.Arg);
     }
+
+    // ───────── 程式與連接埠：搜尋、篩選、順序 ─────────
+
+    private static ProcessSample Q(int pid, string name, int[]? ports = null, string? title = null, string? cmd = null, bool mine = true, int parent = 0, long started = 0)
+        => new()
+        {
+            Pid = pid, Name = name, Mine = mine, WindowTitle = title, CommandLine = cmd, ParentPid = parent, Started = started,
+            Ports = (ports ?? Array.Empty<int>()).Select(n => new PortUse("TCP", n, "0.0.0.0")).ToList(),
+        };
+
+    private static readonly ProcessSample[] Sample =
+    {
+        Q(100, "devenv", title: "Shop - Microsoft Visual Studio"),
+        Q(101, "devenv", title: "Billing - Microsoft Visual Studio"),
+        Q(5000, "dotnet", ports: new[] { 7001 }, cmd: "dotnet run --project Shop.Api"),
+        Q(200, "node", ports: new[] { 5000, 5001 }, cmd: "node server.js"),
+        Q(300, "svchost", ports: new[] { 135 }, mine: false),
+    };
+
+    private static int[] Find(string q, ProcessFilter f = ProcessFilter.All)
+        => ProcessQuery.Apply(Sample, f, ProcessQuery.Parse(q)).Select(p => p.Pid).ToArray();
+
+    [Fact]
+    public void SearchFindsByNameTitleCommandLineAndPort()
+    {
+        Assert.Equal(new[] { 100, 101 }, Find("DEVENV.EXE"));
+        Assert.Equal(new[] { 101 }, Find("billing"));
+        Assert.Equal(new[] { 5000 }, Find("shop.api"));
+        Assert.Equal(new[] { 100, 5000 }, Find("shop"));
+        // 數字 = PID 或連接埠
+        Assert.Equal(new[] { 5000, 200 }, Find("5000"));
+        Assert.Equal(new[] { 200 }, Find(":5000"));
+        Assert.Equal(new[] { 200 }, Find("port:5000"));
+        Assert.Equal(new[] { 5000 }, Find("pid:5000"));
+        // 每個字都要符合
+        Assert.Equal(new[] { 5000 }, Find("dotnet 7001"));
+        Assert.Empty(Find("node 7001"));
+        Assert.Equal(5, Find("   ").Length);
+    }
+
+    [Fact]
+    public void FiltersMineAndPorts()
+    {
+        Assert.Equal(new[] { 100, 101, 5000, 200 }, Find("", ProcessFilter.Mine));
+        Assert.Equal(new[] { 5000, 200, 300 }, Find("", ProcessFilter.Ports));
+        Assert.Equal(new[] { 135 }, Sample.Where(p => Find("135").Contains(p.Pid)).SelectMany(p => p.Ports).Select(u => u.Port));
+    }
+
+    [Fact]
+    public void ChildrenAreFoundButNotReusedPids()
+    {
+        var all = new[]
+        {
+            Q(1, "dotnet", started: 100),
+            Q(2, "child", parent: 1, started: 110),
+            Q(3, "grandchild", parent: 2, started: 120),
+            Q(4, "old", parent: 1, started: 50), // 比上層早：pid 1 被重複使用之前的子行程
+            Q(5, "other", parent: 9, started: 130),
+        };
+        Assert.Equal(new[] { 3, 2 }, ProcessFamily.Descendants(all, 1).Select(p => p.Pid));
+        Assert.Empty(ProcessFamily.Descendants(all, 42));
+    }
+
+    [Fact]
+    public void FrozenOrderDoesNotJump()
+    {
+        Comparison<ProcessSample> byPid = (a, b) => a.Pid.CompareTo(b.Pid);
+        var o = new StableOrder();
+        o.Update(new[] { Q(3, "c"), Q(1, "a"), Q(2, "b") }, byPid, frozen: false);
+        Assert.Equal(new[] { 1, 2, 3 }, o.Rows.Select(r => r.Sample.Pid));
+
+        // 凍結：2 結束了（變灰、留在原位），0 是新的（接在最後），1 的數字更新但位置不動
+        o.Update(new[] { Q(3, "c"), Q(1, "a", title: "new"), Q(0, "z") }, byPid, frozen: true);
+        Assert.Equal(new[] { 1, 2, 3, 0 }, o.Rows.Select(r => r.Sample.Pid));
+        Assert.True(o.Rows[1].Gone);
+        Assert.Equal("new", o.Rows[0].Sample.WindowTitle);
+
+        // 解凍：重新排序，結束的拿掉
+        o.Update(new[] { Q(3, "c"), Q(1, "a"), Q(0, "z") }, byPid, frozen: false);
+        Assert.Equal(new[] { 0, 1, 3 }, o.Rows.Select(r => r.Sample.Pid));
+        Assert.DoesNotContain(o.Rows, r => r.Gone);
+    }
 }
+

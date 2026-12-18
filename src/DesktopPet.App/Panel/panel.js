@@ -47,6 +47,7 @@
   for (const b of document.querySelectorAll("[data-for]")) b.addEventListener("click", () => send("keepAwakeFor", null, b.dataset.for));
   $("all-jobs").addEventListener("click", () => showTab("jobs"));
   $("mem-more").addEventListener("click", () => showTab("memory"));
+  $("mem-open").addEventListener("click", () => send("processes"));
   for (const b of document.querySelectorAll("#mem-alert button")) b.addEventListener("click", () => send("memAlert", null, b.dataset.alert));
   $("close").addEventListener("click", () => send("close"));
   $("pin").addEventListener("click", () => send("pin", null, document.body.classList.contains("pinned") ? "off" : "on"));
@@ -191,119 +192,11 @@
 
 
   // ───────── 記憶體 ─────────
-  // 結束一定要在這裡再按一次確認；App 只收到「結束哪一組」，能不能結束由 App 再檢查一次。
-
-  const memOpen = new Set();   // 展開的程式
-  let memConfirm = null;       // 正在確認要結束的程式
-  let memSurePid = null;       // 按過一次「結束」的行程（再按一次才結束）
-  const appViews = new Map();
+  // 只顯示：總量、提醒、用最多的程式。點一個程式 = 打開「程式與連接埠」視窗並搜尋它（結束程式只在那個視窗裡）。
 
   function meter(bar, status) {
     bar.style.width = `${Math.max(0, Math.min(100, status.percent))}%`;
     bar.className = status.level === "ok" ? "" : status.level;
-  }
-
-  function confirmBox(g) {
-    const box = el("div", "confirm");
-    const row = el("div", "row");
-    const button = (label, cls, fn) => {
-      const b = el("button", cls, label);
-      b.addEventListener("click", e => { e.stopPropagation(); fn(); });
-      row.append(b);
-    };
-    if (g.ending && g.ending.phase === "closing") {
-      box.append(el("div", "q", "正在請它自己關閉…（它可能會問你要不要存檔）"));
-      return box;
-    }
-    if (g.ending && g.ending.phase === "ask") {
-      box.append(el("div", "q", `還有 ${g.ending.left} 個行程沒關掉（可能正在問你要不要存檔）。要強制結束嗎？沒存檔的東西會不見。`));
-      button("不要", "", () => send("memKeep", g.key));
-      button("強制結束", "danger", () => send("memForce", g.key));
-      box.append(row);
-      return box;
-    }
-    const how = g.windows > 0
-      ? `它有 ${g.windows} 個視窗，會先請它自己關（和按右上角 X 一樣），它可能會問你要不要存檔。關不掉再問你要不要強制結束。`
-      : "它沒有開著的視窗，會直接強制結束，沒存檔的東西會不見。";
-    box.append(el("div", "q", `結束 ${g.title}？${g.endable} 個行程，大約空出 ${g.endSize}。${how}`));
-    button("取消", "", () => { memConfirm = null; renderMemory(); });
-    button("確定結束", "danger", () => { memConfirm = null; send("memEnd", g.key); });
-    box.append(row);
-    return box;
-  }
-
-  function procRow(g, p) {
-    const row = el("div", "proc");
-    row.append(el("span", "pid", String(p.pid)), el("span", "ptitle", p.title || ""), el("span", "psize", p.size));
-    if (p.canEnd) {
-      const sure = memSurePid === p.pid;
-      const b = el("button", sure ? "sure" : "", sure ? "確定？" : "結束");
-      b.title = "強制結束這一個行程（沒存檔的東西會不見）";
-      b.addEventListener("click", e => {
-        e.stopPropagation();
-        if (memSurePid === p.pid) {
-          memSurePid = null;
-          send("memEndPid", String(p.pid));
-        } else memSurePid = p.pid;
-        renderMemory();
-      });
-      row.append(b);
-    }
-    return row;
-  }
-
-  function appView(g) {
-    let v = appViews.get(g.key);
-    if (!v) {
-      v = { key: g.key };
-      v.root = el("div", "app");
-      v.head = el("div", "app-head");
-      v.main = el("div", "app-main");
-      v.title = el("span", "app-title");
-      v.count = el("span", "app-count");
-      v.main.append(v.title, v.count);
-      v.size = el("span", "app-size");
-      v.end = el("button", "app-end", "結束");
-      v.why = el("span", "app-why");
-      v.head.append(v.main, v.size, v.end, v.why);
-      v.confirm = el("div");
-      v.body = el("div", "app-body");
-      v.root.append(v.head, v.confirm, v.body);
-      v.head.addEventListener("click", () => {
-        if (memOpen.has(v.key)) memOpen.delete(v.key); else memOpen.add(v.key);
-        renderMemory();
-      });
-      v.end.addEventListener("click", e => {
-        e.stopPropagation();
-        memConfirm = memConfirm === v.key ? null : v.key;
-        renderMemory();
-      });
-      appViews.set(g.key, v);
-    }
-    v.root.classList.toggle("open", memOpen.has(g.key));
-    setText(v.title, g.title);
-    setText(v.count, g.count > 1 ? `${g.count} 個` : "");
-    setText(v.size, g.size);
-    v.end.hidden = !(g.endable > 0) || !!g.ending;
-    v.why.hidden = g.endable > 0 || !g.whyNot;
-    setText(v.why, g.whyNot ? "不能結束" : "");
-    v.why.title = g.whyNot || "";
-    v.head.title = g.whyNot ? `不能結束：${g.whyNot}` : "";
-    const confirming = g.ending || memConfirm === g.key;
-    const sig = confirming ? JSON.stringify([g.ending || null, g.endable, g.endSize, g.windows]) : "";
-    if (sig !== v.confirmSig) {
-      v.confirmSig = sig;
-      v.confirm.replaceChildren(...(confirming ? [confirmBox(g)] : []));
-    }
-    if (memOpen.has(g.key)) {
-      const parts = [];
-      if (g.hint) parts.push(el("div", "app-hint", g.hint));
-      if (g.path) parts.push(el("div", "app-path", g.path));
-      for (const p of g.procs || []) parts.push(procRow(g, p));
-      if (g.more) parts.push(el("div", "none", `還有 ${g.more} 個比較小的行程…`));
-      v.body.replaceChildren(...parts);
-    } else if (v.body.firstChild) v.body.replaceChildren();
-    return v.root;
   }
 
   function renderMemory() {
@@ -318,17 +211,21 @@
       setText($("mem-sub"), st.sub);
     }
     for (const b of document.querySelectorAll("#mem-alert button")) b.classList.toggle("on", b.dataset.alert === m.alert);
-    $("mem-note").hidden = !m.note;
-    setText($("mem-note"), m.note || "");
     const groups = m.groups || [];
     $("mem-loading").hidden = !!m.scanned;
-    const keys = new Set(groups.map(g => g.key));
-    for (const k of [...appViews.keys()]) if (!keys.has(k)) appViews.delete(k);
-    if (memConfirm && !keys.has(memConfirm)) memConfirm = null;
+    const sig = JSON.stringify(groups);
     const list = $("mem-list");
-    const nodes = groups.map(appView);
-    const same = nodes.length === list.children.length && nodes.every((n, i) => list.children[i] === n);
-    if (!same) list.replaceChildren(...nodes);
+    if (list.dataset.sig === sig) return;
+    list.dataset.sig = sig;
+    list.replaceChildren(...groups.map(g => {
+      const row = el("div", "app-head app");
+      row.title = `在「程式與連接埠」裡找 ${g.search}`;
+      const main = el("div", "app-main");
+      main.append(el("span", "app-title", g.title), el("span", "app-count", g.count > 1 ? `${g.count} 個` : ""));
+      row.append(main, el("span", "app-size", g.size));
+      row.addEventListener("click", () => send("processes", null, g.search));
+      return row;
+    }));
   }
 
   // ───────── 全部 ─────────

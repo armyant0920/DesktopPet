@@ -418,7 +418,7 @@ internal sealed partial class PetApp
             list.Add(("停止計時", () => { StopTimer(h); Hide(); }));
             return list;
         }
-        if (job.Kind == JobKind.Memory) list.Insert(0, (ShowMemoryLabel, () => { Hide(); ShowMemory(); }));
+        if (job.Kind == JobKind.Memory) list.Insert(0, (ShowMemoryLabel, () => { Hide(); ShowProcesses(); }));
         if (job.Kind == JobKind.Flow) AddFlowCardActions(job, list);
         // 盯網頁：拿掉這份工作只是這一則，擴充功能還在盯；不想再收到要把盯哨暫停
         if (job.Kind == JobKind.Watch && _router is { } router)

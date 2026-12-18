@@ -595,6 +595,7 @@ internal sealed partial class PetApp : ApplicationContext
         Reg(_settings.Hotkeys.FocusMode, () => SetFocusMode(!_settings.FocusMode));
         Reg(_settings.Hotkeys.Summon, () => { SetHidden(false); Summon(); });
         Reg(_settings.Hotkeys.Search, () => ShowSearch());
+        Reg(_settings.Hotkeys.Processes, () => ShowProcesses());
         if (failed.Count > 0)
         {
             Log.Warn("快捷鍵註冊失敗（格式錯誤或已被其他程式使用）：" + string.Join(", ", failed));
