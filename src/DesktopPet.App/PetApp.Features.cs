@@ -185,5 +185,6 @@ internal sealed partial class PetApp
     {
         _featureCancel.Cancel();
         _search?.Close();
+        _processes?.Close();
     }
 }

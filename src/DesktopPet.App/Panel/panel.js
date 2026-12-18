@@ -30,9 +30,13 @@
 
   // ───────── 分頁 ─────────
 
+  let tab = "home";
   function showTab(name) {
     for (const b of document.querySelectorAll("#tabs button")) b.classList.toggle("on", b.dataset.tab === name);
     for (const p of document.querySelectorAll(".page")) p.classList.toggle("on", p.id === name);
+    // 記憶體分頁開著時 App 才掃描每個程式
+    if ((name === "memory") !== (tab === "memory")) send("memory", null, name === "memory" ? "on" : "off");
+    tab = name;
   }
   for (const b of document.querySelectorAll("#tabs button")) b.addEventListener("click", () => showTab(b.dataset.tab));
 
@@ -42,6 +46,9 @@
   for (const b of document.querySelectorAll("#awake-mode button")) b.addEventListener("click", () => send("keepAwake", null, b.dataset.mode));
   for (const b of document.querySelectorAll("[data-for]")) b.addEventListener("click", () => send("keepAwakeFor", null, b.dataset.for));
   $("all-jobs").addEventListener("click", () => showTab("jobs"));
+  $("mem-more").addEventListener("click", () => showTab("memory"));
+  $("mem-open").addEventListener("click", () => send("processes"));
+  for (const b of document.querySelectorAll("#mem-alert button")) b.addEventListener("click", () => send("memAlert", null, b.dataset.alert));
   $("close").addEventListener("click", () => send("close"));
   $("pin").addEventListener("click", () => send("pin", null, document.body.classList.contains("pinned") ? "off" : "on"));
 
@@ -183,6 +190,44 @@
     }).concat(waiting.length > 4 ? [el("div", "none", `還有 ${waiting.length - 4} 份…`)] : []));
   }
 
+
+  // ───────── 記憶體 ─────────
+  // 只顯示：總量、提醒、用最多的程式。點一個程式 = 打開「程式與連接埠」視窗並搜尋它（結束程式只在那個視窗裡）。
+
+  function meter(bar, status) {
+    bar.style.width = `${Math.max(0, Math.min(100, status.percent))}%`;
+    bar.className = status.level === "ok" ? "" : status.level;
+  }
+
+  function renderMemory() {
+    const m = (state && state.memory) || {};
+    const st = m.status;
+    $("mem-home").hidden = !st;
+    if (st) {
+      meter($("mem-home-bar"), st);
+      meter($("mem-bar"), st);
+      setText($("mem-home-text"), `${st.text}・${st.sub}`);
+      setText($("mem-text"), st.text);
+      setText($("mem-sub"), st.sub);
+    }
+    for (const b of document.querySelectorAll("#mem-alert button")) b.classList.toggle("on", b.dataset.alert === m.alert);
+    const groups = m.groups || [];
+    $("mem-loading").hidden = !!m.scanned;
+    const sig = JSON.stringify(groups);
+    const list = $("mem-list");
+    if (list.dataset.sig === sig) return;
+    list.dataset.sig = sig;
+    list.replaceChildren(...groups.map(g => {
+      const row = el("div", "app-head app");
+      row.title = `在「程式與連接埠」裡找 ${g.search}`;
+      const main = el("div", "app-main");
+      main.append(el("span", "app-title", g.title), el("span", "app-count", g.count > 1 ? `${g.count} 個` : ""));
+      row.append(main, el("span", "app-size", g.size));
+      row.addEventListener("click", () => send("processes", null, g.search));
+      return row;
+    }));
+  }
+
   // ───────── 全部 ─────────
 
   function render() {
@@ -211,6 +256,7 @@
     setText($("badge"), String(pending));
     renderWaiting(jobs);
     renderJobs(jobs);
+    renderMemory();
   }
 
   if (host) {

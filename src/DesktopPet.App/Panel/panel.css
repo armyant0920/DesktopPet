@@ -114,3 +114,24 @@ pre.history { max-height: 120px; color: var(--muted); }
 .s-done { --state: var(--done); }
 .s-failed { --state: var(--failed); }
 .s-idle { --state: var(--idle); }
+
+/* 記憶體 */
+.meter { height: 8px; background: var(--soft); border-radius: 4px; overflow: hidden; margin: 2px 0 6px; }
+.meter > div { height: 100%; width: 0; background: var(--done); border-radius: 4px; transition: width .4s; }
+.meter > div.warn { background: var(--needs-you); }
+.meter > div.high { background: var(--failed); }
+.mem-alert { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.mem-alert .seg { flex: 1; margin: 0; }
+.mem-alert .seg button { padding: 3px 2px; font-size: 12px; }
+.foot-hint { color: var(--muted); font-size: 11px; padding: 4px 2px 0; }
+.app { border: 1px solid var(--line); background: var(--card); border-radius: 8px; margin-bottom: 6px; overflow: hidden; }
+.app-head { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 10px; cursor: pointer; }
+.app-head:hover { background: var(--hover); }
+.app-main { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 6px; }
+.app-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-count { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.app-size { font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 12px; }
+.wide { display: flex; flex-direction: column; align-items: flex-start; width: 100%; text-align: left; border: 1px solid var(--accent); background: var(--card); color: var(--accent); border-radius: 10px; padding: 8px 12px; margin-bottom: 12px; font-weight: 600; box-shadow: var(--shadow); }
+.wide:hover { background: var(--hover); }
+.wide span { color: var(--muted); font-weight: 400; font-size: 12px; }
+.sub-head { padding: 0 2px; }

@@ -39,6 +39,9 @@ public static class PanelProtocol
         "open",         // 展開一份工作（= 看過了；key）
         "fold",         // 收起展開的工作
         "jobAction",    // 工作的按鈕（key、arg = 按鈕上的字）
+        "memory",       // 記憶體分頁打開／收起（arg：on/off；打開時才掃描每個程式）
+        "processes",    // 打開「程式與連接埠」視窗（arg：先搜尋這個，可以省略）
+        "memAlert",     // 記憶體提醒（arg：off/80/85/90/95）
     };
 
     /// <summary>key、arg 最長多少字（工作的 key 最長 120 字，見 <see cref="SignalPayloads"/>）。</summary>

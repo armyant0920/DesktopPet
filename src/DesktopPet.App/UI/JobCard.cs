@@ -182,6 +182,7 @@ internal sealed class JobCard : Form
         JobKind.Command => "指令",
         JobKind.Timer => "計時",
         JobKind.Flow => "流程",
+        JobKind.Memory => "記憶體",
         _ => "回報",
     };
 

@@ -175,6 +175,7 @@ internal sealed partial class PetApp
             ["hidden"] = _settings.Hidden,
             ["focus"] = _settings.FocusMode,
             ["awake"] = awake,
+            ["memory"] = MemoryPanelState(),
             ["jobs"] = jobs,
         };
     }
@@ -217,6 +218,7 @@ internal sealed partial class PetApp
         switch (c.Name)
         {
             case "ready":
+                _memTabOn = false; // 網頁剛載入：在首頁
                 PushPanel(force: true);
                 break;
             case "close":
@@ -278,6 +280,16 @@ internal sealed partial class PetApp
                 break;
             case "fold":
                 _panelOpenKey = null;
+                break;
+            case "memory":
+                _memTabOn = c.Arg == "on";
+                if (_memTabOn) ScanMemory(null);
+                break;
+            case "processes":
+                ShowProcesses(c.Arg);
+                break;
+            case "memAlert" when c.Arg != null:
+                SetMemoryAlert(c.Arg);
                 break;
             case "jobAction":
                 if (_jobs.Get(c.Key!) is { } target)
