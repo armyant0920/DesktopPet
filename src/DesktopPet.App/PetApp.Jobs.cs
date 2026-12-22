@@ -419,7 +419,7 @@ internal sealed partial class PetApp
         DisableFlowLabel => "停止目前這一次、取消「啟用（自動開始）」：之後不會再自己跑（可以在「管理流程」重新啟用）。",
         PutDownJob => "寵物放下這份工作、不再叫你，頭上的對話框也會消失。\n它還留在控制面板的「工作」分頁（系統匣右鍵 →「工作」也有），隨時可以再打開。\n有新的回覆、要你決定時，會再交給寵物叫你。",
         RemoveFromList => "從清單拿掉。這個對話有新的回覆時才會再出現。",
-        _ => NoteHint(label),
+        _ => NoteHint(label) ?? MemoryHint(label),
     };
 
     private List<(string, Action)> CardActions(Job job, PetHost? h)
@@ -440,7 +440,11 @@ internal sealed partial class PetApp
             AddReminderActions(job, list);
             return list;
         }
-        if (job.Kind == JobKind.Memory) list.Insert(0, (ShowMemoryLabel, () => { Hide(); ShowProcesses(); }));
+        if (job.Kind == JobKind.Memory)
+        {
+            AddMemoryActions(list);
+            return list;
+        }
         if (job.Kind == JobKind.Flow) AddFlowCardActions(job, list);
         // 盯網頁：拿掉這份工作只是這一則，擴充功能還在盯；不想再收到要把盯哨暫停
         if (job.Kind == JobKind.Watch && _router is { } router)
