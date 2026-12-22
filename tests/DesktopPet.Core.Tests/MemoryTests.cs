@@ -130,8 +130,29 @@ public class MemoryTests
         // 衝過 95%：不管冷卻再叫一次，但只叫一次
         Assert.Equal(MemoryAlertAction.Raise, a.Update(96, T0.AddMinutes(11), Opts));
         Assert.Equal(MemoryAlertAction.None, a.Update(97, T0.AddMinutes(12), Opts));
-        // 一直很高：冷卻過了再叫
+        Assert.False(a.Repeat);
+        // 在 90～95% 上下跳：同一次很高裡不會因為又衝過 95% 再叫
+        Assert.Equal(MemoryAlertAction.None, a.Update(88, T0.AddMinutes(20), Opts));
+        Assert.Equal(MemoryAlertAction.None, a.Update(96, T0.AddMinutes(25), Opts));
+        // 一直很高：冷卻過了再提一次（再提醒：App 只顯示對話框）
         Assert.Equal(MemoryAlertAction.Raise, a.Update(88, T0.AddMinutes(42), Opts));
+        Assert.True(a.Repeat);
+    }
+
+    [Fact]
+    public void MutedUntilItComesDown()
+    {
+        var a = new MemoryAlert();
+        a.Update(90, T0, Opts);
+        Assert.Equal(MemoryAlertAction.Raise, a.Update(90, T0.AddSeconds(30), Opts));
+        a.Mute();
+        // 降下來之前都不叫，連 95% 也不叫
+        Assert.Equal(MemoryAlertAction.None, a.Update(97, T0.AddMinutes(20), Opts));
+        Assert.Equal(MemoryAlertAction.None, a.Update(90, T0.AddHours(5), Opts));
+        Assert.Equal(MemoryAlertAction.Clear, a.Update(70, T0.AddHours(6), Opts));
+        Assert.False(a.Muted);
+        a.Update(90, T0.AddHours(7), Opts);
+        Assert.Equal(MemoryAlertAction.Raise, a.Update(90, T0.AddHours(7).AddSeconds(30), Opts));
     }
 
     [Fact]
@@ -144,9 +165,11 @@ public class MemoryTests
         Assert.Equal(MemoryAlertAction.Clear, a.Update(79, T0.AddMinutes(2), Opts));
         Assert.False(a.Active);
         Assert.Equal(MemoryAlertAction.None, a.Update(79, T0.AddMinutes(3), Opts));
-        // 重新計算：再升上來，持續 30 秒就叫（不用等冷卻）
+        // 重新計算：再升上來是新的一次，但離上次叫你不到 10 分鐘先不叫（在門檻附近上上下下時不會一直叫）
         a.Update(90, T0.AddMinutes(4), Opts);
-        Assert.Equal(MemoryAlertAction.Raise, a.Update(90, T0.AddMinutes(4).AddSeconds(30), Opts));
+        Assert.Equal(MemoryAlertAction.None, a.Update(90, T0.AddMinutes(4).AddSeconds(30), Opts));
+        Assert.Equal(MemoryAlertAction.Raise, a.Update(90, T0.AddMinutes(10).AddSeconds(30), Opts));
+        Assert.False(a.Repeat);
     }
 
     [Fact]

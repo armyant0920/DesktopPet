@@ -16,6 +16,8 @@ internal sealed partial class PetApp
 {
     private const string MemoryJobKey = "memory";
     private const string ShowMemoryLabel = "看記憶體";
+    internal const string MuteMemoryLabel = "降下來之前不要叫我";
+    internal const string MemoryOffLabel = "關掉記憶體提醒";
 
     private readonly MemoryAlert _memAlert = new();
     private MemoryStatus? _memStatus;
@@ -108,9 +110,42 @@ internal sealed partial class PetApp
         {
             Title = "記憶體快不夠了",
             Text = text,
-            Detail = MemoryGroups.Detail(s, groups),
+            Detail = MemoryGroups.Detail(s, groups)
+                + $"\n\n不想一直收到：按「{MuteMemoryLabel}」（降到 {MuteUntilText()} 以下才會再叫），或「{MemoryOffLabel}」（控制面板的「記憶體」分頁可以再打開）。",
             Pet = "",
+            // 同一次很高裡的再提醒：只顯示對話框，寵物不跳起來
+            Quiet = _memAlert.Repeat,
         });
+    }
+
+    private string MuteUntilText() => MemoryText.Percent(Math.Clamp(_settings.Memory.Threshold, 50, 99) - new MemoryAlertOptions().Rearm);
+
+    private static string? MemoryHint(string label) => label switch
+    {
+        MuteMemoryLabel => "這一次先不要再叫我：記憶體降下來（低於門檻 5%）之前都不提醒，連衝過 95% 也不叫。降下來之後照常提醒。",
+        MemoryOffLabel => "不再提醒記憶體用量。控制面板的「記憶體」分頁可以再打開、或改門檻。",
+        _ => null,
+    };
+
+    /// <summary>記憶體提醒的小卡按鈕：看是誰用的、這一次先不要叫、整個關掉。</summary>
+    private void AddMemoryActions(List<(string, Action)> list)
+    {
+        void Hide() => _card?.Hide();
+        list.Insert(0, (ShowMemoryLabel, () => { Hide(); ShowProcesses(); }));
+        list.Add((MuteMemoryLabel, () =>
+        {
+            _memAlert.Mute();
+            _jobs.Remove(MemoryJobKey);
+            Log.Info("記憶體：降下來之前不再提醒");
+            Hide();
+        }));
+        list.Add((MemoryOffLabel, () =>
+        {
+            SetMemoryAlert("off");
+            _jobs.Remove(MemoryJobKey);
+            Hide();
+            ShowBalloon("記憶體提醒關掉了", "要再打開：左鍵點系統匣圖示 → 控制面板的「記憶體」分頁 →「用到多少時叫我」。");
+        }));
     }
 
     /// <summary>打開「程式與連接埠」視窗（系統匣、寵物選單、面板、小卡的「看記憶體」）。<paramref name="search"/> = 先搜尋這個。</summary>
@@ -173,7 +208,8 @@ internal sealed partial class PetApp
             {
                 ["percent"] = Math.Round(s.Percent, 1),
                 ["text"] = $"已用 {MemoryText.Size(s.Used)} / {MemoryText.Size(s.Total)}（{MemoryText.Percent(s.Percent)}）",
-                ["sub"] = $"還有 {MemoryText.Size(s.Available)} 可用" + (s.PageFileUsed > 0 ? $"・分頁檔約 {MemoryText.Size(s.PageFileUsed)}" : ""),
+                ["sub"] = $"還有 {MemoryText.Size(s.Available)} 可用" + (s.PageFileUsed > 0 ? $"・分頁檔約 {MemoryText.Size(s.PageFileUsed)}" : "")
+                          + (m.Alert && _memAlert.Muted ? $"・提醒先停著（降到 {MuteUntilText()} 以下恢復）" : ""),
                 ["level"] = s.Percent >= opts.Urgent ? "high" : m.Alert && s.Percent >= opts.Threshold ? "warn" : "ok",
             };
         }
