@@ -73,7 +73,7 @@ internal sealed partial class PetApp
         {
             header, new ToolStripSeparator(),
             _miVisible, _miFocus, miSummon, new ToolStripSeparator(),
-            JobsTrayMenu(), FlowsTrayMenu(), KeepAwakeTrayMenu(), miSearch, miMemory, new ToolStripSeparator(),
+            JobsTrayMenu(), Item("便利貼…", () => _ui.Post(_ => { if (!_disposed) ShowNotesPanel(null); }, null)), FlowsTrayMenu(), KeepAwakeTrayMenu(), miSearch, miMemory, new ToolStripSeparator(),
             _miAdd, _miPets, _miSize, AreaMenuAll(), miStudio, new ToolStripSeparator(),
             settings, dev, new ToolStripSeparator(),
             Item("結束", Quit),
@@ -250,6 +250,8 @@ internal sealed partial class PetApp
         menu.Items.Add(title);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(JobMenu(host));
+        // 等選單關好再打開：選單關閉時會把焦點還給寵物
+        menu.Items.Add(Item("記一下…", () => _ui.Post(_ => { if (!_disposed) ShowNoteInput(host); }, null)));
         if (host.Pet.IsResident && host.Entry.Home is { } home)
         {
             // 住在資料夾裡：功能都只針對這個資料夾

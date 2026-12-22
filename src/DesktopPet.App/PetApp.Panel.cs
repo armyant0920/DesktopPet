@@ -176,6 +176,7 @@ internal sealed partial class PetApp
             ["focus"] = _settings.FocusMode,
             ["awake"] = awake,
             ["memory"] = MemoryPanelState(),
+            ["notes"] = NotesPanelState(),
             ["jobs"] = jobs,
         };
     }
@@ -290,6 +291,9 @@ internal sealed partial class PetApp
                 break;
             case "memAlert" when c.Arg != null:
                 SetMemoryAlert(c.Arg);
+                break;
+            case not null when c.Name.StartsWith("note", StringComparison.Ordinal):
+                DoNoteCommand(c);
                 break;
             case "jobAction":
                 if (_jobs.Get(c.Key!) is { } target)

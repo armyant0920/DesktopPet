@@ -60,11 +60,11 @@
   });
 
   document.addEventListener("keydown", e => {
-    if (e.key === "Escape") send("close");
+    if (e.key === "Escape" && !e.defaultPrevented) send("close");
   });
   // 不要瀏覽器的右鍵選單（選取的文字照樣可以 Ctrl+C）
   document.addEventListener("contextmenu", e => {
-    if (!e.target.closest("pre")) e.preventDefault();
+    if (!e.target.closest("pre, textarea, input")) e.preventDefault();
   });
 
   // ───────── 工作 ─────────
@@ -228,6 +228,265 @@
     }));
   }
 
+
+  // ───────── 便利貼 ─────────
+  // 文字是你自己打的，但一樣用 textContent 顯示。時間怎麼抓、什麼時候叫都在 App（Core 的 Features/Notes）。
+
+  // 和 Core 的 NoteColors 一樣
+  const NOTE_COLORS = [
+    { name: "yellow", label: "黃", back: "#FFF3A8" },
+    { name: "pink", label: "粉紅", back: "#FFD3E0" },
+    { name: "green", label: "綠", back: "#CDEFC4" },
+    { name: "blue", label: "藍", back: "#CFE4FF" },
+    { name: "purple", label: "紫", back: "#E3D6FF" },
+  ];
+  const REPEATS = [["none", "不重複"], ["daily", "每天"], ["weekdays", "平日（一到五）"], ["weekly", "每週"], ["monthly", "每月"]];
+
+  const noteViews = new Map();
+  let editingNote = null; // 正在改文字的便利貼
+  let dueNote = null;     // 打開提醒時間的便利貼
+  let doneOpen = false;
+  let highlightNote = null;
+
+  function localIso(d) {
+    const p = n => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+  }
+  function tomorrowNine() {
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
+    d.setHours(9, 0, 0, 0);
+    return localIso(d);
+  }
+
+  function toolButton(text, title, onClick) {
+    const b = el("button", "n-tool", text);
+    if (title) b.title = title;
+    b.addEventListener("click", e => {
+      e.stopPropagation();
+      onClick();
+    });
+    return b;
+  }
+
+  function startEdit(v) {
+    if (editingNote === v.id || v.data.done) return;
+    editingNote = v.id;
+    const area = el("textarea", "n-edit");
+    area.value = v.data.text;
+    area.maxLength = 4000;
+    area.rows = Math.min(8, Math.max(2, v.data.text.split("\n").length + 1));
+    let cancelled = false;
+    area.addEventListener("keydown", e => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        cancelled = true;
+        area.blur();
+      } else if (e.key === "Enter" && e.ctrlKey) {
+        e.preventDefault();
+        area.blur();
+      }
+    });
+    area.addEventListener("blur", () => {
+      if (!cancelled && area.value !== v.data.text) send("noteText", v.id, area.value);
+      editingNote = null;
+      area.replaceWith(v.text);
+      render();
+    });
+    v.text.replaceWith(area);
+    area.focus();
+  }
+
+  function toggleDue(v) {
+    dueNote = dueNote === v.id ? null : v.id;
+    if (dueNote) {
+      v.dueInput.value = v.data.due || tomorrowNine();
+      v.repeatSel.value = v.data.repeatKind || "none";
+    }
+    render();
+  }
+
+  function noteView(n) {
+    let v = noteViews.get(n.id);
+    if (!v) {
+      v = { id: n.id };
+      v.root = el("div", "note");
+      v.row = el("div", "n-row");
+      v.check = el("input");
+      v.check.type = "checkbox";
+      v.check.title = "完成";
+      v.check.addEventListener("change", () => send("noteDone", v.id, v.check.checked ? "on" : "off"));
+      v.rep = el("span", "n-rep", "↻");
+      v.rep.title = "重複的提醒：到了就叫，不用打勾";
+      v.main = el("div", "n-main");
+      v.text = el("div", "n-text");
+      v.text.title = "點一下修改（Ctrl+Enter 或點外面存檔，Esc 取消）";
+      v.text.addEventListener("click", () => startEdit(v));
+      v.when = el("div", "n-when");
+      v.main.append(v.text, v.when);
+      v.row.append(v.check, v.rep, v.main);
+
+      v.tools = el("div", "n-tools");
+      v.bDue = toolButton("提醒", "設定提醒時間、重複", () => toggleDue(v));
+      v.bStick = toolButton("貼到桌面", "", () => send("noteStick", v.id, v.data.stuck ? "off" : "on"));
+      v.swatches = el("span", "swatches");
+      for (const c of NOTE_COLORS) {
+        const s = el("button", "sw");
+        s.style.background = c.back;
+        s.title = c.label;
+        s.addEventListener("click", e => {
+          e.stopPropagation();
+          send("noteColor", v.id, c.name);
+        });
+        v.swatches.append(s);
+      }
+      v.bDel = toolButton("刪除", "刪除這張（可以復原）", () => send("noteDelete", v.id));
+      v.bDel.classList.add("danger");
+      v.tools.append(v.bDue, v.bStick, v.swatches, v.bDel);
+
+      v.editor = el("div", "n-due");
+      v.dueInput = el("input");
+      v.dueInput.type = "datetime-local";
+      v.repeatSel = el("select");
+      for (const [value, label] of REPEATS) {
+        const o = el("option", null, label);
+        o.value = value;
+        v.repeatSel.append(o);
+      }
+      const save = toolButton("確定", null, () => {
+        if (!v.dueInput.value) return;
+        send("noteDue", v.id, `${v.dueInput.value}|${v.repeatSel.value}`);
+        dueNote = null;
+        render();
+      });
+      save.classList.add("primary");
+      v.bClear = toolButton("拿掉提醒", null, () => {
+        send("noteDue", v.id, "");
+        dueNote = null;
+        render();
+      });
+      const cancel = toolButton("取消", null, () => {
+        dueNote = null;
+        render();
+      });
+      v.editor.append(v.dueInput, v.repeatSel, save, v.bClear, cancel);
+      v.root.append(v.row, v.tools, v.editor);
+      noteViews.set(n.id, v);
+    }
+    v.data = n;
+    v.root.className = `note${n.done ? " done" : ""}${n.overdue ? " overdue" : ""}${n.calling ? " calling" : ""}${highlightNote === n.id ? " highlight" : ""}${dueNote === n.id ? " editing" : ""}`;
+    v.root.style.setProperty("--note", n.back);
+    v.check.hidden = n.repeat && !n.done;
+    v.check.checked = n.done;
+    v.rep.hidden = !(n.repeat && !n.done);
+    if (editingNote !== n.id) setText(v.text, n.text || "（空白）");
+    v.when.hidden = !n.when;
+    setText(v.when, n.when ? `${n.repeat ? "↻" : "⏰"} ${n.when}${n.calling ? "・正在叫你" : ""}${n.pet ? `・${n.pet}提醒` : ""}` : "");
+    setText(v.bDue, n.when ? "改提醒" : "提醒");
+    setText(v.bStick, n.stuck ? "從桌面收回" : "貼到桌面");
+    v.bStick.title = n.stuck ? "收回來：只留在這裡，不貼在桌面" : "貼在桌面上（和寵物一樣在其他視窗後面，點它才到前面）";
+    v.bClear.hidden = !n.due;
+    v.tools.hidden = n.done;
+    return v.root;
+  }
+
+  function syncChildren(box, nodes) {
+    const same = nodes.length === box.children.length && nodes.every((n, i) => box.children[i] === n);
+    if (!same) box.replaceChildren(...nodes);
+  }
+
+  function renderNotes() {
+    const ns = (state && state.notes) || { list: [], doneCount: 0 };
+    const list = ns.list || [];
+    const ids = new Set(list.map(n => n.id));
+    for (const k of [...noteViews.keys()]) if (!ids.has(k)) noteViews.delete(k);
+    if (dueNote && !ids.has(dueNote)) dueNote = null;
+    const open = list.filter(n => !n.done), done = list.filter(n => n.done);
+    const openNodes = open.map(noteView), doneNodes = done.map(noteView);
+    // 正在打字、選時間的時候不要重排（焦點會不見）
+    if (!editingNote && !dueNote) {
+      syncChildren($("note-list"), openNodes);
+      syncChildren($("note-done-list"), doneOpen ? doneNodes : []);
+    }
+    $("no-notes").hidden = list.length > 0;
+    $("done-head").hidden = !ns.doneCount;
+    setText($("done-toggle"), `${doneOpen ? "▾" : "▸"} 已完成（${ns.doneCount || 0}）`);
+    $("note-done-list").hidden = !doneOpen;
+    $("note-undo").hidden = !ns.undo;
+    if (ns.undo) setText($("note-undo-text"), `刪除了「${ns.undo}」`);
+
+    const calling = open.filter(n => n.calling).length;
+    $("note-badge").hidden = calling === 0;
+    setText($("note-badge"), String(calling));
+
+    // 首頁：接下來的三張
+    const next = open.slice(0, 3);
+    const box = $("notes-next");
+    const sig = JSON.stringify(next.map(n => [n.id, n.text, n.when, n.overdue, n.calling]));
+    if (box.dataset.sig !== sig) {
+      box.dataset.sig = sig;
+      box.replaceChildren(...(next.length ? next.map(n => {
+        const row = el("div", `note-mini${n.overdue || n.calling ? " overdue" : ""}`);
+        row.style.setProperty("--note", n.back);
+        const line = (n.text || "").split("\n").find(l => l.trim()) || "（空白）";
+        row.append(el("span", "nm-text", line), el("span", "nm-when", n.when || ""));
+        row.addEventListener("click", () => showNote(n.id));
+        return row;
+      }) : [el("div", "none", "沒有便利貼。右鍵點寵物 →「記一下…」，或按右上角。")]));
+    }
+  }
+
+  function showNote(id) {
+    showTab("notes");
+    highlightNote = id;
+    render();
+    const v = id && noteViews.get(id);
+    if (v) v.root.scrollIntoView({ block: "nearest" });
+    setTimeout(() => {
+      if (highlightNote === id) {
+        highlightNote = null;
+        render();
+      }
+    }, 2500);
+  }
+
+  const noteNew = $("note-new");
+  let previewTimer = 0;
+  function addNote() {
+    const text = noteNew.value.trim();
+    if (!text) return;
+    send("noteAdd", $("note-stick").checked ? "stick" : null, text);
+    noteNew.value = "";
+    setText($("note-preview"), "");
+    $("note-add").disabled = true;
+  }
+  noteNew.addEventListener("input", () => {
+    $("note-add").disabled = !noteNew.value.trim();
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(() => send("notePreview", null, noteNew.value.slice(0, 4000)), 250);
+  });
+  noteNew.addEventListener("keydown", e => {
+    if (e.key === "Enter" && e.ctrlKey) {
+      e.preventDefault();
+      addNote();
+    } else if (e.key === "Escape" && noteNew.value) {
+      e.preventDefault();
+      noteNew.value = "";
+      setText($("note-preview"), "");
+      $("note-add").disabled = true;
+    }
+  });
+  $("note-add").addEventListener("click", addNote);
+  $("note-undo-btn").addEventListener("click", () => send("noteUndo"));
+  $("done-toggle").addEventListener("click", () => {
+    doneOpen = !doneOpen;
+    render();
+  });
+  $("notes-more").addEventListener("click", () => {
+    showTab("notes");
+    noteNew.focus();
+  });
+
   // ───────── 全部 ─────────
 
   function render() {
@@ -257,6 +516,7 @@
     renderWaiting(jobs);
     renderJobs(jobs);
     renderMemory();
+    renderNotes();
   }
 
   if (host) {
@@ -266,9 +526,15 @@
       if (m.type === "state") {
         state = m;
         render();
+      } else if (m.type === "notePreview") {
+        setText($("note-preview"), m.text || (noteNew.value.trim() ? "沒有提醒，只記下來" : ""));
       } else if (m.type === "show") {
-        // 面板打開：有等你看的就直接到工作分頁並展開第一個
+        // 面板打開：有等你看的就直接到工作分頁並展開第一個；便利貼 = 到便利貼分頁（捲到那一張）
         if (m.tab) showTab(m.tab);
+        if (m.tab === "notes") {
+          if (m.note) showNote(m.note);
+          else noteNew.focus();
+        }
         if (m.open && openKey !== m.open) {
           openKey = m.open;
           render();

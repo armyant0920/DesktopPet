@@ -34,6 +34,8 @@ public enum JobKind
     Flow,
     /// <summary>記憶體快用完了（見 <see cref="Memory.MemoryAlert"/>）。</summary>
     Memory,
+    /// <summary>便利貼的提醒時間到了（見 <see cref="Notes.NoteSchedule"/>）。</summary>
+    Reminder,
 }
 
 /// <summary>

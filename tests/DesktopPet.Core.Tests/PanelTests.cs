@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using DesktopPet.Core.Features.Jobs;
+using DesktopPet.Core.Features.Notes;
 using DesktopPet.Core.Features.Panel;
 
 namespace DesktopPet.Core.Tests;
@@ -27,6 +28,45 @@ public class PanelTests
         // 太長的參數
         Assert.Null(PanelProtocol.Parse("{\"cmd\":\"open\",\"key\":\"" + new string('a', PanelProtocol.MaxKey + 1) + "\"}"));
         Assert.Null(PanelProtocol.Parse("{\"cmd\":\"jobAction\",\"key\":\"k\",\"arg\":\"" + new string('a', PanelProtocol.MaxArg + 1) + "\"}"));
+    }
+
+    [Fact]
+    public void NoteCommandsCarryTextButOnlyWhereTheyShould()
+    {
+        var text = new string('記', 3000);
+        Assert.Equal(new PanelCommand("noteAdd", null, text), PanelProtocol.Parse("{\"cmd\":\"noteAdd\",\"arg\":\"" + text + "\"}"));
+        Assert.Equal(new PanelCommand("noteText", "abc", text), PanelProtocol.Parse("{\"cmd\":\"noteText\",\"key\":\"abc\",\"arg\":\"" + text + "\"}"));
+        // 太長的便利貼、其他要求的長參數：不理
+        Assert.Null(PanelProtocol.Parse("{\"cmd\":\"noteAdd\",\"arg\":\"" + new string('記', NoteStore.MaxText + 1) + "\"}"));
+        Assert.Null(PanelProtocol.Parse("{\"cmd\":\"noteDue\",\"key\":\"abc\",\"arg\":\"" + text + "\"}"));
+        // 改一張便利貼一定要說是哪一張
+        Assert.Null(PanelProtocol.Parse("{\"cmd\":\"noteDelete\"}"));
+        Assert.Null(PanelProtocol.Parse("{\"cmd\":\"noteText\",\"arg\":\"x\"}"));
+        Assert.Equal(new PanelCommand("noteUndo"), PanelProtocol.Parse("{\"cmd\":\"noteUndo\"}"));
+
+        Assert.Equal((new DateTime(2026, 12, 23, 9, 0, 0), NoteRepeat.Daily), PanelProtocol.ParseDue("2026-12-23T09:00|daily"));
+        Assert.Equal((new DateTime(2026, 12, 23, 9, 0, 0), NoteRepeat.None), PanelProtocol.ParseDue("2026-12-23T09:00"));
+        Assert.Equal(((DateTime?)null, NoteRepeat.None), PanelProtocol.ParseDue(""));
+        Assert.Null(PanelProtocol.ParseDue("明天"));
+        Assert.Null(PanelProtocol.ParseDue("2026-12-23T09:00|3"));
+        Assert.Null(PanelProtocol.ParseDue("2026-12-23T09:00|yearly"));
+    }
+
+    [Fact]
+    public void NotesBecomePlainData()
+    {
+        var now = new DateTime(2026, 12, 22, 10, 0, 0);
+        var n = new Note { Text = "<b>交報表</b>", Color = "blue", Sticky = new NoteSticky() };
+        NoteSchedule.SetDue(n, new DateTime(2026, 12, 23, 9, 0, 0), NoteRepeat.None, now);
+        var o = PanelProtocol.NoteJson(n, now, "麻糬", calling: false);
+        Assert.Equal("<b>交報表</b>", (string?)o["text"]);
+        Assert.Equal("明天 09:00", (string?)o["when"]);
+        Assert.Equal("2026-12-23T09:00", (string?)o["due"]);
+        Assert.Equal("none", (string?)o["repeatKind"]);
+        Assert.Equal("#CFE4FF", (string?)o["back"]);
+        Assert.True((bool)o["stuck"]!);
+        Assert.False((bool)o["overdue"]!);
+        Assert.Null(PanelProtocol.NoteJson(new Note { Text = "x" }, now, null, false)["when"]);
     }
 
     [Fact]

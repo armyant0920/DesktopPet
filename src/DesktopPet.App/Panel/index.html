@@ -24,6 +24,7 @@
 <nav id="tabs">
   <button data-tab="home" class="on">首頁</button>
   <button data-tab="jobs">工作 <span class="badge" id="badge" hidden></span></button>
+  <button data-tab="notes">便利貼 <span class="badge" id="note-badge" hidden></span></button>
   <button data-tab="memory">記憶體</button>
 </nav>
 
@@ -50,6 +51,14 @@
         <button class="link" id="all-jobs">全部工作 →</button>
       </div>
       <div id="waiting"></div>
+    </div>
+
+    <div class="card" id="notes-home">
+      <div class="card-head">
+        <span>便利貼</span>
+        <button class="link" id="notes-more">記一下 →</button>
+      </div>
+      <div id="notes-next"></div>
     </div>
 
     <div class="card" id="mem-home" hidden>
@@ -101,6 +110,22 @@
     <div id="mem-list"></div>
     <div class="empty" id="mem-loading">正在讀取每個程式用的記憶體…</div>
     <div class="foot-hint">同一個程式的行程加在一起（私人工作集，和工作管理員「詳細資料」的「記憶體」欄一樣）。點一個程式可以在「程式與連接埠」裡看每個行程、結束它。</div>
+  </section>
+
+  <section id="notes" class="page">
+    <div class="card note-new">
+      <textarea id="note-new" rows="2" maxlength="4000" placeholder="記一下…（寫「明天 9 點」「30 分鐘後」「每天 8:30」會自動設好提醒；Ctrl+Enter 記下來）"></textarea>
+      <div class="note-new-foot">
+        <span class="note-preview" id="note-preview"></span>
+        <label class="check"><input type="checkbox" id="note-stick">貼到桌面</label>
+        <button class="primary-btn" id="note-add" disabled>記下來</button>
+      </div>
+    </div>
+    <div class="undo" id="note-undo" hidden><span id="note-undo-text"></span><button class="link" id="note-undo-btn">復原</button></div>
+    <div id="note-list"></div>
+    <div class="empty" id="no-notes">還沒有便利貼。<br>在上面打字，或右鍵點寵物 →「記一下…」。</div>
+    <div class="card-head sub-head" id="done-head" hidden><button class="link" id="done-toggle"></button></div>
+    <div id="note-done-list" hidden></div>
   </section>
 
   <section id="jobs" class="page">

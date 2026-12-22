@@ -244,6 +244,9 @@ internal sealed partial class PetApp
             if (h.Window.IsHandleCreated) _petHandles.Add(h.Window.Handle);
         foreach (var b in _bubbles.Values)
             if (b.IsHandleCreated) _petHandles.Add(b.Handle);
+        // 桌面上的便利貼也在這一層：和寵物疊在一起時彼此不用讓來讓去
+        foreach (var s in _stickies.Values)
+            if (s.IsHandleCreated) _petHandles.Add(s.Handle);
     }
 
     /// <summary>住進某個資料夾視窗顯示的資料夾。</summary>

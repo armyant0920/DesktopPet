@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using DesktopPet.Core.Features.Jobs;
+using DesktopPet.Core.Features.Notes;
 
 namespace DesktopPet.Core.Features.Panel;
 
@@ -42,7 +43,19 @@ public static class PanelProtocol
         "memory",       // 記憶體分頁打開／收起（arg：on/off；打開時才掃描每個程式）
         "processes",    // 打開「程式與連接埠」視窗（arg：先搜尋這個，可以省略）
         "memAlert",     // 記憶體提醒（arg：off/80/85/90/95）
+        "noteAdd",      // 新增便利貼（arg：文字；裡面的時間自動變成提醒）
+        "notePreview",  // 打字時預覽抓到的時間（arg：文字；App 回 {"type":"notePreview"}）
+        "noteText",     // 改便利貼的文字（key：便利貼 id、arg：文字）
+        "noteDone",     // 打勾／取消（key、arg：on/off）
+        "noteDue",      // 設定提醒（key、arg：「2026-12-23T09:00|daily」，空的 = 拿掉提醒）
+        "noteStick",    // 貼到桌面／收回來（key、arg：on/off）
+        "noteColor",    // 便利貼的顏色（key、arg：yellow/pink/green/blue/purple）
+        "noteDelete",   // 刪除（key；可以按「復原」）
+        "noteUndo",     // 復原剛剛刪除的便利貼
     };
+
+    /// <summary>arg 可以是一整段文字的要求（便利貼的內容）。</summary>
+    private static readonly IReadOnlySet<string> TextCommands = new HashSet<string>(StringComparer.Ordinal) { "noteAdd", "notePreview", "noteText" };
 
     /// <summary>key、arg 最長多少字（工作的 key 最長 120 字，見 <see cref="SignalPayloads"/>）。</summary>
     public const int MaxKey = 200, MaxArg = 100;
@@ -50,15 +63,16 @@ public static class PanelProtocol
     /// <summary>讀面板送來的訊息；看不懂、不認識的要求、太長的參數 = null。</summary>
     public static PanelCommand? Parse(string? json)
     {
-        if (string.IsNullOrWhiteSpace(json) || json.Length > 4096) return null;
+        if (string.IsNullOrWhiteSpace(json) || json.Length > 2 * NoteStore.MaxText + 1024) return null;
         JsonObject? o;
         try { o = JsonNode.Parse(json) as JsonObject; }
         catch (JsonException) { return null; }
         if (o == null || ClaudeHooks.Str(o["cmd"]) is not { } cmd || !Commands.Contains(cmd)) return null;
         var key = ClaudeHooks.Str(o["key"]);
         var arg = ClaudeHooks.Str(o["arg"]);
-        if (key is { Length: > MaxKey } || arg is { Length: > MaxArg }) return null;
+        if (key is { Length: > MaxKey } || arg is { Length: > MaxArg } && !(TextCommands.Contains(cmd) && arg.Length <= NoteStore.MaxText)) return null;
         if (cmd is "open" or "jobAction" && string.IsNullOrEmpty(key)) return null;
+        if (cmd.StartsWith("note", StringComparison.Ordinal) && cmd is not ("noteAdd" or "notePreview" or "noteUndo") && string.IsNullOrEmpty(key)) return null;
         if (cmd == "jobAction" && string.IsNullOrEmpty(arg)) return null;
         return new PanelCommand(cmd, key, arg);
     }
@@ -104,6 +118,45 @@ public static class PanelProtocol
             if (petImage != null) o["petImage"] = petImage;
         }
         return o;
+    }
+
+    /// <summary>一張便利貼在面板上的樣子。文字是你自己打的，面板一樣當純文字顯示。</summary>
+    public static JsonObject NoteJson(Note n, DateTime now, string? petName, bool calling)
+    {
+        var color = NoteColors.Of(n.Color);
+        var o = new JsonObject
+        {
+            ["id"] = n.Id,
+            ["text"] = n.Text,
+            ["done"] = n.Done,
+            ["repeat"] = n.Repeat != NoteRepeat.None,
+            ["overdue"] = NoteSchedule.Overdue(n, now),
+            ["calling"] = calling,
+            ["stuck"] = n.Sticky != null,
+            ["color"] = color.Name,
+            ["back"] = color.Back,
+        };
+        if (NoteSchedule.Describe(n, now) is { } when) o["when"] = when;
+        if (n.Due is { } d)
+        {
+            o["due"] = d.ToString("yyyy-MM-dd'T'HH:mm", CultureInfo.InvariantCulture);
+            o["repeatKind"] = n.Repeat.ToString().ToLowerInvariant();
+        }
+        if (petName != null) o["pet"] = petName;
+        return o;
+    }
+
+    /// <summary>面板設定提醒的參數「2026-12-23T09:00|daily」；空的 = 拿掉提醒（null, None）。看不懂 = null。</summary>
+    public static (DateTime? Due, NoteRepeat Repeat)? ParseDue(string? arg)
+    {
+        if (string.IsNullOrWhiteSpace(arg)) return (null, NoteRepeat.None);
+        var parts = arg.Split('|');
+        if (parts.Length > 2 || !DateTime.TryParseExact(parts[0], "yyyy-MM-dd'T'HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var due))
+            return null;
+        var repeat = NoteRepeat.None;
+        if (parts.Length == 2 && parts[1].Length > 0 && !Enum.TryParse(parts[1], ignoreCase: true, out repeat)) return null;
+        if (!Enum.IsDefined(repeat) || int.TryParse(parts.ElementAtOrDefault(1), out _)) return null;
+        return (due, repeat);
     }
 
     /// <summary>「剛剛」「3 分鐘前」…</summary>

@@ -135,3 +135,58 @@ pre.history { max-height: 120px; color: var(--muted); }
 .wide:hover { background: var(--hover); }
 .wide span { color: var(--muted); font-weight: 400; font-size: 12px; }
 .sub-head { padding: 0 2px; }
+
+/* 便利貼：淺色模式用便利貼的顏色當底；深色模式用卡片底色、左邊一條便利貼的顏色 */
+.note-new { padding: 8px; }
+.note-new textarea, .n-edit {
+  width: 100%; resize: vertical; border: 1px solid var(--line-strong); border-radius: 6px; padding: 6px 8px;
+  background: var(--bg); color: var(--text); font: inherit; user-select: text; min-height: 44px;
+}
+.note-new textarea:focus, .n-edit:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.note-new-foot { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.note-preview { flex: 1; min-width: 0; color: var(--accent); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.check { display: flex; align-items: center; gap: 3px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.primary-btn { border: 1px solid var(--accent); background: var(--accent); color: #fff; border-radius: 6px; padding: 3px 12px; font-size: 12px; }
+.primary-btn:disabled { opacity: .45; cursor: default; }
+.undo { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: var(--soft); border-radius: 8px; padding: 6px 10px; margin-bottom: 8px; font-size: 12px; }
+
+.note { --note: #FFF3A8; background: var(--note); color: #3a3320; border-radius: 8px; margin-bottom: 8px; padding: 8px 10px 6px; box-shadow: 0 1px 2px rgba(80, 60, 20, .15); }
+.note.highlight { outline: 2px solid var(--accent); }
+.note.calling { box-shadow: inset 3px 0 0 var(--needs-you), 0 1px 2px rgba(80, 60, 20, .15); }
+.n-row { display: flex; gap: 8px; align-items: flex-start; }
+.n-row input[type=checkbox] { margin: 3px 0 0; width: 15px; height: 15px; flex: none; cursor: pointer; }
+.n-rep { flex: none; width: 15px; text-align: center; color: rgba(0, 0, 0, .45); font-weight: 700; }
+.n-main { flex: 1; min-width: 0; }
+.n-text { white-space: pre-wrap; word-break: break-word; cursor: text; user-select: text; max-height: 9.5em; overflow: hidden; }
+.n-when { font-size: 12px; color: rgba(0, 0, 0, .55); margin-top: 2px; }
+.note.overdue .n-when { color: #c0392b; font-weight: 600; }
+.note.done { opacity: .6; }
+.note.done .n-text { text-decoration: line-through; cursor: default; }
+.n-tools { display: flex; align-items: center; gap: 4px; margin-top: 4px; padding-left: 23px; opacity: .45; transition: opacity .12s; }
+.note:hover .n-tools, .note:focus-within .n-tools, .note.editing .n-tools { opacity: 1; }
+.n-tool { border: 0; background: rgba(0, 0, 0, .06); color: inherit; border-radius: 5px; padding: 1px 8px; font-size: 11.5px; }
+.n-tool:hover { background: rgba(0, 0, 0, .12); }
+.n-tool.danger { color: #b03a2e; margin-left: auto; }
+.n-tool.primary { background: var(--accent); color: #fff; }
+.swatches { display: inline-flex; gap: 3px; margin-left: 4px; }
+.sw { width: 13px; height: 13px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, .25); padding: 0; }
+.n-due { display: none; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 6px; padding-left: 23px; }
+.note.editing .n-due { display: flex; }
+.n-due input, .n-due select { font: inherit; font-size: 12px; border: 1px solid rgba(0, 0, 0, .25); border-radius: 5px; padding: 1px 4px; background: rgba(255, 255, 255, .7); color: #3a3320; }
+.n-edit { background: rgba(255, 255, 255, .6); color: #3a3320; }
+
+.note-mini { display: flex; gap: 8px; align-items: baseline; padding: 4px 6px 4px 8px; border-radius: 6px; cursor: pointer; border-left: 4px solid var(--note); }
+.note-mini:hover { background: var(--hover); }
+.nm-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nm-when { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+.note-mini.overdue .nm-when { color: var(--failed); }
+
+@media (prefers-color-scheme: dark) {
+  .note { background: var(--card); color: var(--text); box-shadow: inset 4px 0 0 var(--note); }
+  .note.calling { box-shadow: inset 4px 0 0 var(--needs-you); }
+  .n-rep, .n-when { color: var(--muted); }
+  .n-tool { background: var(--soft); }
+  .n-tool:hover { background: var(--hover); }
+  .n-due input, .n-due select, .n-edit { background: var(--bg); color: var(--text); border-color: var(--line-strong); }
+  .note.overdue .n-when { color: var(--failed); }
+}
