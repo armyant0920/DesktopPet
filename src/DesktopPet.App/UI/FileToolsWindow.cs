@@ -49,6 +49,7 @@ internal sealed class FileToolsWindow : Form
     private readonly Button _doRename;
     private readonly System.Windows.Forms.Timer _debounce;
     private List<RenameItem> _plan = new();
+    private string? _planRoot;
     private int _planVersion;
 
     // 重複的檔案
@@ -283,6 +284,14 @@ internal sealed class FileToolsWindow : Form
 
         DragEnter += (_, e) => e.Effect = DroppedFolder(e) != null ? DragDropEffects.Link : DragDropEffects.None;
         DragDrop += (_, e) => { if (DroppedFolder(e) is { } d) _folder.Text = d; };
+        FormClosing += (_, e) =>
+        {
+            // 正在改名、移動、復原時使用者不能關（紀錄每一步都會存，關機、結束程式時照常關）；找重複可以取消
+            if (!_busy || e.CloseReason != CloseReason.UserClosing) return;
+            _dupCancel?.Cancel();
+            e.Cancel = true;
+            MessageBox.Show(this, "還在處理中，等它做完再關。", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        };
         FormClosed += (_, _) =>
         {
             _dupCancel?.Cancel();
@@ -422,6 +431,7 @@ internal sealed class FileToolsWindow : Form
     private void SetPlan(List<RenameItem> plan, string? message)
     {
         _plan = plan;
+        _planRoot = Folder;
         _renameList.VirtualListSize = plan.Count;
         _renameList.Invalidate();
         int will = plan.Count(x => x.WillRename), same = plan.Count(x => x.Problem == null && x.Unchanged), bad = plan.Count(x => x.Problem != null);
@@ -441,7 +451,7 @@ internal sealed class FileToolsWindow : Form
         var x = _plan[i];
         var item = new ListViewItem(x.File.Name);
         item.SubItems.Add(x.Problem == null ? x.NewName : "");
-        item.SubItems.Add(Folder is { } root ? FolderScan.Relative(root, x.File.Directory) : x.File.Directory);
+        item.SubItems.Add(_planRoot is { } root ? FolderScan.Relative(root, x.File.Directory) : x.File.Directory);
         item.SubItems.Add(x.Problem ?? (x.Unchanged ? "名稱不變" : ""));
         if (x.Problem != null) item.ForeColor = Color.Firebrick;
         else if (x.Unchanged) item.ForeColor = SystemColors.GrayText;
