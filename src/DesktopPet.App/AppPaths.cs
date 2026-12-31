@@ -20,6 +20,9 @@ internal static class AppPaths
     /// <summary>控制面板用的 WebView2 資料（快取等；放在使用者自己的資料夾，程式裝在 Program Files 也能寫）。</summary>
     public static string WebViewData => Path.Combine(LocalData, "WebView2");
 
+    /// <summary>整理檔案（重新命名、移走重複的檔案）的紀錄，可以拿來復原。</summary>
+    public static string FileLogs => Path.Combine(LocalData, "file-logs");
+
     /// <summary>claude.ai 的瀏覽器擴充功能（開發時用 repo 裡的 extensions/claude-web）。</summary>
     public static string BrowserExtension
     {

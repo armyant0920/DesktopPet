@@ -65,6 +65,30 @@ public static class FolderScan
         return result;
     }
 
+    /// <summary>
+    /// 能不能在這個資料夾裡改名、移動檔案（找重複只讀檔案，哪裡都可以）。
+    /// 整個磁碟、<paramref name="systemRoots"/>（Windows、Program Files、AppData…）和它們裡面都不行；
+    /// <paramref name="exactOnly"/>（使用者資料夾本身）只擋那一層。可以 = null。
+    /// </summary>
+    public static string? Unsafe(string folder, IEnumerable<string> systemRoots, IEnumerable<string>? exactOnly = null)
+    {
+        static string Norm(string p) => System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetFullPath(p));
+        string full;
+        try { full = Norm(folder); }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return "資料夾路徑看不懂"; }
+        var root = System.IO.Path.GetPathRoot(full);
+        if (root != null && string.Equals(System.IO.Path.TrimEndingDirectorySeparator(root), full, StringComparison.OrdinalIgnoreCase))
+            return "不能整理整個磁碟，請選裡面的資料夾";
+        foreach (var r in systemRoots.Where(x => !string.IsNullOrWhiteSpace(x)).Select(Norm))
+            if (string.Equals(full, r, StringComparison.OrdinalIgnoreCase)
+                || full.StartsWith(r + System.IO.Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                return $"「{r}」是系統或程式用的資料夾，裡面的檔案不能改名或移動";
+        foreach (var r in (exactOnly ?? Array.Empty<string>()).Where(x => !string.IsNullOrWhiteSpace(x)).Select(Norm))
+            if (string.Equals(full, r, StringComparison.OrdinalIgnoreCase))
+                return "不能直接整理整個使用者資料夾，請選裡面的資料夾（例如下載、圖片）";
+        return null;
+    }
+
     /// <summary>相對於選的資料夾的路徑（給人看）；同一層 = ""。</summary>
     public static string Relative(string root, string path)
     {

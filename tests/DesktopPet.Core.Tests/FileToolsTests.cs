@@ -152,6 +152,19 @@ public sealed class FileToolsTests : IDisposable
     }
 
     [Fact]
+    public void SystemFoldersAndWholeDrivesAreRefused()
+    {
+        var sys = Path.Combine(_root, "Windows");
+        var home = Path.Combine(_root, "Users", "kevin");
+        Assert.NotNull(FolderScan.Unsafe(Path.GetPathRoot(_root)!, new[] { sys }));
+        Assert.NotNull(FolderScan.Unsafe(sys, new[] { sys }));
+        Assert.NotNull(FolderScan.Unsafe(Path.Combine(sys, "System32"), new[] { sys + Path.DirectorySeparatorChar }));
+        Assert.Null(FolderScan.Unsafe(sys + "Old", new[] { sys }));
+        Assert.NotNull(FolderScan.Unsafe(home, new[] { sys }, new[] { home }));
+        Assert.Null(FolderScan.Unsafe(Path.Combine(home, "Downloads"), new[] { sys }, new[] { home }));
+    }
+
+    [Fact]
     public void NaturalCompareOrdersNumbersByValue()
     {
         var list = new List<string> { "img10", "img2", "img1", "img02b" };

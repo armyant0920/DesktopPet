@@ -995,6 +995,15 @@ internal sealed partial class PetApp
         var names = files.Length == 1 ? $"「{Path.GetFileName(files[0].TrimEnd('\\', '/'))}」" : $" {files.Length} 個檔案";
         menu.Items.Add(new ToolStripMenuItem($"把{names}交給{host.Pet.Def.Name}…") { Enabled = false });
         menu.Items.Add(new ToolStripSeparator());
+        // 拖的是資料夾：可以直接整理它（打開整理檔案視窗，按了按鈕才會動檔案）
+        if (files.FirstOrDefault(Directory.Exists) is { } folder)
+        {
+            var fname = Path.GetFileName(folder.TrimEnd('\\', '/'));
+            if (fname.Length == 0) fname = folder;
+            menu.Items.Add(Item($"把「{fname}」的檔案全部重新命名…", () => ShowFileTools(folder, FileToolsWindow.Page.Rename, host)));
+            menu.Items.Add(Item($"找出「{fname}」裡重複的檔案…", () => ShowFileTools(folder, FileToolsWindow.Page.Duplicates, host)));
+            menu.Items.Add(new ToolStripSeparator());
+        }
         int offered = 0;
         foreach (var flow in _flows.Where(x => x.Trigger.Kind == FlowTriggerKind.Files))
         {

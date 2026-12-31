@@ -35,6 +35,8 @@ internal sealed partial class PetApp
         var miSearch = Item("搜尋檔案…", () => ShowSearch(), _settings.Hotkeys.Search);
         var miMemory = Item("程式與連接埠…", () => ShowProcesses(), _settings.Hotkeys.Processes);
         miMemory.ToolTipText = "比工作管理員好找：搜尋名稱、PID、視窗標題、命令列、連接埠，強制結束關不掉的程式。";
+        var miFileTools = Item("整理檔案（全部重新命名、找重複）…", () => ShowFileTools());
+        miFileTools.ToolTipText = "把資料夾裡的檔案照規則全部改名避免撞名，或比對內容找出相同的檔案。不刪除，可以復原。";
 
         var settings = new ToolStripMenuItem("設定");
         _miIcons = Item("可以站在桌面圖示上", () => SetIconsArePlatforms(!_settings.IconsArePlatforms));
@@ -73,7 +75,7 @@ internal sealed partial class PetApp
         {
             header, new ToolStripSeparator(),
             _miVisible, _miFocus, miSummon, new ToolStripSeparator(),
-            JobsTrayMenu(), FlowsTrayMenu(), KeepAwakeTrayMenu(), miSearch, miMemory, new ToolStripSeparator(),
+            JobsTrayMenu(), FlowsTrayMenu(), KeepAwakeTrayMenu(), miSearch, miFileTools, miMemory, new ToolStripSeparator(),
             _miAdd, _miPets, _miSize, AreaMenuAll(), miStudio, new ToolStripSeparator(),
             settings, dev, new ToolStripSeparator(),
             Item("結束", Quit),
@@ -256,11 +258,13 @@ internal sealed partial class PetApp
             string name = FolderName(home);
             menu.Items.Add(Item($"在「{name}」裡找檔案…", () => ShowSearch(host, home)));
             menu.Items.Add(Item($"打開「{name}」", () => OpenPath(home)));
+            menu.Items.Add(Item($"整理「{name}」（重新命名、找重複）…", () => ShowFileTools(home, host: host)));
             menu.Items.Add(Item("搜尋所有檔案…", () => ShowSearch(host), _settings.Hotkeys.Search));
         }
         else
         {
             menu.Items.Add(Item("幫我找檔案…", () => ShowSearch(host), _settings.Hotkeys.Search));
+            menu.Items.Add(Item("整理檔案（重新命名、找重複）…", () => ShowFileTools(host: host)));
         }
         menu.Items.Add(Item("程式與連接埠…", () => ShowProcesses(), _settings.Hotkeys.Processes));
         menu.Items.Add(new ToolStripSeparator());
