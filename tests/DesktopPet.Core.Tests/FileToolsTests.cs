@@ -232,6 +232,87 @@ public sealed class FileToolsTests : IDisposable
         Assert.Equal("same", File.ReadAllText(Path.Combine(_root, "sub2", "a.txt")));
     }
 
+    [Theory]
+    [InlineData(1, KeepRule.Oldest)]
+    [InlineData(2, KeepRule.Newest)]
+    [InlineData(3, KeepRule.ShortestPath)]
+    [InlineData(4, KeepRule.Oldest)]
+    [InlineData(5, KeepRule.ShortestPath)]
+    public void EndToEndOnlyTrueDuplicatesAreMovedAndACopyAlwaysStays(int seed, KeepRule keepRule)
+    {
+        var rnd = new Random(seed);
+        var dirs = new[] { "", "a", "a/b", "c", "同名" };
+        var contents = new List<string>();
+        var big = new string('z', DuplicateFinder.HeadBytes + 100);
+        for (int i = 0; i < 25; i++)
+            contents.Add(rnd.Next(4) switch
+            {
+                0 => "x" + i.ToString("D3"),                    // 同樣大小、不同內容
+                1 => big + i.ToString("D3"),                    // 開頭 64 KB 一樣、後面不同
+                2 => new string((char)('a' + i % 26), rnd.Next(1, 300)),
+                _ => "內容" + i + new string('.', rnd.Next(50)),
+            });
+        int n = 0;
+        foreach (var c in contents)
+        {
+            int copies = rnd.Next(4) == 0 ? 1 : rnd.Next(1, 5);
+            for (int k = 0; k < copies; k++)
+            {
+                var dir = dirs[rnd.Next(dirs.Length)];
+                // 常常用一樣的檔名（不同資料夾裡同名、內容可能不同）
+                var name = rnd.Next(3) == 0 ? $"same{rnd.Next(3)}.txt" : $"f{n++}.txt";
+                var rel = Path.Combine(dir, name);
+                if (File.Exists(Path.Combine(_root, rel))) rel = Path.Combine(dir, $"f{n++}.txt");
+                Make(rel, c, new DateTime(2020, 1, 1).AddMinutes(rnd.Next(10000)));
+            }
+        }
+        var files = FolderScan.List(_root, true);
+        var bytes = files.ToDictionary(f => f.Path, f => File.ReadAllBytes(f.Path));
+        var result = DuplicateFinder.Find(files);
+
+        // 分組：同一組的內容逐位元組一樣；不同組內容不同；沒有被分組的檔案和任何其他檔案都不一樣
+        var grouped = result.Groups.SelectMany(g => g.Files).Select(f => f.Path).ToHashSet();
+        foreach (var g in result.Groups)
+            Assert.All(g.Files, f => Assert.Equal(bytes[g.Files[0].Path], bytes[f.Path]));
+        foreach (var f in files.Where(f => !grouped.Contains(f.Path) && f.Size > 0))
+            Assert.DoesNotContain(files, o => o.Path != f.Path && bytes[o.Path].AsSpan().SequenceEqual(bytes[f.Path]));
+        Assert.Equal(result.Groups.Count, result.Groups.Select(g => Convert.ToBase64String(bytes[g.Files[0].Path])).Distinct().Count());
+
+        // 預設勾選 + 使用者隨機改幾個勾（每組至少留一個）
+        var remove = new HashSet<string>();
+        foreach (var g in result.Groups)
+        {
+            var keep = DuplicateFinder.PickKeep(g, keepRule);
+            foreach (var f in g.Files) if (f != keep) remove.Add(f.Path);
+            if (g.Files.Count > 2 && rnd.Next(2) == 0) remove.Remove(g.Files[rnd.Next(g.Files.Count)].Path);
+        }
+        Assert.Null(DuplicateFinder.Problem(result.Groups, remove));
+        var moves = DuplicateFinder.PlanMoves(_root, remove);
+        var log = new FileOpLog { Root = _root };
+        var r = FileOps.Move(moves, log);
+        Assert.Equal(0, r.Failed);
+        Assert.Equal(remove.Count, r.Done);
+
+        // 移走的 = 勾的；每個移走的，原處都還有一份內容一樣的；移到的檔案內容沒變
+        var left = FolderScan.List(_root, true).Select(f => f.Path).ToHashSet();
+        foreach (var (from, to) in moves)
+        {
+            Assert.False(File.Exists(from));
+            Assert.Equal(bytes[from], File.ReadAllBytes(to));
+            Assert.Contains(left, p => bytes[p].AsSpan().SequenceEqual(bytes[from]));
+        }
+        Assert.Equal(files.Count - remove.Count, left.Count);
+        Assert.All(left, p => Assert.DoesNotContain(p, remove));
+
+        // 再找一次：剩下的可能還有重複（使用者取消勾選的），但都是真的重複
+        var again = DuplicateFinder.Find(FolderScan.List(_root, true));
+        foreach (var g in again.Groups) Assert.All(g.Files, f => Assert.Equal(bytes[g.Files[0].Path], bytes[f.Path]));
+
+        // 復原：全部回到原處、內容不變
+        Assert.Equal(remove.Count, FileOps.Undo(log).Done);
+        foreach (var f in files) Assert.Equal(bytes[f.Path], File.ReadAllBytes(f.Path));
+    }
+
     [Fact]
     public void CsvEscapesAndBlocksFormulas()
     {
