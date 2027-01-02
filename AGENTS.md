@@ -138,7 +138,13 @@ tests/                   xUnit 測試
   - **只能結束「你自己的、不是 Windows 本身」的程式**（同使用者同登入階段、不在 `EndPolicy.Protected`、不是關鍵行程、不是自己）；結束前比對開始時間，pid 被重複使用的不動；每次結束都寫進記錄檔。控制面板只能打開視窗（`processes`），**不能從面板或網頁結束任何程式**；不要加自動結束。
 - 便利貼與提醒（說明在 `docs/NOTES.md`）：判斷在 Core 的 `Features/Notes/`（純函式，測試在 `NoteTests`）：`Note`／`NoteStore`（`%APPDATA%\DesktopPet\notes.json`）、`NoteSchedule`（`ShouldFire`／`MarkFired`：不重複的叫一次 = `Fired`，重複的叫了就把 `Due` 換成下一次，錯過幾次都只補叫一次；`Snooze`；`Next` 每天／平日／每週／每月）、`QuickTime.Parse`（從「明天下午 3 點」「30 分鐘後」「每天 9 點」抓時間，新的寫法加在這裡並在 `NoteTests` 加例子；抓錯時預覽看得到）。App 的 `PetApp.Notes.cs`：每秒 `NotesTick`，時間到交給 `JobBoard`（`JobKind.Reminder`，key `note:<id>`，`Pet` = 記下它的寵物品種），小卡按鈕在 `AddReminderActions`；桌面上的便利貼 `UI/StickyNote.cs` 和寵物在同一層（`KeepStickyDown`、`_petHandles`），按鈕的動作用 `_ui.Post` 等事件跑完再做（會關掉自己的視窗）；「記一下…」是 `UI/NoteDialogs.cs`，開著時那隻寵物停下來等（`_noteInputHost`）。面板的 `note*` 要求由 `DoNoteCommand` 處理，文字參數最多 `NoteStore.MaxText` 字（`PanelProtocol.TextCommands`）。
 - 新的實用功能（搜尋…）：邏輯放 `DesktopPet.Core/Features/`（純 C#、寫單元測試），視窗與選單放 `DesktopPet.App`（`PetApp.Features.cs`、`UI/`）。寵物要對功能做反應時用 `Pet.React(...)`。
-- 會動到使用者檔案的功能：**絕不刪除**，先給預覽，執行後寫紀錄讓使用者可以復原。寵物本身不搬檔案：把檔案拖給寵物只是把路徑交給流程或腳本（`GiveFiles`）。
+- 會動到使用者檔案的功能：**絕不刪除、不覆蓋**，先給預覽，執行後寫紀錄讓使用者可以復原。寵物本身不搬檔案：把檔案拖給寵物只是把路徑交給流程或腳本（`GiveFiles`）。唯一的例外是使用者自己打開的「整理檔案」視窗（2026-12 專案擁有者同意）：按了按鈕、確認之後才改名或移動。
+- 整理檔案（全部重新命名、找出內容重複的檔案）：判斷都在 Core 的 `Features/Files/`（測試在 `FileToolsTests`，在暫存資料夾實際建檔）。
+  - `FolderScan.List` 列檔案（跳過隱藏／系統檔、資料夾連結、「重複的檔案」資料夾、改名的暫時檔）；`FolderScan.Unsafe` 擋整個磁碟、系統與程式的資料夾、使用者資料夾本身（App 的 `PetApp.FileTools.cs` 給清單）。**新的會動檔案的功能也要先過這關。**
+  - `RenamePlan.Build`：副檔名保留、新名稱跨子資料夾不重複、不和沒改名的東西撞名（加 `_2`；隨機的重抽）。`FileOps.Rename` 兩段式（先全部改成 `.dprn-…tmp` 再改成新名稱），`FileOps.Undo` 也是兩段式，所以連鎖改名可以復原。目標已經有東西時那一個不做。
+  - `DuplicateFinder.Find`：大小 → 開頭 64 KB → 整個 SHA-256；`PlanMoves` 移到 `選的資料夾\重複的檔案\原本的子資料夾`，同名加「 (2)」；`Problem` 確保每組至少留一個。移動前再比一次大小與修改時間，被改過的不動。
+  - 每次改名、移動都寫 `FileOpLog`（`%LOCALAPPDATA%\DesktopPet\file-logs\`，中途也存，當掉時復原找得回暫時檔）。
+  - App：`UI/FileToolsWindow.cs`（兩個分頁、預覽：圖片直接讀、文字用 `FilePreview.ReadText`、其他用 `Platform/ShellThumbnail.cs` 的 Windows 縮圖）、`PetApp.FileTools.cs`（入口：系統匣、寵物選單、拖資料夾給寵物）。
 - 建置與測試：
 
 ```bash
